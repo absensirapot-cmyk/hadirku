@@ -1,0 +1,1330 @@
+package com.example.data
+
+import android.content.Context
+import com.example.R
+import com.google.firebase.Firebase
+import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+
+class AttendanceRepository(
+    private val db: FirebaseFirestore,
+    private val auth: FirebaseAuth = Firebase.auth
+) {
+    constructor(context: Context) : this(
+        FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id)
+        )
+    )
+
+    private fun requireUserId(): String {
+        val uid = auth.currentUser?.uid
+        if (uid.isNullOrBlank()) {
+            throw IllegalStateException("Pengguna harus masuk dengan Google terlebih dahulu.")
+        }
+        return uid
+    }
+
+    private fun sanitizeDocId(prefix: String, raw: String): String {
+        val cleaned = raw.trim().replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+            .trim('_')
+            .take(100)
+        return if (cleaned.isNotEmpty()) "${prefix}_$cleaned" else "${prefix}_${System.currentTimeMillis()}"
+    }
+
+    private fun profileDoc(uid: String) =
+        db.collection("users").document(uid).collection("profile").document("workspace")
+
+    private fun settingsDoc(uid: String) =
+        db.collection("users").document(uid).collection("settings").document("school")
+
+    private fun studentsCollection(uid: String) =
+        db.collection("users").document(uid).collection("students")
+
+    private fun teachersCollection(uid: String) =
+        db.collection("users").document(uid).collection("teachers")
+
+    private fun officersCollection(uid: String) =
+        db.collection("users").document(uid).collection("officers")
+
+    private fun membersCollection(uid: String) =
+        db.collection("users").document(uid).collection("members")
+
+    private fun studentRegistryCollection(uid: String) =
+        db.collection("users").document(uid).collection("studentRegistry")
+
+    private fun studentMembersCollection(uid: String) =
+        db.collection("users").document(uid).collection("studentMembers")
+
+    private fun attendanceCollection(uid: String) =
+        db.collection("users").document(uid).collection("attendance")
+
+    private fun studentRegistryKey(nipd: String, nisn: String): String {
+        val cleanNis = nipd.trim().replace(Regex("[^a-zA-Z0-9_\\-]"), "_").trim('_')
+        val cleanNisn = nisn.trim().replace(Regex("[^a-zA-Z0-9_\\-]"), "_").trim('_')
+        return "reg_${cleanNis}__${cleanNisn}".take(120)
+    }
+
+    private fun schoolCodeDoc(code: String) =
+        db.collection("schoolCodes").document(code.trim().uppercase())
+
+    private fun generateRandomSchoolCode(): String {
+        val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        val random = java.security.SecureRandom()
+        return buildString {
+            repeat(6) { append(chars[random.nextInt(chars.length)]) }
+        }
+    }
+
+    fun observeWorkspaceProfile(userId: String): Flow<WorkspaceProfile?> = flow {
+        require(userId.isNotBlank()) { "UID tidak boleh kosong" }
+        val docRef = profileDoc(userId)
+        emitAll(
+            docRef.snapshots()
+                .map { snapshot ->
+                    if (snapshot.exists()) {
+                        snapshot.toObject(
+                            WorkspaceProfile::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
+                    } else {
+                        null
+                    }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    throw error
+                }
+        )
+    }
+
+    fun observeOfficers(ownerId: String): Flow<List<Officer>> = flow {
+        require(ownerId.isNotBlank()) { "Owner ID tidak boleh kosong" }
+        val col = officersCollection(ownerId)
+        emitAll(
+            col.snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        Officer::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedWith(compareBy({ !it.active }, { it.assignedClass ?: "" }, { it.name.lowercase() }))
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    emit(emptyList())
+                }
+        )
+    }
+
+    fun observeSingleStudent(ownerId: String, studentId: String): Flow<Student?> = flow {
+        require(ownerId.isNotBlank() && studentId.isNotBlank()) { "ID tidak boleh kosong" }
+        val docRef = studentsCollection(ownerId).document(studentId)
+        emitAll(
+            docRef.snapshots()
+                .map { snapshot ->
+                    if (snapshot.exists()) {
+                        snapshot.toObject(
+                            Student::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )
+                    } else null
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    throw error
+                }
+        )
+    }
+
+    fun observeStudentAttendance(ownerId: String, studentId: String): Flow<List<AttendanceRecord>> = flow {
+        require(ownerId.isNotBlank() && studentId.isNotBlank()) { "ID tidak boleh kosong" }
+        val query = attendanceCollection(ownerId).whereEqualTo("studentId", studentId)
+        emitAll(
+            query.snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        AttendanceRecord::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    throw error
+                }
+        )
+    }
+
+    fun observeSchoolSettings(userId: String): Flow<SchoolSettings> = flow {
+        require(userId.isNotBlank()) { "UID tidak boleh kosong" }
+        val docRef = settingsDoc(userId)
+        emitAll(
+            docRef.snapshots()
+                .map { snapshot ->
+                    if (snapshot.exists()) {
+                        snapshot.toObject(
+                            SchoolSettings::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        ) ?: SchoolSettings(userId = userId)
+                    } else {
+                        SchoolSettings(userId = userId)
+                    }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                        handleFirestoreError(exceptionToLog, OperationType.GET, docRef.path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeStudents(userId: String): Flow<List<Student>> = flow {
+        require(userId.isNotBlank()) { "UID tidak boleh kosong" }
+        val col = studentsCollection(userId)
+        emitAll(
+            col.snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        Student::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedWith(compareBy({ it.className }, { it.name.lowercase() }))
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, col.path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeTeachers(userId: String): Flow<List<Teacher>> = flow {
+        require(userId.isNotBlank()) { "UID tidak boleh kosong" }
+        val col = teachersCollection(userId)
+        emitAll(
+            col.snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        Teacher::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedBy { it.name.lowercase() }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, col.path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeAttendance(userId: String): Flow<List<AttendanceRecord>> = flow {
+        require(userId.isNotBlank()) { "UID tidak boleh kosong" }
+        val col = attendanceCollection(userId)
+        emitAll(
+            col.snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        AttendanceRecord::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, col.path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun saveSchoolSettings(
+        schoolName: String,
+        latitude: Double,
+        longitude: Double,
+        radiusMeters: Int,
+        lateAfterHour: Int,
+        lateAfterMinute: Int,
+        ownerId: String = requireUserId()
+    ): Result<Unit> {
+        var docPath = "users/$ownerId/settings/school"
+        return try {
+            requireUserId()
+            val uid = ownerId
+            val cleanName = schoolName.trim().take(100)
+            require(cleanName.isNotEmpty()) { "Nama sekolah tidak boleh kosong." }
+            require(latitude in -90.0..90.0) { "Latitude tidak valid." }
+            require(longitude in -180.0..180.0) { "Longitude tidak valid." }
+            val safeRadius = radiusMeters.coerceIn(20, 5000).toLong()
+            val safeHour = lateAfterHour.coerceIn(0, 23).toLong()
+            val safeMinute = lateAfterMinute.coerceIn(0, 59).toLong()
+
+            val docRef = settingsDoc(uid)
+            docPath = docRef.path
+            val existing = docRef.get().await()
+            if (existing.exists()) {
+                docRef.update(
+                    mapOf(
+                        "schoolName" to cleanName,
+                        "latitude" to latitude,
+                        "longitude" to longitude,
+                        "radiusMeters" to safeRadius,
+                        "lateAfterHour" to safeHour,
+                        "lateAfterMinute" to safeMinute,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "schoolName" to cleanName,
+                        "latitude" to latitude,
+                        "longitude" to longitude,
+                        "radiusMeters" to safeRadius,
+                        "lateAfterHour" to safeHour,
+                        "lateAfterMinute" to safeMinute,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun addStudent(
+        nis: String,
+        nisn: String?,
+        name: String,
+        className: String,
+        qrCode: String,
+        faceEnrolled: Boolean = false,
+        ownerId: String = requireUserId()
+    ): Result<String> {
+        var docPath = "users/$ownerId/students"
+        return try {
+            requireUserId()
+            val uid = ownerId
+            val cleanNis = nis.trim().take(30)
+            val cleanNisn = nisn?.trim()?.take(30)?.ifBlank { null }
+            val cleanName = name.trim().take(80)
+            val cleanClass = className.trim().take(40)
+            val cleanQr = qrCode.trim().take(80).ifBlank { cleanNis }
+
+            require(cleanNis.isNotEmpty()) { "NIPD / NIS wajib diisi." }
+            require(cleanName.length >= 2) { "Nama siswa minimal 2 karakter." }
+            require(cleanClass.isNotEmpty()) { "Kelas wajib diisi." }
+            require(cleanQr.length >= 3) { "Kode QR minimal 3 karakter." }
+
+            val docRef = studentsCollection(uid).document()
+            docPath = docRef.path
+            @Suppress("UNCHECKED_CAST")
+            val payload = mutableMapOf<String, Any?>(
+                "userId" to uid,
+                "nis" to cleanNis,
+                "nisn" to cleanNisn,
+                "name" to cleanName,
+                "className" to cleanClass,
+                "qrCode" to cleanQr,
+                "faceEnrolled" to faceEnrolled,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null } as Map<String, Any>
+            docRef.set(payload).await()
+            if (!cleanNisn.isNullOrBlank()) {
+                val regKey = studentRegistryKey(cleanNis, cleanNisn)
+                studentRegistryCollection(uid).document(regKey).set(
+                    mapOf(
+                        "ownerId" to uid,
+                        "studentId" to docRef.id,
+                        "nis" to cleanNis,
+                        "nisn" to cleanNisn,
+                        "name" to cleanName,
+                        "className" to cleanClass,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateStudent(
+        studentId: String,
+        nis: String,
+        nisn: String?,
+        name: String,
+        className: String,
+        qrCode: String,
+        faceEnrolled: Boolean,
+        ownerId: String = requireUserId()
+    ): Result<Unit> {
+        var docPath = "users/$ownerId/students/$studentId"
+        return try {
+            requireUserId()
+            val uid = ownerId
+            require(studentId.isNotBlank()) { "ID siswa tidak valid." }
+            val cleanNis = nis.trim().take(30)
+            val cleanNisn = nisn?.trim()?.take(30)?.ifBlank { null }
+            val cleanName = name.trim().take(80)
+            val cleanClass = className.trim().take(40)
+            val cleanQr = qrCode.trim().take(80).ifBlank { cleanNis }
+
+            require(cleanNis.isNotEmpty()) { "NIPD / NIS wajib diisi." }
+            require(cleanName.length >= 2) { "Nama siswa minimal 2 karakter." }
+            require(cleanClass.isNotEmpty()) { "Kelas wajib diisi." }
+            require(cleanQr.length >= 3) { "Kode QR minimal 3 karakter." }
+
+            val docRef = studentsCollection(uid).document(studentId)
+            docPath = docRef.path
+            val updateMap = mutableMapOf<String, Any?>(
+                "nis" to cleanNis,
+                "name" to cleanName,
+                "className" to cleanClass,
+                "qrCode" to cleanQr,
+                "faceEnrolled" to faceEnrolled,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (cleanNisn != null) updateMap["nisn"] = cleanNisn
+            @Suppress("UNCHECKED_CAST")
+            docRef.update(updateMap.filterValues { it != null } as Map<String, Any>).await()
+            if (!cleanNisn.isNullOrBlank()) {
+                val regKey = studentRegistryKey(cleanNis, cleanNisn)
+                val regRef = studentRegistryCollection(uid).document(regKey)
+                val regData = mapOf(
+                    "ownerId" to uid,
+                    "studentId" to studentId,
+                    "nis" to cleanNis,
+                    "nisn" to cleanNisn,
+                    "name" to cleanName,
+                    "className" to cleanClass,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (regRef.get().await().exists()) {
+                    regRef.update(regData - "createdAt").await()
+                } else {
+                    regRef.set(regData).await()
+                }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun importStudentsBatch(
+        rows: List<StudentSeedRow>,
+        ownerId: String = requireUserId()
+    ): Result<Int> {
+        var colPath = "users/$ownerId/students"
+        return try {
+            requireUserId()
+            val uid = ownerId
+            if (rows.isEmpty()) return Result.success(0)
+            val col = studentsCollection(uid)
+            colPath = col.path
+
+            val existingSnap = col.get().await()
+            val existingByNis = existingSnap.documents.associateBy { it.getString("nis") ?: "" }
+
+            var written = 0
+            rows.chunked(170).forEach { chunk ->
+                val batch = db.batch()
+                val regCol = studentRegistryCollection(uid)
+                chunk.forEach { row ->
+                    val cleanNis = row.nipd.trim().take(30)
+                    val cleanNisn = row.nisn.trim().take(30).ifBlank { null }
+                    val cleanName = row.name.trim().take(80)
+                    val cleanClass = row.className.trim().take(40)
+                    if (cleanNis.isEmpty() || cleanName.length < 2 || cleanClass.isEmpty()) return@forEach
+
+                    val existingDoc = existingByNis[cleanNis]
+                    val targetStudentId: String
+                    if (existingDoc != null) {
+                        targetStudentId = existingDoc.id
+                        val updateData = mutableMapOf<String, Any>(
+                            "nis" to cleanNis,
+                            "name" to cleanName,
+                            "className" to cleanClass,
+                            "qrCode" to cleanNis,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                        if (cleanNisn != null) updateData["nisn"] = cleanNisn
+                        batch.update(existingDoc.reference, updateData)
+                    } else {
+                        val docRef = col.document(sanitizeDocId("stu", cleanNis))
+                        targetStudentId = docRef.id
+                        @Suppress("UNCHECKED_CAST")
+                        val createData = mutableMapOf<String, Any?>(
+                            "userId" to uid,
+                            "nis" to cleanNis,
+                            "nisn" to cleanNisn,
+                            "name" to cleanName,
+                            "className" to cleanClass,
+                            "qrCode" to cleanNis,
+                            "faceEnrolled" to false,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        ).filterValues { it != null } as Map<String, Any>
+                        batch.set(docRef, createData)
+                    }
+                    if (!cleanNisn.isNullOrBlank()) {
+                        val regRef = regCol.document(studentRegistryKey(cleanNis, cleanNisn))
+                        batch.set(
+                            regRef,
+                            mapOf(
+                                "ownerId" to uid,
+                                "studentId" to targetStudentId,
+                                "nis" to cleanNis,
+                                "nisn" to cleanNisn,
+                                "name" to cleanName,
+                                "className" to cleanClass,
+                                "createdAt" to FieldValue.serverTimestamp(),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                    }
+                    written++
+                }
+                batch.commit().await()
+            }
+            Result.success(written)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, colPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setFaceEnrolled(
+        studentId: String,
+        enrolled: Boolean,
+        ownerId: String = requireUserId()
+    ): Result<Unit> {
+        var docPath = "users/$ownerId/students/$studentId"
+        return try {
+            requireUserId()
+            val uid = ownerId
+            require(studentId.isNotBlank()) { "ID siswa tidak valid." }
+            val docRef = studentsCollection(uid).document(studentId)
+            docPath = docRef.path
+            docRef.update(
+                mapOf(
+                    "faceEnrolled" to enrolled,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteStudent(
+        studentId: String,
+        ownerId: String = requireUserId()
+    ): Result<Unit> {
+        var docPath = "users/$ownerId/students/$studentId"
+        return try {
+            requireUserId()
+            val uid = ownerId
+            require(studentId.isNotBlank()) { "ID siswa tidak valid." }
+            val docRef = studentsCollection(uid).document(studentId)
+            docPath = docRef.path
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun addTeacher(
+        nip: String,
+        name: String,
+        role: TeacherRole,
+        homeroomClass: String?,
+        email: String?,
+        ownerId: String = requireUserId()
+    ): Result<String> {
+        var docPath = "users/$ownerId/teachers"
+        return try {
+            requireUserId()
+            val uid = ownerId
+            val cleanNip = nip.trim().take(40)
+            val cleanName = name.trim().take(80)
+            val cleanClass = homeroomClass?.trim()?.take(40)?.ifBlank { null }
+            val cleanEmail = email?.trim()?.take(100)?.ifBlank { null }
+
+            require(cleanNip.isNotEmpty()) { "NIP / NUPTK wajib diisi." }
+            require(cleanName.length >= 2) { "Nama guru minimal 2 karakter." }
+
+            val docRef = teachersCollection(uid).document()
+            docPath = docRef.path
+            @Suppress("UNCHECKED_CAST")
+            val payload = mutableMapOf<String, Any?>(
+                "userId" to uid,
+                "nip" to cleanNip,
+                "name" to cleanName,
+                "role" to role.name,
+                "homeroomClass" to cleanClass,
+                "email" to cleanEmail,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null } as Map<String, Any>
+            docRef.set(payload).await()
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateTeacher(
+        teacherId: String,
+        nip: String,
+        name: String,
+        role: TeacherRole,
+        homeroomClass: String?,
+        email: String?,
+        ownerId: String = requireUserId()
+    ): Result<Unit> {
+        var docPath = "users/$ownerId/teachers/$teacherId"
+        return try {
+            requireUserId()
+            val uid = ownerId
+            require(teacherId.isNotBlank()) { "ID guru tidak valid." }
+            val cleanNip = nip.trim().take(40)
+            val cleanName = name.trim().take(80)
+            val cleanClass = homeroomClass?.trim()?.take(40)?.ifBlank { null }
+            val cleanEmail = email?.trim()?.take(100)?.ifBlank { null }
+
+            require(cleanNip.isNotEmpty()) { "NIP / NUPTK wajib diisi." }
+            require(cleanName.length >= 2) { "Nama guru minimal 2 karakter." }
+
+            val docRef = teachersCollection(uid).document(teacherId)
+            docPath = docRef.path
+            val updateData = mutableMapOf<String, Any>(
+                "nip" to cleanNip,
+                "name" to cleanName,
+                "role" to role.name,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (cleanClass != null) updateData["homeroomClass"] = cleanClass
+            if (cleanEmail != null) updateData["email"] = cleanEmail
+            docRef.update(updateData).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun importTeachersBatch(
+        rows: List<TeacherSeedRow>,
+        ownerId: String = requireUserId()
+    ): Result<Int> {
+        var colPath = "users/$ownerId/teachers"
+        return try {
+            requireUserId()
+            val uid = ownerId
+            if (rows.isEmpty()) return Result.success(0)
+            val col = teachersCollection(uid)
+            colPath = col.path
+            val existingSnap = col.get().await()
+            val existingByNip = existingSnap.documents.associateBy { it.getString("nip") ?: "" }
+
+            var written = 0
+            rows.chunked(350).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { row ->
+                    val cleanNip = row.nip.trim().take(40)
+                    val cleanName = row.name.trim().take(80)
+                    val cleanClass = row.homeroomClass?.trim()?.take(40)?.ifBlank { null }
+                    val cleanEmail = row.email?.trim()?.take(100)?.ifBlank { null }
+                    if (cleanNip.isEmpty() || cleanName.length < 2) return@forEach
+
+                    val existingDoc = existingByNip[cleanNip]
+                    if (existingDoc != null) {
+                        val updateData = mutableMapOf<String, Any>(
+                            "nip" to cleanNip,
+                            "name" to cleanName,
+                            "role" to row.role.name,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                        if (cleanClass != null) updateData["homeroomClass"] = cleanClass
+                        if (cleanEmail != null) updateData["email"] = cleanEmail
+                        batch.update(existingDoc.reference, updateData)
+                    } else {
+                        val docRef = col.document(sanitizeDocId("tch", cleanNip))
+                        @Suppress("UNCHECKED_CAST")
+                        val createData = mutableMapOf<String, Any?>(
+                            "userId" to uid,
+                            "nip" to cleanNip,
+                            "name" to cleanName,
+                            "role" to row.role.name,
+                            "homeroomClass" to cleanClass,
+                            "email" to cleanEmail,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        ).filterValues { it != null } as Map<String, Any>
+                        batch.set(docRef, createData)
+                    }
+                    written++
+                }
+                batch.commit().await()
+            }
+            Result.success(written)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, colPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteTeacher(
+        teacherId: String,
+        ownerId: String = requireUserId()
+    ): Result<Unit> {
+        var docPath = "users/$ownerId/teachers/$teacherId"
+        return try {
+            requireUserId()
+            val uid = ownerId
+            require(teacherId.isNotBlank()) { "ID guru tidak valid." }
+            val docRef = teachersCollection(uid).document(teacherId)
+            docPath = docRef.path
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun ensureSchoolCode(ownerId: String, schoolName: String): Result<String> {
+        return try {
+            val uid = requireUserId()
+            require(uid == ownerId) { "Hanya Admin pemilik sekolah yang dapat membuat Kode Sekolah." }
+            val pDoc = profileDoc(uid)
+            val existingProfile = pDoc.get().await()
+            val currentCode = existingProfile.getString("schoolCode")
+            if (!currentCode.isNullOrBlank() && existingProfile.getString("activeOwnerId") == uid) {
+                return Result.success(currentCode)
+            }
+            var newCode = ""
+            repeat(8) {
+                val candidate = generateRandomSchoolCode()
+                val snap = schoolCodeDoc(candidate).get().await()
+                if (!snap.exists()) {
+                    newCode = candidate
+                    return@repeat
+                }
+            }
+            require(newCode.isNotEmpty()) { "Gagal membuat kode sekolah unik, coba lagi." }
+
+            val safeSchoolName = schoolName.trim().take(100).ifBlank { "SMK Kesehatan Nusantara" }
+            schoolCodeDoc(newCode).set(
+                mapOf(
+                    "ownerId" to uid,
+                    "schoolName" to safeSchoolName,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+
+            val profileMap = mapOf(
+                "userId" to uid,
+                "activeOwnerId" to uid,
+                "schoolCode" to newCode,
+                "officerId" to "owner",
+                "officerName" to (auth.currentUser?.displayName?.take(80)?.ifBlank { "Admin" } ?: "Admin"),
+                "title" to OfficerTitle.ADMIN.name,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (existingProfile.exists()) {
+                pDoc.update(profileMap - "createdAt").await()
+            } else {
+                pDoc.set(profileMap).await()
+            }
+            Result.success(newCode)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun regenerateSchoolCode(ownerId: String, oldCode: String, schoolName: String): Result<String> {
+        return try {
+            val uid = requireUserId()
+            require(uid == ownerId) { "Hanya Admin pemilik sekolah yang dapat memperbarui kode." }
+            var newCode = ""
+            repeat(8) {
+                val candidate = generateRandomSchoolCode()
+                if (candidate != oldCode && !schoolCodeDoc(candidate).get().await().exists()) {
+                    newCode = candidate
+                    return@repeat
+                }
+            }
+            require(newCode.isNotEmpty()) { "Gagal membuat kode baru." }
+            val safeSchoolName = schoolName.trim().take(100).ifBlank { "SMK Kesehatan Nusantara" }
+            schoolCodeDoc(newCode).set(
+                mapOf(
+                    "ownerId" to uid,
+                    "schoolName" to safeSchoolName,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            if (oldCode.isNotBlank()) {
+                runCatching { schoolCodeDoc(oldCode).delete().await() }
+            }
+            profileDoc(uid).update(
+                mapOf(
+                    "schoolCode" to newCode,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(newCode)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun addOfficer(
+        name: String,
+        email: String,
+        title: OfficerTitle,
+        assignedClass: String?,
+        studentId: String?,
+        ownerId: String = requireUserId()
+    ): Result<String> {
+        var docPath = "users/$ownerId/officers"
+        return try {
+            requireUserId()
+            val cleanName = name.trim().take(80)
+            val cleanEmail = email.trim().lowercase().take(100)
+            val cleanClass = if (title.requiresClass) assignedClass?.trim()?.take(40)?.ifBlank { null } else null
+            val cleanStudentId = studentId?.trim()?.ifBlank { null }
+
+            require(cleanName.length >= 2) { "Nama petugas minimal 2 karakter." }
+            require(cleanEmail.contains("@") && cleanEmail.length >= 5) { "Email Google petugas wajib valid." }
+            require(!title.requiresClass || !cleanClass.isNullOrBlank()) { "Pilih kelas tugas untuk ${title.label}." }
+
+            val docRef = officersCollection(ownerId).document(sanitizeDocId("off", cleanEmail))
+            docPath = docRef.path
+            val existing = docRef.get().await()
+            if (existing.exists()) {
+                val updateData = mutableMapOf<String, Any>(
+                    "name" to cleanName,
+                    "email" to cleanEmail,
+                    "title" to title.name,
+                    "active" to true,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (cleanClass != null) updateData["assignedClass"] = cleanClass
+                if (cleanStudentId != null) updateData["studentId"] = cleanStudentId
+                docRef.update(updateData).await()
+            } else {
+                @Suppress("UNCHECKED_CAST")
+                val payload = mutableMapOf<String, Any?>(
+                    "userId" to ownerId,
+                    "name" to cleanName,
+                    "email" to cleanEmail,
+                    "title" to title.name,
+                    "assignedClass" to cleanClass,
+                    "studentId" to cleanStudentId,
+                    "active" to true,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null } as Map<String, Any>
+                docRef.set(payload).await()
+            }
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleOfficerActive(
+        officerId: String,
+        active: Boolean,
+        ownerId: String = requireUserId()
+    ): Result<Unit> {
+        return try {
+            requireUserId()
+            officersCollection(ownerId).document(officerId).update(
+                mapOf(
+                    "active" to active,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteOfficer(
+        officerId: String,
+        ownerId: String = requireUserId()
+    ): Result<Unit> {
+        return try {
+            requireUserId()
+            officersCollection(ownerId).document(officerId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun joinSchoolByCode(rawCode: String): Result<WorkspaceProfile> {
+        return try {
+            val uid = requireUserId()
+            val myEmail = auth.currentUser?.email?.trim()?.lowercase().orEmpty()
+            require(myEmail.isNotBlank()) { "Akun Google tidak memiliki email terverifikasi." }
+            val code = rawCode.trim().uppercase()
+            require(code.length in 4..16 && code.matches(Regex("^[A-Z0-9]+$"))) {
+                "Format Kode Sekolah tidak valid."
+            }
+
+            val codeSnap = schoolCodeDoc(code).get().await()
+            if (!codeSnap.exists()) {
+                return Result.failure(IllegalArgumentException("Kode sekolah \"$code\" tidak ditemukan."))
+            }
+            val ownerId = codeSnap.getString("ownerId")
+                ?: return Result.failure(IllegalStateException("Data kode sekolah tidak lengkap."))
+            if (ownerId == uid) {
+                return Result.failure(IllegalArgumentException("Anda adalah Admin pemilik sekolah ini."))
+            }
+
+            val inviteSnap = officersCollection(ownerId)
+                .whereEqualTo("email", myEmail)
+                .get()
+                .await()
+            val activeInvite = inviteSnap.documents.firstOrNull { it.getBoolean("active") == true }
+                ?: return Result.failure(
+                    IllegalStateException(
+                        "Email $myEmail belum didaftarkan atau sedang dinonaktifkan oleh Admin sekolah."
+                    )
+                )
+
+            val officerId = activeInvite.id
+            val officerName = activeInvite.getString("name") ?: (auth.currentUser?.displayName ?: "Petugas")
+            val title = activeInvite.getString("title") ?: OfficerTitle.PENGURUS.name
+            val assignedClass = activeInvite.getString("assignedClass")?.ifBlank { null }
+
+            val memberRef = membersCollection(ownerId).document(uid)
+            val existingMember = memberRef.get().await()
+            @Suppress("UNCHECKED_CAST")
+            val memberData = mutableMapOf<String, Any?>(
+                "ownerId" to ownerId,
+                "memberUid" to uid,
+                "officerId" to officerId,
+                "email" to myEmail,
+                "name" to officerName.take(80),
+                "title" to title,
+                "assignedClass" to assignedClass,
+                "active" to true,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null } as Map<String, Any>
+            if (!existingMember.exists()) {
+                memberRef.set(memberData).await()
+            }
+
+            val profileRef = profileDoc(uid)
+            val existingProfile = profileRef.get().await()
+            @Suppress("UNCHECKED_CAST")
+            val profileData = mutableMapOf<String, Any?>(
+                "userId" to uid,
+                "activeOwnerId" to ownerId,
+                "schoolCode" to code,
+                "officerId" to officerId,
+                "officerName" to officerName.take(80),
+                "title" to title,
+                "assignedClass" to assignedClass,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null } as Map<String, Any>
+            if (existingProfile.exists()) {
+                profileRef.update(profileData - "createdAt").await()
+            } else {
+                profileRef.set(profileData).await()
+            }
+
+            Result.success(
+                WorkspaceProfile(
+                    userId = uid,
+                    activeOwnerId = ownerId,
+                    schoolCode = code,
+                    officerId = officerId,
+                    officerName = officerName,
+                    title = title,
+                    assignedClass = assignedClass
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun leaveJoinedSchool(ownerId: String): Result<Unit> {
+        return try {
+            val uid = requireUserId()
+            if (ownerId != uid) {
+                runCatching { membersCollection(ownerId).document(uid).delete().await() }
+                runCatching { studentMembersCollection(ownerId).document(uid).delete().await() }
+            }
+            profileDoc(uid).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun joinAsStudent(
+        rawCode: String,
+        rawNipd: String,
+        rawNisn: String
+    ): Result<WorkspaceProfile> {
+        return try {
+            val uid = requireUserId()
+            val myEmail = auth.currentUser?.email?.trim()?.lowercase().orEmpty()
+            require(myEmail.isNotBlank()) { "Akun Google tidak memiliki email terverifikasi." }
+            val code = rawCode.trim().uppercase()
+            val nipd = rawNipd.trim()
+            val nisn = rawNisn.trim()
+
+            require(code.length in 4..16 && code.matches(Regex("^[A-Z0-9]+$"))) {
+                "Format Kode Sekolah tidak valid."
+            }
+            require(nipd.isNotEmpty()) { "NIPD wajib diisi." }
+            require(nisn.isNotEmpty()) { "NISN wajib diisi." }
+
+            val codeSnap = schoolCodeDoc(code).get().await()
+            if (!codeSnap.exists()) {
+                return Result.failure(IllegalArgumentException("Kode sekolah \"$code\" tidak ditemukan."))
+            }
+            val ownerId = codeSnap.getString("ownerId")
+                ?: return Result.failure(IllegalStateException("Data kode sekolah tidak lengkap."))
+            if (ownerId == uid) {
+                return Result.failure(IllegalArgumentException("Anda adalah Admin pemilik sekolah ini."))
+            }
+
+            val regKey = studentRegistryKey(nipd, nisn)
+            val regSnap = studentRegistryCollection(ownerId).document(regKey).get().await()
+            if (!regSnap.exists()) {
+                return Result.failure(
+                    IllegalArgumentException(
+                        "Kombinasi NIPD & NISN tidak ditemukan. Pastikan Admin sudah memuat data siswa terbaru."
+                    )
+                )
+            }
+
+            val studentId = regSnap.getString("studentId")
+                ?: return Result.failure(IllegalStateException("Data registrasi siswa tidak lengkap."))
+            val studentName = regSnap.getString("name") ?: "Siswa"
+            val className = regSnap.getString("className") ?: ""
+
+            val existingMember = studentMembersCollection(ownerId).document(uid).get().await()
+            if (!existingMember.exists()) {
+                val batch = db.batch()
+                val memberRef = studentMembersCollection(ownerId).document(uid)
+                val studentRef = studentsCollection(ownerId).document(studentId)
+                batch.set(
+                    memberRef,
+                    mapOf(
+                        "ownerId" to ownerId,
+                        "memberUid" to uid,
+                        "regKey" to regKey,
+                        "studentId" to studentId,
+                        "nis" to nipd.take(30),
+                        "name" to studentName.take(80),
+                        "className" to className.take(40),
+                        "email" to myEmail,
+                        "active" to true,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.update(
+                    studentRef,
+                    mapOf(
+                        "linkedUid" to uid,
+                        "linkedEmail" to myEmail,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.commit().await()
+            }
+
+            val profileRef = profileDoc(uid)
+            val profileData = mutableMapOf<String, Any>(
+                "userId" to uid,
+                "activeOwnerId" to ownerId,
+                "schoolCode" to code,
+                "officerId" to "student_$uid".take(100),
+                "officerName" to studentName.take(80),
+                "title" to OfficerTitle.SISWA.name,
+                "assignedClass" to className.take(40),
+                "studentId" to studentId,
+                "studentNis" to nipd.take(30),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (profileRef.get().await().exists()) {
+                profileRef.update(profileData - "createdAt").await()
+            } else {
+                profileRef.set(profileData).await()
+            }
+
+            Result.success(
+                WorkspaceProfile(
+                    userId = uid,
+                    activeOwnerId = ownerId,
+                    schoolCode = code,
+                    officerId = "student_$uid".take(100),
+                    officerName = studentName,
+                    title = OfficerTitle.SISWA.name,
+                    assignedClass = className,
+                    studentId = studentId,
+                    studentNis = nipd
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(
+                if (e.message?.contains("PERMISSION_DENIED") == true) {
+                    IllegalStateException("Akun NIPD ini sudah tertaut ke akun Google lain. Hubungi Admin untuk reset tautan.")
+                } else e
+            )
+        }
+    }
+
+    suspend fun updateStudentProfile(
+        ownerId: String,
+        studentId: String,
+        name: String,
+        phone: String?,
+        parentPhone: String?,
+        address: String?,
+        bio: String?
+    ): Result<Unit> {
+        return try {
+            requireUserId()
+            val cleanName = name.trim().take(80)
+            require(cleanName.length >= 2) { "Nama minimal 2 karakter." }
+            val updateMap = mapOf(
+                "name" to cleanName,
+                "phone" to (phone?.trim()?.take(30) ?: ""),
+                "parentPhone" to (parentPhone?.trim()?.take(30) ?: ""),
+                "address" to (address?.trim()?.take(200) ?: ""),
+                "bio" to (bio?.trim()?.take(200) ?: ""),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            studentsCollection(ownerId).document(studentId).update(updateMap).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun resetStudentAccountLink(
+        student: Student,
+        ownerId: String = requireUserId()
+    ): Result<Unit> {
+        return try {
+            requireUserId()
+            val oldUid = student.linkedUid
+            if (!oldUid.isNullOrBlank()) {
+                runCatching { studentMembersCollection(ownerId).document(oldUid).delete().await() }
+            }
+            studentsCollection(ownerId).document(student.id).update(
+                mapOf(
+                    "linkedUid" to "",
+                    "linkedEmail" to "",
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun recordAttendance(
+        student: Student,
+        dateKey: String,
+        timeText: String,
+        status: AttendanceStatus,
+        method: CheckInMethod,
+        latitude: Double?,
+        longitude: Double?,
+        distanceMeters: Int?,
+        locationVerified: Boolean,
+        faceVerified: Boolean,
+        qrVerified: Boolean,
+        notes: String? = null,
+        ownerId: String = requireUserId(),
+        recordedByName: String? = null,
+        recordedByRole: String? = null
+    ): Result<String> {
+        var docPath = "users/$ownerId/attendance"
+        return try {
+            val actorUid = requireUserId()
+            val uid = ownerId
+            require(student.id.isNotBlank()) { "Pilih siswa terlebih dahulu." }
+            require(dateKey.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$"))) { "Format tanggal tidak valid." }
+            require(timeText.matches(Regex("^\\d{2}:\\d{2}$"))) { "Format waktu tidak valid." }
+
+            val docRef = attendanceCollection(uid).document()
+            docPath = docRef.path
+            val rawMap = mutableMapOf<String, Any?>(
+                "userId" to uid,
+                "studentId" to student.id,
+                "studentName" to student.name.trim().take(80),
+                "studentNis" to student.nis.trim().take(30),
+                "className" to student.className.trim().take(40),
+                "dateKey" to dateKey,
+                "timeText" to timeText,
+                "status" to status.name,
+                "method" to method.name,
+                "latitude" to latitude?.coerceIn(-90.0, 90.0),
+                "longitude" to longitude?.coerceIn(-180.0, 180.0),
+                "distanceMeters" to distanceMeters?.coerceIn(0, 20000000)?.toLong(),
+                "locationVerified" to locationVerified,
+                "faceVerified" to faceVerified,
+                "qrVerified" to qrVerified,
+                "notes" to notes?.trim()?.take(200)?.ifBlank { null },
+                "recordedByUid" to actorUid,
+                "recordedByName" to recordedByName?.trim()?.take(80)?.ifBlank { null },
+                "recordedByRole" to recordedByRole?.trim()?.take(40)?.ifBlank { null },
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            @Suppress("UNCHECKED_CAST")
+            val payload = rawMap.filterValues { it != null } as Map<String, Any>
+            docRef.set(payload).await()
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteAttendance(
+        recordId: String,
+        ownerId: String = requireUserId()
+    ): Result<Unit> {
+        var docPath = "users/$ownerId/attendance/$recordId"
+        return try {
+            requireUserId()
+            val uid = ownerId
+            require(recordId.isNotBlank()) { "ID riwayat tidak valid." }
+            val docRef = attendanceCollection(uid).document(recordId)
+            docPath = docRef.path
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+}

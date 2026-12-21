@@ -1,0 +1,1116 @@
+package com.example.ui.screens
+
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Laptop
+import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.DeviceLocationState
+import com.example.data.InitialStudentData
+import com.example.data.SchoolSettings
+import com.example.data.Student
+import com.example.data.StudentSeedRow
+import com.example.data.Teacher
+import com.example.data.TeacherRole
+import androidx.compose.material.icons.rounded.GroupAdd
+import com.example.data.Officer
+import com.example.data.OfficerTitle
+import com.example.data.TeacherSeedRow
+import com.example.ui.components.CampusMapView
+import com.example.ui.components.QrCardDialog
+import com.example.ui.components.StudentFormDialog
+import com.example.ui.components.TeacherFormDialog
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.util.CsvAndReportUtils
+import com.example.util.LocationHelper
+import com.example.util.QrAndGeoUtils
+
+@Composable
+fun AdminScreen(
+    userEmail: String,
+    schoolCode: String,
+    isOwner: Boolean,
+    settings: SchoolSettings,
+    students: List<Student>,
+    teachers: List<Teacher>,
+    officers: List<Officer>,
+    locationState: DeviceLocationState,
+    isBusy: Boolean,
+    onSaveSettings: (String, Double, Double, Int, Int, Int) -> Unit,
+    onAddStudent: (String, String?, String, String, String, () -> Unit) -> Unit,
+    onUpdateStudent: (Student, String, String?, String, String, String, () -> Unit) -> Unit,
+    onDeleteStudent: (Student) -> Unit,
+    onResetStudentLink: (Student) -> Unit,
+    onLoadInitialStudents: () -> Unit,
+    onImportStudents: (List<StudentSeedRow>) -> Unit,
+    onAddTeacher: (String, String, TeacherRole, String?, String?, () -> Unit) -> Unit,
+    onUpdateTeacher: (Teacher, String, String, TeacherRole, String?, String?, () -> Unit) -> Unit,
+    onDeleteTeacher: (Teacher) -> Unit,
+    onImportTeachers: (List<TeacherSeedRow>) -> Unit,
+    onEnsureSchoolCode: () -> Unit,
+    onRegenerateSchoolCode: () -> Unit,
+    onAddOfficer: (String, String, OfficerTitle, String?, String?, () -> Unit) -> Unit,
+    onToggleOfficerActive: (Officer) -> Unit,
+    onDeleteOfficer: (Officer) -> Unit,
+    onNotify: (String) -> Unit,
+    onSignOut: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var selectedSection by remember { mutableIntStateOf(0) } // 0=Sekolah, 1=Siswa, 2=Guru, 3=Petugas
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp)
+    ) {
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = "Panel Admin",
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Text(
+            text = "Kelola nama sekolah, data siswa, data guru, & impor/ekspor CSV",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(12.dp))
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            AdminTabPill(
+                label = "Sekolah",
+                icon = Icons.Rounded.School,
+                selected = selectedSection == 0,
+                onClick = { selectedSection = 0 },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("admin_tab_school")
+            )
+            AdminTabPill(
+                label = "Siswa",
+                icon = Icons.Rounded.Groups,
+                selected = selectedSection == 1,
+                onClick = { selectedSection = 1 },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("admin_tab_students")
+            )
+            AdminTabPill(
+                label = "Guru",
+                icon = Icons.Rounded.Badge,
+                selected = selectedSection == 2,
+                onClick = { selectedSection = 2 },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("admin_tab_teachers")
+            )
+            AdminTabPill(
+                label = "Petugas",
+                icon = Icons.Rounded.GroupAdd,
+                selected = selectedSection == 3,
+                onClick = { selectedSection = 3 },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("admin_tab_officers")
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        when (selectedSection) {
+            0 -> AdminSchoolSection(
+                userEmail = userEmail,
+                settings = settings,
+                locationState = locationState,
+                isBusy = isBusy,
+                onSaveSettings = onSaveSettings,
+                onSignOut = onSignOut
+            )
+            1 -> AdminStudentsSection(
+                schoolName = settings.schoolName,
+                students = students,
+                isBusy = isBusy,
+                onAddStudent = onAddStudent,
+                onUpdateStudent = onUpdateStudent,
+                onDeleteStudent = onDeleteStudent,
+                onResetStudentLink = onResetStudentLink,
+                onLoadInitialStudents = onLoadInitialStudents,
+                onImportStudents = onImportStudents,
+                onNotify = onNotify
+            )
+            2 -> AdminTeachersSection(
+                teachers = teachers,
+                availableClasses = (InitialStudentData.distinctClasses + students.map { it.className }).distinct().sorted(),
+                isBusy = isBusy,
+                onAddTeacher = onAddTeacher,
+                onUpdateTeacher = onUpdateTeacher,
+                onDeleteTeacher = onDeleteTeacher,
+                onImportTeachers = onImportTeachers,
+                onNotify = onNotify
+            )
+            3 -> AdminOfficersSection(
+                schoolName = settings.schoolName,
+                schoolCode = schoolCode,
+                isOwner = isOwner,
+                students = students,
+                officers = officers,
+                availableClasses = (InitialStudentData.distinctClasses + students.map { it.className }).distinct().sorted(),
+                isBusy = isBusy,
+                onEnsureSchoolCode = onEnsureSchoolCode,
+                onRegenerateSchoolCode = onRegenerateSchoolCode,
+                onAddOfficer = onAddOfficer,
+                onToggleActive = onToggleOfficerActive,
+                onDeleteOfficer = onDeleteOfficer,
+                onNotify = onNotify
+            )
+        }
+    }
+}
+
+@Composable
+private fun AdminTabPill(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        color = if (selected) cs.primary else cs.surfaceContainerLow,
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier
+            .height(50.dp)
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) cs.onPrimary else cs.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = label,
+                color = if (selected) cs.onPrimary else cs.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun AdminSchoolSection(
+    userEmail: String,
+    settings: SchoolSettings,
+    locationState: DeviceLocationState,
+    isBusy: Boolean,
+    onSaveSettings: (String, Double, Double, Int, Int, Int) -> Unit,
+    onSignOut: () -> Unit
+) {
+    val context = LocalContext.current
+    var schoolName by remember(settings.schoolName) { mutableStateOf(settings.schoolName) }
+    var lat by remember(settings.latitude) { mutableDoubleStateOf(settings.latitude) }
+    var lon by remember(settings.longitude) { mutableDoubleStateOf(settings.longitude) }
+    var radiusSlider by remember(settings.radiusMeters) { mutableFloatStateOf(settings.radiusInt().toFloat()) }
+    var lateHour by remember(settings.lateAfterHour) { mutableIntStateOf(settings.lateHourInt()) }
+    var lateMinute by remember(settings.lateAfterMinute) { mutableIntStateOf(settings.lateMinuteInt()) }
+
+    val locPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { perms ->
+        val granted = perms[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            perms[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            LocationHelper.fetchCurrentLocation(
+                context = context,
+                onResult = { newLat, newLon, _ ->
+                    lat = newLat
+                    lon = newLon
+                },
+                onError = {}
+            )
+        }
+    }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 24.dp)
+    ) {
+        OutlinedTextField(
+            value = schoolName,
+            onValueChange = { schoolName = it.take(100) },
+            label = { Text("Nama Sekolah") },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("admin_school_name_input")
+        )
+
+        CampusMapView(
+            schoolLat = lat,
+            schoolLon = lon,
+            schoolName = schoolName.ifBlank { "Sekolah" },
+            radiusMeters = radiusSlider.toInt(),
+            userLat = locationState.latitude,
+            userLon = locationState.longitude,
+            allowTapToMoveSchool = true,
+            onSchoolLocationPicked = { pLat, pLon ->
+                lat = pLat
+                lon = pLon
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(220.dp)
+        )
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "%.5f, %.5f".format(lat, lon),
+                fontFamily = JetBrainsMonoFontFamily,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+            OutlinedButton(
+                onClick = {
+                    if (LocationHelper.hasLocationPermission(context)) {
+                        LocationHelper.fetchCurrentLocation(
+                            context = context,
+                            onResult = { nLat, nLon, _ -> lat = nLat; lon = nLon },
+                            onError = {}
+                        )
+                    } else {
+                        locPermissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
+                    }
+                },
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Rounded.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Lokasi Saya")
+            }
+        }
+
+        Card(
+            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Radius Geofence", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "${radiusSlider.toInt()} m",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Slider(
+                    value = radiusSlider,
+                    onValueChange = { radiusSlider = it },
+                    valueRange = 20f..1000f,
+                    steps = 19
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Jam Batas", style = MaterialTheme.typography.labelSmall)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { lateHour = (lateHour + 23) % 24 }) {
+                                Icon(Icons.Rounded.Remove, contentDescription = "Kurangi jam")
+                            }
+                            Text(
+                                text = "%02d".format(lateHour),
+                                fontFamily = JetBrainsMonoFontFamily,
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                            IconButton(onClick = { lateHour = (lateHour + 1) % 24 }) {
+                                Icon(Icons.Rounded.Add, contentDescription = "Tambah jam")
+                            }
+                        }
+                    }
+                    Text(":", style = MaterialTheme.typography.headlineSmall)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Menit Batas", style = MaterialTheme.typography.labelSmall)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { lateMinute = (lateMinute + 55) % 60 }) {
+                                Icon(Icons.Rounded.Remove, contentDescription = "Kurangi menit")
+                            }
+                            Text(
+                                text = "%02d".format(lateMinute),
+                                fontFamily = JetBrainsMonoFontFamily,
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                            IconButton(onClick = { lateMinute = (lateMinute + 5) % 60 }) {
+                                Icon(Icons.Rounded.Add, contentDescription = "Tambah menit")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Button(
+            onClick = {
+                onSaveSettings(
+                    schoolName.trim().ifBlank { "SMK Kesehatan Nusantara" },
+                    lat,
+                    lon,
+                    radiusSlider.toInt(),
+                    lateHour,
+                    lateMinute
+                )
+            },
+            enabled = !isBusy,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .testTag("admin_save_school_button")
+        ) {
+            if (isBusy) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Simpan Pengaturan Sekolah")
+            }
+        }
+
+        // Info Akses Laptop / PC Web
+        Card(
+            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(14.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Laptop,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Akses Laptop / PC (Web)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        text = "Di tab Laporan, gunakan Ekspor Web (HTML) untuk membuka rekap absensi interaktif di browser laptop/PC. Tampilan aplikasi juga otomatis melebar di tablet & ChromeOS.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                    )
+                }
+            }
+        }
+
+        Card(
+            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(14.dp)
+            ) {
+                Text("Akun Google Terhubung", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = userEmail.ifBlank { "Terhubung" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(
+                    onClick = onSignOut,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.sign_out))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminStudentsSection(
+    schoolName: String,
+    students: List<Student>,
+    isBusy: Boolean,
+    onAddStudent: (String, String?, String, String, String, () -> Unit) -> Unit,
+    onUpdateStudent: (Student, String, String?, String, String, String, () -> Unit) -> Unit,
+    onDeleteStudent: (Student) -> Unit,
+    onResetStudentLink: (Student) -> Unit,
+    onLoadInitialStudents: () -> Unit,
+    onImportStudents: (List<StudentSeedRow>) -> Unit,
+    onNotify: (String) -> Unit
+) {
+    val context = LocalContext.current
+    var search by remember { mutableStateOf("") }
+    var selectedClass by remember { mutableStateOf("Semua") }
+    var showForm by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Student?>(null) }
+    var qrPreview by remember { mutableStateOf<Student?>(null) }
+    var deleteTarget by remember { mutableStateOf<Student?>(null) }
+    var resetLinkTarget by remember { mutableStateOf<Student?>(null) }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                val rows = CsvAndReportUtils.parseStudentsCsv(text)
+                onImportStudents(rows)
+            } catch (e: Exception) {
+                onNotify("Gagal membaca file CSV siswa: ${e.localizedMessage ?: "error"}")
+            }
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val csv = CsvAndReportUtils.exportStudentsCsv(students)
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(csv) }
+                onNotify("Data ${students.size} siswa berhasil diekspor ke CSV.")
+            } catch (e: Exception) {
+                onNotify("Gagal ekspor CSV siswa: ${e.localizedMessage ?: "error"}")
+            }
+        }
+    }
+
+    val classes = remember(students) {
+        listOf("Semua") + students.map { it.className }.distinct().sorted()
+    }
+    val filtered = remember(students, search, selectedClass) {
+        val q = search.trim().lowercase()
+        students.filter { s ->
+            val okClass = selectedClass == "Semua" || s.className == selectedClass
+            val okQuery = q.isEmpty() ||
+                s.name.lowercase().contains(q) ||
+                s.nis.lowercase().contains(q) ||
+                (s.nisn?.lowercase()?.contains(q) == true)
+            okClass && okQuery
+        }
+    }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        // Action row: Seed 78, Import CSV, Export CSV, Tambah
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Button(
+                onClick = { editing = null; showForm = true },
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("admin_add_student_button")
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Tambah", maxLines = 1, softWrap = false)
+            }
+            OutlinedButton(
+                onClick = {
+                    importLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain"))
+                },
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("import_students_csv_button")
+            ) {
+                Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Impor", maxLines = 1, softWrap = false)
+            }
+            OutlinedButton(
+                onClick = { exportLauncher.launch("data_siswa_hadirku.csv") },
+                enabled = students.isNotEmpty(),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("export_students_csv_button")
+            ) {
+                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Ekspor", maxLines = 1, softWrap = false)
+            }
+        }
+
+        // One-tap seed card for the 78 students from the user's spreadsheet
+        Card(
+            shape = MaterialTheme.shapes.medium,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Data Bawaan (${InitialStudentData.students.size} Siswa)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Text(
+                        text = "Kelas X Kesehatan, XI & XII Farmasi/Keperawatan",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = onLoadInitialStudents,
+                    enabled = !isBusy,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("seed_students_button")
+                ) {
+                    Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Muat", maxLines = 1, softWrap = false)
+                }
+            }
+        }
+
+        OutlinedTextField(
+            value = search,
+            onValueChange = { search = it },
+            placeholder = { Text("Cari nama, NIPD, atau NISN…") },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            trailingIcon = {
+                if (search.isNotEmpty()) {
+                    IconButton(onClick = { search = "" }) {
+                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_search_clear))
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        if (classes.size > 1) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(classes) { cls ->
+                    FilterChip(
+                        selected = selectedClass == cls,
+                        onClick = { selectedClass = cls },
+                        label = { Text(cls, maxLines = 1, softWrap = false) }
+                    )
+                }
+            }
+        }
+
+        LazyColumn(
+            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            items(filtered, key = { it.id }) { s ->
+                Card(
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { qrPreview = s }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(12.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                        ) {
+                            Text(
+                                text = QrAndGeoUtils.initials(s.name),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = s.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = s.className,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = buildString {
+                                    append("NIPD ${s.nis}")
+                                    if (!s.nisn.isNullOrBlank()) append(" • NISN ${s.nisn}")
+                                },
+                                fontFamily = JetBrainsMonoFontFamily,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (!s.linkedEmail.isNullOrBlank()) {
+                                Text(
+                                    text = "Akun: ${s.linkedEmail}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (!s.linkedEmail.isNullOrBlank()) {
+                            IconButton(onClick = { resetLinkTarget = s }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LinkOff,
+                                    contentDescription = "Reset tautan akun siswa",
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        if (s.faceEnrolled) {
+                            Icon(
+                                imageVector = Icons.Rounded.Face,
+                                contentDescription = "Wajah terdaftar",
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        IconButton(onClick = { qrPreview = s }) {
+                            Icon(Icons.Rounded.QrCode2, contentDescription = stringResource(R.string.cd_qr_code), tint = MaterialTheme.colorScheme.primary)
+                        }
+                        IconButton(onClick = { editing = s; showForm = true }) {
+                            Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.cd_edit_student), modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = { deleteTarget = s }) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = stringResource(R.string.cd_delete_student), tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showForm) {
+        StudentFormDialog(
+            initialStudent = editing,
+            onDismiss = { showForm = false },
+            onSave = { nis, nisn, name, cls, qr ->
+                val target = editing
+                if (target == null) onAddStudent(nis, nisn, name, cls, qr) { showForm = false }
+                else onUpdateStudent(target, nis, nisn, name, cls, qr) { showForm = false }
+            }
+        )
+    }
+
+    qrPreview?.let { student ->
+        QrCardDialog(student = student, schoolName = schoolName, onDismiss = { qrPreview = null })
+    }
+
+    deleteTarget?.let { student ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Hapus Siswa?") },
+            text = { Text("Data \"${student.name}\" akan dihapus.") },
+            confirmButton = {
+                Button(
+                    onClick = { onDeleteStudent(student); deleteTarget = null },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) { Text(stringResource(R.string.btn_delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text(stringResource(R.string.btn_cancel)) }
+            }
+        )
+    }
+
+    resetLinkTarget?.let { student ->
+        AlertDialog(
+            onDismissRequest = { resetLinkTarget = null },
+            title = { Text("Reset Tautan Akun?") },
+            text = {
+                Text("Tautan akun Google \"${student.linkedEmail.orEmpty()}\" dari siswa \"${student.name}\" akan dilepas sehingga siswa dapat menautkan akun Google baru.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = { onResetStudentLink(student); resetLinkTarget = null }
+                ) { Text("Reset Tautan") }
+            },
+            dismissButton = {
+                TextButton(onClick = { resetLinkTarget = null }) { Text(stringResource(R.string.btn_cancel)) }
+            }
+        )
+    }
+}
+
+@Composable
+private fun AdminTeachersSection(
+    teachers: List<Teacher>,
+    availableClasses: List<String>,
+    isBusy: Boolean,
+    onAddTeacher: (String, String, TeacherRole, String?, String?, () -> Unit) -> Unit,
+    onUpdateTeacher: (Teacher, String, String, TeacherRole, String?, String?, () -> Unit) -> Unit,
+    onDeleteTeacher: (Teacher) -> Unit,
+    onImportTeachers: (List<TeacherSeedRow>) -> Unit,
+    onNotify: (String) -> Unit
+) {
+    val context = LocalContext.current
+    var showForm by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Teacher?>(null) }
+    var deleteTarget by remember { mutableStateOf<Teacher?>(null) }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                val rows = CsvAndReportUtils.parseTeachersCsv(text)
+                onImportTeachers(rows)
+            } catch (e: Exception) {
+                onNotify("Gagal membaca file CSV guru: ${e.localizedMessage ?: "error"}")
+            }
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val csv = CsvAndReportUtils.exportTeachersCsv(teachers)
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(csv) }
+                onNotify("Data ${teachers.size} guru berhasil diekspor ke CSV.")
+            } catch (e: Exception) {
+                onNotify("Gagal ekspor CSV guru: ${e.localizedMessage ?: "error"}")
+            }
+        }
+    }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Button(
+                onClick = { editing = null; showForm = true },
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("admin_add_teacher_button")
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Tambah", maxLines = 1, softWrap = false)
+            }
+            OutlinedButton(
+                onClick = {
+                    importLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain"))
+                },
+                enabled = !isBusy,
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("import_teachers_csv_button")
+            ) {
+                Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Impor", maxLines = 1, softWrap = false)
+            }
+            OutlinedButton(
+                onClick = { exportLauncher.launch("data_guru_hadirku.csv") },
+                enabled = teachers.isNotEmpty(),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("export_teachers_csv_button")
+            ) {
+                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Ekspor", maxLines = 1, softWrap = false)
+            }
+        }
+
+        if (teachers.isEmpty()) {
+            Card(
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Badge,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(40.dp)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text("Belum ada data guru", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = "Tambah guru/wali kelas secara manual atau impor file CSV (NIP,Nama Guru,Role,Kelas Binaan,Email).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                items(teachers, key = { it.id }) { t ->
+                    Card(
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(14.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                            ) {
+                                Text(
+                                    text = QrAndGeoUtils.initials(t.name),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = t.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = buildString {
+                                        append(t.parsedRole.label)
+                                        if (!t.homeroomClass.isNullOrBlank()) append(" • ${t.homeroomClass}")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = buildString {
+                                        append("NIP ${t.nip}")
+                                        if (!t.email.isNullOrBlank()) append(" • ${t.email}")
+                                    },
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(onClick = { editing = t; showForm = true }) {
+                                Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.cd_edit_teacher), modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(onClick = { deleteTarget = t }) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = stringResource(R.string.cd_delete_teacher), tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showForm) {
+        TeacherFormDialog(
+            initialTeacher = editing,
+            availableClasses = availableClasses,
+            onDismiss = { showForm = false },
+            onSave = { nip, name, role, cls, email ->
+                val target = editing
+                if (target == null) onAddTeacher(nip, name, role, cls, email) { showForm = false }
+                else onUpdateTeacher(target, nip, name, role, cls, email) { showForm = false }
+            }
+        )
+    }
+
+    deleteTarget?.let { t ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Hapus Guru?") },
+            text = { Text("Data \"${t.name}\" akan dihapus.") },
+            confirmButton = {
+                Button(
+                    onClick = { onDeleteTeacher(t); deleteTarget = null },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) { Text(stringResource(R.string.btn_delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text(stringResource(R.string.btn_cancel)) }
+            }
+        )
+    }
+}

@@ -1,0 +1,452 @@
+{
+  "entities": {
+    "SchoolSettings": {
+      "title": "SchoolSettings",
+      "description": "School geofence location and attendance cutoff configuration owned by the signed-in educator.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "schoolName": {
+          "type": "string",
+          "description": "Name of the school."
+        },
+        "latitude": {
+          "type": "number",
+          "description": "School latitude in decimal degrees (-90 to 90)."
+        },
+        "longitude": {
+          "type": "number",
+          "description": "School longitude in decimal degrees (-180 to 180)."
+        },
+        "radiusMeters": {
+          "type": "integer",
+          "description": "Allowed geofence radius around school coordinates in meters (20 to 5000)."
+        },
+        "lateAfterHour": {
+          "type": "integer",
+          "description": "Hour (0-23) after which check-ins are marked TERLAMBAT."
+        },
+        "lateAfterMinute": {
+          "type": "integer",
+          "description": "Minute (0-59) after which check-ins are marked TERLAMBAT."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "schoolName",
+        "latitude",
+        "longitude",
+        "radiusMeters",
+        "lateAfterHour",
+        "lateAfterMinute",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Registered student profile with NIPD/NIS, optional NISN, unique QR code payload, and face enrollment status.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "nis": {
+          "type": "string",
+          "description": "Student identification number (NIPD/NIS)."
+        },
+        "nisn": {
+          "type": "string",
+          "description": "Optional national student identification number (NISN)."
+        },
+        "name": {
+          "type": "string",
+          "description": "Full name of the student."
+        },
+        "className": {
+          "type": "string",
+          "description": "Class or grade label (e.g., XII Asisten Keperawatan)."
+        },
+        "qrCode": {
+          "type": "string",
+          "description": "Unique QR payload encoded on the student card."
+        },
+        "faceEnrolled": {
+          "type": "boolean",
+          "description": "Whether the student has completed face liveness enrollment."
+        },
+        "linkedUid": {
+          "type": "string",
+          "description": "Optional Firebase Auth UID linked to this student's personal account."
+        },
+        "linkedEmail": {
+          "type": "string",
+          "description": "Optional verified Google email linked to this student's account."
+        },
+        "phone": {
+          "type": "string",
+          "description": "Optional student phone number editable by the student."
+        },
+        "parentPhone": {
+          "type": "string",
+          "description": "Optional parent/guardian phone number editable by the student."
+        },
+        "address": {
+          "type": "string",
+          "description": "Optional home address editable by the student."
+        },
+        "bio": {
+          "type": "string",
+          "description": "Optional student note or bio editable by the student."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "nis",
+        "name",
+        "className",
+        "qrCode",
+        "faceEnrolled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Teacher": {
+      "title": "Teacher",
+      "description": "Teacher or homeroom educator (Walas) record managed from the Admin panel.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "nip": {
+          "type": "string",
+          "description": "Teacher identification number (NIP/NUPTK)."
+        },
+        "name": {
+          "type": "string",
+          "description": "Full name of the teacher."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["ADMIN", "WALAS", "GURU"],
+          "description": "Staff role in HadirKu."
+        },
+        "homeroomClass": {
+          "type": "string",
+          "description": "Optional assigned class name for homeroom teachers (Walas)."
+        },
+        "email": {
+          "type": "string",
+          "description": "Optional teacher contact email."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "nip",
+        "name",
+        "role",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Recorded student attendance event with QR, GPS geofence, and face verification flags.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "studentId": {
+          "type": "string",
+          "description": "Document ID of the associated student."
+        },
+        "studentName": {
+          "type": "string",
+          "description": "Denormalized student full name."
+        },
+        "studentNis": {
+          "type": "string",
+          "description": "Denormalized student NIPD/NIS."
+        },
+        "className": {
+          "type": "string",
+          "description": "Denormalized student class name."
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "Local attendance date formatted as YYYY-MM-DD."
+        },
+        "timeText": {
+          "type": "string",
+          "description": "Local check-in time formatted as HH:mm."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["HADIR", "TERLAMBAT", "IZIN", "SAKIT", "ALPA"],
+          "description": "Attendance status."
+        },
+        "method": {
+          "type": "string",
+          "enum": ["QR", "FACE", "MAP", "QR_MAP_FACE", "MANUAL"],
+          "description": "Verification method used for check-in."
+        },
+        "latitude": {
+          "type": "number",
+          "description": "Optional GPS latitude at check-in."
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Optional GPS longitude at check-in."
+        },
+        "distanceMeters": {
+          "type": "integer",
+          "description": "Optional distance in meters from school center at check-in."
+        },
+        "locationVerified": {
+          "type": "boolean",
+          "description": "Whether the check-in was verified inside the school geofence."
+        },
+        "faceVerified": {
+          "type": "boolean",
+          "description": "Whether live face detection verified the check-in."
+        },
+        "qrVerified": {
+          "type": "boolean",
+          "description": "Whether QR code scanning verified the student identity."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional note for manual/leave entries."
+        },
+        "recordedByUid": {
+          "type": "string",
+          "description": "Optional Firebase Auth UID of the staff/officer who recorded the entry."
+        },
+        "recordedByName": {
+          "type": "string",
+          "description": "Optional display name of the staff/officer who recorded the entry."
+        },
+        "recordedByRole": {
+          "type": "string",
+          "description": "Optional role label of the staff/officer who recorded the entry."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "studentId",
+        "studentName",
+        "studentNis",
+        "className",
+        "dateKey",
+        "timeText",
+        "status",
+        "method",
+        "locationVerified",
+        "faceVerified",
+        "qrVerified",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SchoolCode": {
+      "title": "SchoolCode",
+      "description": "Short 6-character join code mapping to a school owner UID for multi-device real-time access.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "schoolName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "schoolName", "createdAt", "updatedAt"]
+    },
+    "Officer": {
+      "title": "Officer",
+      "description": "Authorized attendance officer (co-admin, Walas, or student class officer) invited by email.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "title": {
+          "type": "string",
+          "enum": ["ADMIN", "WALAS", "KETUA_KELAS", "WAKIL_KETUA", "SEKRETARIS", "PENGURUS"]
+        },
+        "assignedClass": { "type": "string" },
+        "studentId": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "email", "title", "active", "createdAt", "updatedAt"]
+    },
+    "SchoolMember": {
+      "title": "SchoolMember",
+      "description": "Verified active membership linking an officer's Firebase Auth UID to a school workspace.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "memberUid": { "type": "string" },
+        "officerId": { "type": "string" },
+        "email": { "type": "string" },
+        "name": { "type": "string" },
+        "title": {
+          "type": "string",
+          "enum": ["ADMIN", "WALAS", "KETUA_KELAS", "WAKIL_KETUA", "SEKRETARIS", "PENGURUS"]
+        },
+        "assignedClass": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "memberUid", "officerId", "email", "name", "title", "active", "createdAt", "updatedAt"]
+    },
+    "WorkspaceProfile": {
+      "title": "WorkspaceProfile",
+      "description": "Saved active school workspace pointer for the signed-in user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "activeOwnerId": { "type": "string" },
+        "schoolCode": { "type": "string" },
+        "officerId": { "type": "string" },
+        "officerName": { "type": "string" },
+        "title": {
+          "type": "string",
+          "enum": ["ADMIN", "WALAS", "KETUA_KELAS", "WAKIL_KETUA", "SEKRETARIS", "PENGURUS", "SISWA"]
+        },
+        "assignedClass": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentNis": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "activeOwnerId", "schoolCode", "officerId", "officerName", "title", "createdAt", "updatedAt"]
+    },
+    "StudentRegistry": {
+      "title": "StudentRegistry",
+      "description": "Exact NIPD+NISN lookup document enabling zero-trust student self-claim without exposing rosters.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "studentId": { "type": "string" },
+        "nis": { "type": "string" },
+        "nisn": { "type": "string" },
+        "name": { "type": "string" },
+        "className": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "studentId", "nis", "nisn", "name", "className", "createdAt", "updatedAt"]
+    },
+    "StudentMember": {
+      "title": "StudentMember",
+      "description": "Verified student account binding keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "memberUid": { "type": "string" },
+        "regKey": { "type": "string" },
+        "studentId": { "type": "string" },
+        "nis": { "type": "string" },
+        "name": { "type": "string" },
+        "className": { "type": "string" },
+        "email": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "memberUid", "regKey", "studentId", "nis", "name", "className", "email", "active", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/schoolCodes/{code}": {
+      "schema": { "$ref": "#/entities/SchoolCode" },
+      "description": "Lookup map from 6-char school code to school owner UID (exact get only, no list)."
+    },
+    "/users/{userId}/profile/{docId}": {
+      "schema": { "$ref": "#/entities/WorkspaceProfile" },
+      "description": "Per-user saved school workspace pointer (doc id: workspace)."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SchoolSettings" },
+      "description": "School location geofence and attendance schedule settings (document id: school)."
+    },
+    "/users/{userId}/studentRegistry/{regKey}": {
+      "schema": { "$ref": "#/entities/StudentRegistry" },
+      "description": "Exact NIPD+NISN claim lookup map for student accounts (no public list)."
+    },
+    "/users/{userId}/studentMembers/{memberUid}": {
+      "schema": { "$ref": "#/entities/StudentMember" },
+      "description": "Verified student account bindings keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "School student roster with NIPD, optional NISN, QR codes, face enrollment, and editable student profile."
+    },
+    "/users/{userId}/teachers/{teacherId}": {
+      "schema": { "$ref": "#/entities/Teacher" },
+      "description": "School teachers and homeroom educators (Walas) managed in the Admin panel."
+    },
+    "/users/{userId}/officers/{officerId}": {
+      "schema": { "$ref": "#/entities/Officer" },
+      "description": "Authorized officers invited by Google email (co-admin, Walas, class president/vice/officers)."
+    },
+    "/users/{userId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/SchoolMember" },
+      "description": "Verified joined officer memberships keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/attendance/{recordId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Real-time shared attendance log records with QR, map, face, and officer audit metadata."
+    }
+  }
+}

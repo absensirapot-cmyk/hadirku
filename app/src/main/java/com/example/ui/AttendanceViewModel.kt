@@ -1,0 +1,804 @@
+package com.example.ui
+
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.ActiveWorkspace
+import com.example.data.AppMode
+import com.example.data.AttendanceRecord
+import com.example.data.AttendanceRepository
+import com.example.data.AttendanceStatus
+import com.example.data.CheckInMethod
+import com.example.data.DeviceLocationState
+import com.example.data.InitialStudentData
+import com.example.data.Officer
+import com.example.data.OfficerTitle
+import com.example.data.SchoolSettings
+import com.example.data.Student
+import com.example.data.StudentSeedRow
+import com.example.data.Teacher
+import com.example.data.TeacherRole
+import com.example.data.TeacherSeedRow
+import com.example.data.UiState
+import com.example.data.WorkspaceProfile
+import com.example.util.QrAndGeoUtils
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AttendanceViewModel(
+    private val repository: AttendanceRepository,
+    private val currentUserId: String,
+    private val currentUserDisplayName: String = "Admin"
+) : ViewModel() {
+
+    private val workspaceProfileState: StateFlow<WorkspaceProfile?> =
+        repository.observeWorkspaceProfile(currentUserId)
+            .catch { error ->
+                Log.w(TAG, "Error observing workspace profile", error)
+                emit(null)
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = null
+            )
+
+    val activeWorkspace: StateFlow<ActiveWorkspace> =
+        workspaceProfileState
+            .map { profile ->
+                if (profile != null && profile.activeOwnerId.isNotBlank() && profile.activeOwnerId != currentUserId) {
+                    ActiveWorkspace(
+                        ownerId = profile.activeOwnerId,
+                        isOwner = false,
+                        schoolCode = profile.schoolCode,
+                        officerName = profile.officerName.ifBlank { currentUserDisplayName },
+                        title = profile.parsedTitle,
+                        assignedClass = profile.assignedClass?.ifBlank { null },
+                        studentId = profile.studentId?.ifBlank { null },
+                        studentNis = profile.studentNis?.ifBlank { null }
+                    )
+                } else {
+                    ActiveWorkspace(
+                        ownerId = currentUserId,
+                        isOwner = true,
+                        schoolCode = profile?.schoolCode.orEmpty(),
+                        officerName = currentUserDisplayName,
+                        title = OfficerTitle.ADMIN,
+                        assignedClass = null
+                    )
+                }
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = ActiveWorkspace(
+                    ownerId = currentUserId,
+                    isOwner = true,
+                    schoolCode = "",
+                    officerName = currentUserDisplayName,
+                    title = OfficerTitle.ADMIN,
+                    assignedClass = null
+                )
+            )
+
+    private val ownerIdFlow = activeWorkspace
+        .map { it.ownerId }
+        .distinctUntilChanged()
+
+    private val workspaceKeyFlow = activeWorkspace
+        .map { Triple(it.ownerId, it.isStudentPortal, it.studentId) }
+        .distinctUntilChanged()
+
+    val settingsState: StateFlow<UiState<SchoolSettings>> =
+        ownerIdFlow.flatMapLatest { ownerId ->
+            repository.observeSchoolSettings(ownerId)
+                .map<SchoolSettings, UiState<SchoolSettings>> { UiState.Success(it) }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val rootError = firestoreError ?: error
+                    Log.w(TAG, "Error observing school settings", rootError)
+                    emit(UiState.Error(rootError.message ?: "Gagal memuat pengaturan sekolah."))
+                }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Loading
+        )
+
+    val studentsState: StateFlow<UiState<List<Student>>> =
+        workspaceKeyFlow.flatMapLatest { (ownerId, isStudent, _) ->
+            if (isStudent) {
+                flowOf(UiState.Success(emptyList()))
+            } else {
+                repository.observeStudents(ownerId)
+                    .map<List<Student>, UiState<List<Student>>> { UiState.Success(it) }
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val rootError = firestoreError ?: error
+                        Log.w(TAG, "Error observing students", rootError)
+                        emit(UiState.Error(rootError.message ?: "Gagal memuat daftar siswa."))
+                    }
+            }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Loading
+        )
+
+    val teachersState: StateFlow<UiState<List<Teacher>>> =
+        workspaceKeyFlow.flatMapLatest { (ownerId, isStudent, _) ->
+            if (isStudent) {
+                flowOf(UiState.Success(emptyList()))
+            } else {
+                repository.observeTeachers(ownerId)
+                    .map<List<Teacher>, UiState<List<Teacher>>> { UiState.Success(it) }
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val rootError = firestoreError ?: error
+                        Log.w(TAG, "Error observing teachers", rootError)
+                        emit(UiState.Error(rootError.message ?: "Gagal memuat data guru."))
+                    }
+            }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Loading
+        )
+
+    val officersState: StateFlow<UiState<List<Officer>>> =
+        workspaceKeyFlow.flatMapLatest { (ownerId, isStudent, _) ->
+            if (isStudent) {
+                flowOf(UiState.Success(emptyList()))
+            } else {
+                repository.observeOfficers(ownerId)
+                    .map<List<Officer>, UiState<List<Officer>>> { UiState.Success(it) }
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        emit(UiState.Success(emptyList()))
+                    }
+            }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Loading
+        )
+
+    val attendanceState: StateFlow<UiState<List<AttendanceRecord>>> =
+        workspaceKeyFlow.flatMapLatest { (ownerId, isStudent, _) ->
+            if (isStudent) {
+                flowOf(UiState.Success(emptyList()))
+            } else {
+                repository.observeAttendance(ownerId)
+                    .map<List<AttendanceRecord>, UiState<List<AttendanceRecord>>> { UiState.Success(it) }
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val rootError = firestoreError ?: error
+                        Log.w(TAG, "Error observing attendance", rootError)
+                        emit(UiState.Error(rootError.message ?: "Gagal memuat riwayat absensi."))
+                    }
+            }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Loading
+        )
+
+    val currentStudentState: StateFlow<Student?> =
+        workspaceKeyFlow.flatMapLatest { (ownerId, isStudent, studentId) ->
+            if (isStudent && !studentId.isNullOrBlank()) {
+                repository.observeSingleStudent(ownerId, studentId)
+                    .catch { error ->
+                        Log.w(TAG, "Error observing own student profile", error)
+                        emit(null)
+                    }
+            } else {
+                flowOf(null)
+            }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = null
+        )
+
+    val currentStudentAttendanceState: StateFlow<List<AttendanceRecord>> =
+        workspaceKeyFlow.flatMapLatest { (ownerId, isStudent, studentId) ->
+            if (isStudent && !studentId.isNullOrBlank()) {
+                repository.observeStudentAttendance(ownerId, studentId)
+                    .catch { error ->
+                        Log.w(TAG, "Error observing own student attendance", error)
+                        emit(emptyList())
+                    }
+            } else {
+                flowOf(emptyList())
+            }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
+        )
+
+    private val _appMode = MutableStateFlow(AppMode.ADMIN)
+    val appMode: StateFlow<AppMode> = _appMode.asStateFlow()
+
+    private val _selectedHomeroomClass = MutableStateFlow(InitialStudentData.distinctClasses.first())
+    val selectedHomeroomClass: StateFlow<String> = _selectedHomeroomClass.asStateFlow()
+
+    private val _locationState = MutableStateFlow(DeviceLocationState())
+    val locationState: StateFlow<DeviceLocationState> = _locationState.asStateFlow()
+
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
+
+    private val _events = MutableSharedFlow<String>(extraBufferCapacity = 6)
+    val events: SharedFlow<String> = _events.asSharedFlow()
+
+    private fun currentOwnerId(): String = activeWorkspace.value.ownerId
+
+    fun setAppMode(mode: AppMode) {
+        if (activeWorkspace.value.canManageSchool || mode == AppMode.WALAS) {
+            _appMode.value = mode
+        }
+    }
+
+    fun setHomeroomClass(className: String) {
+        _selectedHomeroomClass.value = className
+    }
+
+    fun emitMessage(message: String) {
+        _events.tryEmit(message)
+    }
+
+    fun updateLocationLoading(loading: Boolean) {
+        _locationState.value = _locationState.value.copy(
+            locating = loading,
+            errorMessage = if (loading) null else _locationState.value.errorMessage
+        )
+    }
+
+    fun updateDeviceLocation(
+        latitude: Double,
+        longitude: Double,
+        accuracyMeters: Float?,
+        settings: SchoolSettings
+    ) {
+        val distance = QrAndGeoUtils.calculateDistanceMeters(
+            latitude, longitude,
+            settings.latitude, settings.longitude
+        )
+        _locationState.value = DeviceLocationState(
+            latitude = latitude,
+            longitude = longitude,
+            accuracyMeters = accuracyMeters,
+            distanceToSchoolMeters = distance,
+            withinRadius = distance <= settings.radiusInt(),
+            locating = false,
+            errorMessage = null
+        )
+    }
+
+    fun updateLocationError(message: String) {
+        _locationState.value = _locationState.value.copy(
+            locating = false,
+            errorMessage = message
+        )
+    }
+
+    fun recomputeDistanceForSettings(settings: SchoolSettings) {
+        val cur = _locationState.value
+        val lat = cur.latitude ?: return
+        val lon = cur.longitude ?: return
+        val distance = QrAndGeoUtils.calculateDistanceMeters(
+            lat, lon, settings.latitude, settings.longitude
+        )
+        _locationState.value = cur.copy(
+            distanceToSchoolMeters = distance,
+            withinRadius = distance <= settings.radiusInt()
+        )
+    }
+
+    fun ensureSchoolCode(schoolName: String) {
+        val ws = activeWorkspace.value
+        if (!ws.isOwner) return
+        viewModelScope.launch {
+            val result = repository.ensureSchoolCode(currentUserId, schoolName)
+            result.onFailure { e ->
+                _events.tryEmit(e.message ?: "Gagal menyiapkan Kode Sekolah.")
+            }
+        }
+    }
+
+    fun regenerateSchoolCode(schoolName: String) {
+        val ws = activeWorkspace.value
+        if (!ws.isOwner) return
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.regenerateSchoolCode(currentUserId, ws.schoolCode, schoolName)
+            _busy.value = false
+            result.fold(
+                onSuccess = { newCode -> _events.tryEmit("Kode Sekolah baru: $newCode") },
+                onFailure = { e -> _events.tryEmit(e.message ?: "Gagal memperbarui Kode Sekolah.") }
+            )
+        }
+    }
+
+    fun joinSchool(code: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.joinSchoolByCode(code)
+            _busy.value = false
+            result.fold(
+                onSuccess = { profile ->
+                    profile.assignedClass?.takeIf { it.isNotBlank() }?.let { cls ->
+                        _selectedHomeroomClass.value = cls
+                    }
+                    _appMode.value = if (profile.parsedTitle.isAdmin) AppMode.ADMIN else AppMode.WALAS
+                    _events.tryEmit("Terhubung sebagai ${profile.parsedTitle.label} (${profile.schoolCode}).")
+                    onDone()
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal bergabung ke sekolah.")
+                }
+            )
+        }
+    }
+
+    fun leaveSchool(onDone: () -> Unit = {}) {
+        val ownerId = currentOwnerId()
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.leaveJoinedSchool(ownerId)
+            _busy.value = false
+            result.fold(
+                onSuccess = {
+                    _appMode.value = AppMode.ADMIN
+                    _events.tryEmit("Berhasil keluar dari sekolah bersama.")
+                    onDone()
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal keluar dari sekolah.")
+                }
+            )
+        }
+    }
+
+    fun joinAsStudent(code: String, nipd: String, nisn: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.joinAsStudent(code, nipd, nisn)
+            _busy.value = false
+            result.fold(
+                onSuccess = { profile ->
+                    _events.tryEmit("Selamat datang, ${profile.officerName}!")
+                    onDone()
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal menghubungkan akun siswa.")
+                }
+            )
+        }
+    }
+
+    fun updateOwnStudentProfile(
+        name: String,
+        phone: String?,
+        parentPhone: String?,
+        address: String?,
+        bio: String?,
+        onDone: () -> Unit = {}
+    ) {
+        val ws = activeWorkspace.value
+        val studentId = ws.studentId ?: return
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.updateStudentProfile(
+                ownerId = ws.ownerId,
+                studentId = studentId,
+                name = name,
+                phone = phone,
+                parentPhone = parentPhone,
+                address = address,
+                bio = bio
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = {
+                    _events.tryEmit("Profil berhasil diperbarui.")
+                    onDone()
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal memperbarui profil.")
+                }
+            )
+        }
+    }
+
+    fun resetStudentAccountLink(student: Student) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.resetStudentAccountLink(student, currentOwnerId())
+            _busy.value = false
+            result.fold(
+                onSuccess = { _events.tryEmit("Tautan akun ${student.name} direset.") },
+                onFailure = { e -> _events.tryEmit(e.message ?: "Gagal reset tautan akun.") }
+            )
+        }
+    }
+
+    fun addOfficer(
+        name: String,
+        email: String,
+        title: OfficerTitle,
+        assignedClass: String?,
+        studentId: String?,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.addOfficer(
+                name = name,
+                email = email,
+                title = title,
+                assignedClass = assignedClass,
+                studentId = studentId,
+                ownerId = currentOwnerId()
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = {
+                    _events.tryEmit("Petugas \"$name\" (${title.label}) disimpan.")
+                    onDone()
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal menyimpan petugas.")
+                }
+            )
+        }
+    }
+
+    fun toggleOfficerActive(officer: Officer) {
+        viewModelScope.launch {
+            _busy.value = true
+            val next = !officer.active
+            val result = repository.toggleOfficerActive(officer.id, next, currentOwnerId())
+            _busy.value = false
+            result.fold(
+                onSuccess = {
+                    _events.tryEmit(
+                        if (next) "Akses ${officer.name} diaktifkan."
+                        else "Akses ${officer.name} dinonaktifkan."
+                    )
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal mengubah status petugas.")
+                }
+            )
+        }
+    }
+
+    fun deleteOfficer(officer: Officer) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.deleteOfficer(officer.id, currentOwnerId())
+            _busy.value = false
+            result.fold(
+                onSuccess = { _events.tryEmit("Petugas \"${officer.name}\" dihapus.") },
+                onFailure = { e -> _events.tryEmit(e.message ?: "Gagal menghapus petugas.") }
+            )
+        }
+    }
+
+    fun saveSchoolSettings(
+        schoolName: String,
+        latitude: Double,
+        longitude: Double,
+        radiusMeters: Int,
+        lateAfterHour: Int,
+        lateAfterMinute: Int,
+        onDone: () -> Unit = {}
+    ) {
+        val ownerId = currentOwnerId()
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.saveSchoolSettings(
+                schoolName = schoolName,
+                latitude = latitude,
+                longitude = longitude,
+                radiusMeters = radiusMeters,
+                lateAfterHour = lateAfterHour,
+                lateAfterMinute = lateAfterMinute,
+                ownerId = ownerId
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = {
+                    recomputeDistanceForSettings(
+                        SchoolSettings(
+                            userId = ownerId,
+                            schoolName = schoolName,
+                            latitude = latitude,
+                            longitude = longitude,
+                            radiusMeters = radiusMeters.toLong(),
+                            lateAfterHour = lateAfterHour.toLong(),
+                            lateAfterMinute = lateAfterMinute.toLong()
+                        )
+                    )
+                    _events.tryEmit("Pengaturan sekolah disimpan.")
+                    onDone()
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal menyimpan pengaturan sekolah.")
+                }
+            )
+        }
+    }
+
+    fun addStudent(
+        nis: String,
+        nisn: String?,
+        name: String,
+        className: String,
+        qrCode: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.addStudent(nis, nisn, name, className, qrCode, ownerId = currentOwnerId())
+            _busy.value = false
+            result.fold(
+                onSuccess = {
+                    _events.tryEmit("Siswa \"$name\" berhasil ditambahkan.")
+                    onDone()
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal menambahkan siswa.")
+                }
+            )
+        }
+    }
+
+    fun updateStudent(
+        student: Student,
+        nis: String,
+        nisn: String?,
+        name: String,
+        className: String,
+        qrCode: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.updateStudent(
+                studentId = student.id,
+                nis = nis,
+                nisn = nisn,
+                name = name,
+                className = className,
+                qrCode = qrCode,
+                faceEnrolled = student.faceEnrolled,
+                ownerId = currentOwnerId()
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = {
+                    _events.tryEmit("Data siswa diperbarui.")
+                    onDone()
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal memperbarui data siswa.")
+                }
+            )
+        }
+    }
+
+    fun deleteStudent(student: Student) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.deleteStudent(student.id, currentOwnerId())
+            _busy.value = false
+            result.fold(
+                onSuccess = { _events.tryEmit("Siswa \"${student.name}\" dihapus.") },
+                onFailure = { e -> _events.tryEmit(e.message ?: "Gagal menghapus siswa.") }
+            )
+        }
+    }
+
+    fun loadInitialStudents() {
+        importStudentsBatch(InitialStudentData.students, "data bawaan (${InitialStudentData.students.size} siswa)")
+    }
+
+    fun importStudentsBatch(rows: List<StudentSeedRow>, sourceLabel: String = "CSV") {
+        if (rows.isEmpty()) {
+            _events.tryEmit("Tidak ada baris siswa valid di $sourceLabel.")
+            return
+        }
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.importStudentsBatch(rows, currentOwnerId())
+            _busy.value = false
+            result.fold(
+                onSuccess = { count ->
+                    _events.tryEmit("Berhasil menyimpan $count siswa dari $sourceLabel.")
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal impor data siswa.")
+                }
+            )
+        }
+    }
+
+    fun addTeacher(
+        nip: String,
+        name: String,
+        role: TeacherRole,
+        homeroomClass: String?,
+        email: String?,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.addTeacher(nip, name, role, homeroomClass, email, currentOwnerId())
+            _busy.value = false
+            result.fold(
+                onSuccess = {
+                    _events.tryEmit("Guru \"$name\" ditambahkan.")
+                    onDone()
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal menambahkan guru.")
+                }
+            )
+        }
+    }
+
+    fun updateTeacher(
+        teacher: Teacher,
+        nip: String,
+        name: String,
+        role: TeacherRole,
+        homeroomClass: String?,
+        email: String?,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.updateTeacher(teacher.id, nip, name, role, homeroomClass, email, currentOwnerId())
+            _busy.value = false
+            result.fold(
+                onSuccess = {
+                    _events.tryEmit("Data guru diperbarui.")
+                    onDone()
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal memperbarui data guru.")
+                }
+            )
+        }
+    }
+
+    fun deleteTeacher(teacher: Teacher) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.deleteTeacher(teacher.id, currentOwnerId())
+            _busy.value = false
+            result.fold(
+                onSuccess = { _events.tryEmit("Guru \"${teacher.name}\" dihapus.") },
+                onFailure = { e -> _events.tryEmit(e.message ?: "Gagal menghapus guru.") }
+            )
+        }
+    }
+
+    fun importTeachersBatch(rows: List<TeacherSeedRow>) {
+        if (rows.isEmpty()) {
+            _events.tryEmit("Tidak ada baris guru valid di file CSV.")
+            return
+        }
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.importTeachersBatch(rows, currentOwnerId())
+            _busy.value = false
+            result.fold(
+                onSuccess = { count ->
+                    _events.tryEmit("Berhasil mengimpor $count data guru.")
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal impor data guru.")
+                }
+            )
+        }
+    }
+
+    fun recordAttendance(
+        student: Student,
+        status: AttendanceStatus,
+        method: CheckInMethod,
+        qrVerified: Boolean,
+        locationVerified: Boolean,
+        faceVerified: Boolean,
+        notes: String? = null,
+        onDone: () -> Unit = {}
+    ) {
+        val ws = activeWorkspace.value
+        viewModelScope.launch {
+            _busy.value = true
+            val loc = _locationState.value
+            val result = repository.recordAttendance(
+                student = student,
+                dateKey = QrAndGeoUtils.todayDateKey(),
+                timeText = QrAndGeoUtils.currentTimeText(),
+                status = status,
+                method = method,
+                latitude = loc.latitude,
+                longitude = loc.longitude,
+                distanceMeters = loc.distanceToSchoolMeters,
+                locationVerified = locationVerified,
+                faceVerified = faceVerified,
+                qrVerified = qrVerified,
+                notes = notes,
+                ownerId = ws.ownerId,
+                recordedByName = ws.officerName,
+                recordedByRole = ws.title.label
+            )
+            if (result.isSuccess && faceVerified && !student.faceEnrolled && ws.canManageSchool) {
+                repository.setFaceEnrolled(student.id, true, ws.ownerId)
+            }
+            _busy.value = false
+            result.fold(
+                onSuccess = {
+                    _events.tryEmit("Absensi ${student.name} tercatat (${status.label}).")
+                    onDone()
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal menyimpan absensi.")
+                }
+            )
+        }
+    }
+
+    fun deleteAttendance(record: AttendanceRecord) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.deleteAttendance(record.id, currentOwnerId())
+            _busy.value = false
+            result.fold(
+                onSuccess = { _events.tryEmit("Riwayat absensi dihapus.") },
+                onFailure = { e -> _events.tryEmit(e.message ?: "Gagal menghapus riwayat.") }
+            )
+        }
+    }
+
+    private companion object {
+        const val TAG = "AttendanceVM"
+        const val STOP_TIMEOUT_MILLIS = 5000L
+    }
+}

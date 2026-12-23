@@ -599,3 +599,158 @@ test("Admin can save valid school logo and kop sekolah; invalid logos and unauth
     })
   );
 });
+
+test("Admin manages subjects, exam schedules, student exam identity, and teacher subject; students read only", async () => {
+  const { adminDb, now } = await seedSchoolAndOfficers();
+  const studentUid = "student_exam_uid";
+  const studentEmail = "exam.siswa@gmail.com";
+  const regKey = "reg_24_25_10_001__0094701443";
+
+  // Admin updates student examRoom/examNumber and creates teacher with subject/phone
+  await assertSucceeds(
+    adminDb.collection("users").doc(ADMIN_UID).collection("students").doc("s_xii").update({
+      examRoom: "Ruang 01 - Lab Farmasi",
+      examNumber: "UJ-2026-001",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("users").doc(ADMIN_UID).collection("teachers").doc("tch_1").set({
+      userId: ADMIN_UID,
+      nip: "198501012010011001",
+      name: "Drs. Hendra Wijaya",
+      role: "GURU",
+      subject: "Farmakologi Dasar",
+      phone: "081234567890",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Admin creates/updates subject and examSchedule
+  const subjRef = adminDb.collection("users").doc(ADMIN_UID).collection("subjects").doc("subj_far");
+  await assertSucceeds(
+    subjRef.set({
+      userId: ADMIN_UID,
+      code: "FAR-101",
+      name: "Farmakologi Dasar",
+      className: "XII Asisten Farmasi",
+      teacherName: "Drs. Hendra Wijaya",
+      kkm: 75,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    adminDb.collection("users").doc(ADMIN_UID).collection("subjects").doc("subj_bad").set({
+      userId: ADMIN_UID,
+      code: "BAD",
+      name: "Invalid KKM",
+      kkm: 150,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  const examRef = adminDb.collection("users").doc(ADMIN_UID).collection("examSchedules").doc("exam_1");
+  await assertSucceeds(
+    examRef.set({
+      userId: ADMIN_UID,
+      examTitle: "PAS Ganjil 2026",
+      subjectCode: "FAR-101",
+      subjectName: "Farmakologi Dasar",
+      className: "XII Asisten Farmasi",
+      dateKey: "2026-12-28",
+      startTime: "07:30",
+      endTime: "09:30",
+      room: "Ruang 01",
+      proctorName: "Drs. Hendra Wijaya",
+      notes: "Bawa alat tulis lengkap",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    adminDb.collection("users").doc(ADMIN_UID).collection("examSchedules").doc("exam_bad").set({
+      userId: ADMIN_UID,
+      examTitle: "PAS",
+      subjectName: "Bad Date",
+      className: "XII Asisten Farmasi",
+      dateKey: "28-12-2026",
+      startTime: "07:30",
+      endTime: "09:30",
+      room: "Ruang 01",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Enroll student member
+  await assertSucceeds(
+    adminDb.collection("users").doc(ADMIN_UID).collection("studentRegistry").doc(regKey).set({
+      ownerId: ADMIN_UID,
+      studentId: "s_xii",
+      nis: "24.25.10.001",
+      nisn: "0094701443",
+      name: "A'inun Latifah",
+      className: "XII Asisten Farmasi",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  const studentDb = testEnv.authenticatedContext(studentUid, {
+    email: studentEmail,
+    email_verified: true,
+  }).firestore();
+  const batch = studentDb.batch();
+  batch.set(
+    studentDb.collection("users").doc(ADMIN_UID).collection("studentMembers").doc(studentUid),
+    {
+      ownerId: ADMIN_UID,
+      memberUid: studentUid,
+      regKey,
+      studentId: "s_xii",
+      nis: "24.25.10.001",
+      name: "A'inun Latifah",
+      className: "XII Asisten Farmasi",
+      email: studentEmail,
+      active: true,
+      createdAt: now,
+      updatedAt: now,
+    }
+  );
+  batch.update(
+    studentDb.collection("users").doc(ADMIN_UID).collection("students").doc("s_xii"),
+    {
+      linkedUid: studentUid,
+      linkedEmail: studentEmail,
+      updatedAt: new Date(Date.now() - 800),
+    }
+  );
+  await assertSucceeds(batch.commit());
+
+  // Student CAN read subjects & examSchedules, CANNOT write or alter own examRoom
+  await assertSucceeds(studentDb.collection("users").doc(ADMIN_UID).collection("subjects").get());
+  await assertSucceeds(studentDb.collection("users").doc(ADMIN_UID).collection("examSchedules").get());
+  await assertFails(
+    studentDb.collection("users").doc(ADMIN_UID).collection("examSchedules").doc("exam_1").update({
+      room: "Ruang VIP",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    studentDb.collection("users").doc(ADMIN_UID).collection("students").doc("s_xii").update({
+      examRoom: "Ruang VIP",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Stranger CANNOT read subjects or examSchedules
+  const strangerDb = testEnv.authenticatedContext(STRANGER_UID, {
+    email: STRANGER_EMAIL,
+    email_verified: true,
+  }).firestore();
+  await assertFails(strangerDb.collection("users").doc(ADMIN_UID).collection("subjects").get());
+  await assertFails(strangerDb.collection("users").doc(ADMIN_UID).collection("examSchedules").get());
+});
+

@@ -687,7 +687,15 @@ fun QrCardDialog(
 fun StudentFormDialog(
     initialStudent: Student?,
     onDismiss: () -> Unit,
-    onSave: (nis: String, nisn: String?, name: String, className: String, qrCode: String) -> Unit
+    onSave: (
+        nis: String,
+        nisn: String?,
+        name: String,
+        className: String,
+        qrCode: String,
+        examRoom: String?,
+        examNumber: String?
+    ) -> Unit
 ) {
     var nis by remember(initialStudent) { mutableStateOf(initialStudent?.nis ?: "") }
     var nisn by remember(initialStudent) { mutableStateOf(initialStudent?.nisn ?: "") }
@@ -698,6 +706,8 @@ fun StudentFormDialog(
             initialStudent?.let { QrAndGeoUtils.effectiveQrCode(it.qrCode, it.nis) } ?: ""
         )
     }
+    var examNumber by remember(initialStudent) { mutableStateOf(initialStudent?.examNumber ?: "") }
+    var examRoom by remember(initialStudent) { mutableStateOf(initialStudent?.examRoom ?: "") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
@@ -759,6 +769,26 @@ fun StudentFormDialog(
                         .fillMaxWidth()
                         .testTag("student_qr_input")
                 )
+                OutlinedTextField(
+                    value = examNumber,
+                    onValueChange = { examNumber = it.take(40); errorMsg = null },
+                    label = { Text("No. Peserta Ujian (opsional)") },
+                    placeholder = { Text(if (nis.isNotBlank()) "Mis. PES-${nis.trim()}" else "Mis. PES-2026-001") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("student_exam_number_input")
+                )
+                OutlinedTextField(
+                    value = examRoom,
+                    onValueChange = { examRoom = it.take(40); errorMsg = null },
+                    label = { Text("Ruang Ujian (opsional)") },
+                    placeholder = { Text("Mis. Ruang 01 / Lab Komputer") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("student_exam_room_input")
+                )
                 if (errorMsg != null) {
                     Text(
                         text = errorMsg!!,
@@ -776,12 +806,22 @@ fun StudentFormDialog(
                     val cleanName = name.trim()
                     val cleanClass = className.trim()
                     val cleanQr = qrCode.trim().ifBlank { cleanNis }
+                    val cleanExamRoom = examRoom.trim().ifBlank { null }
+                    val cleanExamNumber = examNumber.trim().ifBlank { null }
                     when {
                         cleanNis.isEmpty() -> errorMsg = "NIPD / NIS wajib diisi."
                         cleanName.length < 2 -> errorMsg = "Nama siswa minimal 2 karakter."
                         cleanClass.isEmpty() -> errorMsg = "Kelas wajib diisi."
                         cleanQr.length < 3 -> errorMsg = "Kode QR minimal 3 karakter."
-                        else -> onSave(cleanNis, cleanNisn, cleanName, cleanClass, cleanQr)
+                        else -> onSave(
+                            cleanNis,
+                            cleanNisn,
+                            cleanName,
+                            cleanClass,
+                            cleanQr,
+                            cleanExamRoom,
+                            cleanExamNumber
+                        )
                     }
                 },
                 modifier = Modifier.testTag("save_student_button")
@@ -802,7 +842,15 @@ fun TeacherFormDialog(
     initialTeacher: Teacher?,
     availableClasses: List<String>,
     onDismiss: () -> Unit,
-    onSave: (nip: String, name: String, role: TeacherRole, homeroomClass: String?, email: String?) -> Unit
+    onSave: (
+        nip: String,
+        name: String,
+        role: TeacherRole,
+        homeroomClass: String?,
+        email: String?,
+        subject: String?,
+        phone: String?
+    ) -> Unit
 ) {
     var nip by remember(initialTeacher) { mutableStateOf(initialTeacher?.nip ?: "") }
     var name by remember(initialTeacher) { mutableStateOf(initialTeacher?.name ?: "") }
@@ -811,6 +859,8 @@ fun TeacherFormDialog(
         mutableStateOf(initialTeacher?.homeroomClass ?: availableClasses.firstOrNull().orEmpty())
     }
     var email by remember(initialTeacher) { mutableStateOf(initialTeacher?.email ?: "") }
+    var subject by remember(initialTeacher) { mutableStateOf(initialTeacher?.subject ?: "") }
+    var phone by remember(initialTeacher) { mutableStateOf(initialTeacher?.phone ?: "") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
@@ -868,6 +918,24 @@ fun TeacherFormDialog(
                     )
                 }
                 OutlinedTextField(
+                    value = subject,
+                    onValueChange = { subject = it.take(80) },
+                    label = { Text("Mata Pelajaran Diampu (opsional)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("teacher_subject_input")
+                )
+                OutlinedTextField(
+                    value = phone,
+                    onValueChange = { phone = it.take(30) },
+                    label = { Text("No. HP / WhatsApp (opsional)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("teacher_phone_input")
+                )
+                OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },
                     label = { Text("Email (opsional)") },
@@ -896,7 +964,9 @@ fun TeacherFormDialog(
                             cleanName,
                             role,
                             if (role == TeacherRole.WALAS) homeroomClass.trim().ifBlank { null } else null,
-                            email.trim().ifBlank { null }
+                            email.trim().ifBlank { null },
+                            subject.trim().ifBlank { null },
+                            phone.trim().ifBlank { null }
                         )
                     }
                 },

@@ -137,7 +137,7 @@ export function HomeView({ ws, settings, students, records, locationState, onNav
   `;
 }
 
-export function WalasView({ settings, students, teachers, records, selectedClass, onSelectClass, onQuickMark, onShowQr, onNotify }) {
+export function WalasView({ settings, students, teachers, records, selectedClass, onSelectClass, onQuickMark, onShowQr, onShowExamCard, onNotify }) {
   const today = todayKey();
   const classes = useMemo(
     () => Array.from(new Set([...DISTINCT_CLASSES, ...students.map((s) => s.className)])).sort(),
@@ -213,6 +213,7 @@ export function WalasView({ settings, students, teachers, records, selectedClass
               <div className="btn-row">
                 ${rec && html`<${StatusBadge} status=${rec.status} />`}
                 <button className="btn sm soft" onClick=${() => onShowQr(s)}>QR</button>
+                ${onShowExamCard && html`<button className="btn sm outline" onClick=${() => onShowExamCard(s, "Semua")}>Kartu Ujian</button>`}
                 <button className="btn sm success" onClick=${() => onQuickMark(s, "HADIR")}>H</button>
                 <button className="btn sm outline" onClick=${() => onQuickMark(s, "TERLAMBAT")}>T</button>
                 <button className="btn sm outline" onClick=${() => onQuickMark(s, "IZIN")}>I</button>

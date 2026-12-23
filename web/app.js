@@ -27,7 +27,9 @@ import {
   subscribeWorkspace,
   toggleOfficerActive,
   updateOwnStudentProfile,
+  upsertExamSchedule,
   upsertStudent,
+  upsertSubject,
   upsertTeacher,
   watchAuth
 } from "./firebase-service.js";
@@ -35,6 +37,7 @@ import { DISTINCT_CLASSES, INITIAL_STUDENTS } from "./initial-students.js";
 import { calculateDistanceMeters, resolveFontStack } from "./qr-csv.js";
 import { AdminView } from "./views-admin.js";
 import { CheckInView } from "./views-checkin.js";
+import { ExamCardModal } from "./views-exam.js";
 import { HistoryView, HomeView, ReportsView, WalasView } from "./views-staff.js";
 import { StudentPortal } from "./views-student.js";
 
@@ -47,6 +50,8 @@ function App() {
   const [students, setStudents] = useState([]);
   const [teachers, setTeachers] = useState([]);
   const [officers, setOfficers] = useState([]);
+  const [subjects, setSubjects] = useState([]);
+  const [examSchedules, setExamSchedules] = useState([]);
   const [attendance, setAttendance] = useState([]);
   const [ownStudent, setOwnStudent] = useState(null);
   const [ownAttendance, setOwnAttendance] = useState([]);
@@ -57,6 +62,7 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [showJoin, setShowJoin] = useState(false);
   const [qrStudent, setQrStudent] = useState(null);
+  const [examCardTarget, setExamCardTarget] = useState(null);
   const [toastMsg, setToastMsg] = useState("");
   const [locationState, setLocationState] = useState({
     lat: null,
@@ -93,9 +99,12 @@ function App() {
       setStudents([]);
       setTeachers([]);
       setOfficers([]);
+      setSubjects([]);
+      setExamSchedules([]);
       setAttendance([]);
       setOwnStudent(null);
       setOwnAttendance([]);
+      setExamCardTarget(null);
       setTab("home");
     });
   }, [configReady]);
@@ -121,6 +130,8 @@ function App() {
       onStudents: setStudents,
       onTeachers: setTeachers,
       onOfficers: setOfficers,
+      onSubjects: setSubjects,
+      onExamSchedules: setExamSchedules,
       onAttendance: setAttendance,
       onOwnStudent: setOwnStudent,
       onOwnAttendance: setOwnAttendance
@@ -229,6 +240,7 @@ function App() {
     ? [
         { id: "home", label: "Beranda" },
         { id: "qr", label: "Kartu QR" },
+        { id: "exam", label: "Ujian" },
         { id: "profile", label: "Profil" }
       ]
     : ws.canViewReports
@@ -293,6 +305,7 @@ function App() {
             settings=${settings}
             schoolName=${settings.schoolName}
             records=${ownAttendance}
+            examSchedules=${examSchedules}
             busy=${busy}
             onChangeTab=${setTab}
             onSaveProfile=${(fields) => runBusy(() => updateOwnStudentProfile(ws, fields), "Profil berhasil diperbarui.")}
@@ -342,6 +355,8 @@ function App() {
                   students=${students}
                   teachers=${teachers}
                   officers=${officers}
+                  subjects=${subjects}
+                  examSchedules=${examSchedules}
                   locationState=${locationState}
                   busy=${busy}
                   onSaveSettings=${(data) => runBusy(() => saveSchoolSettings(ws.ownerId, data), "Pengaturan sekolah disimpan.")}
@@ -351,9 +366,14 @@ function App() {
                   onDeleteStudent=${(s) => { if (confirm(`Hapus siswa "${s.name}"?`)) runBusy(() => deleteEntity(ws.ownerId, "students", s.id), "Siswa dihapus."); }}
                   onResetStudentLink=${(s) => { if (confirm(`Reset tautan akun Google dari "${s.name}"?`)) runBusy(() => resetStudentAccountLink(ws.ownerId, s), "Tautan akun siswa direset."); }}
                   onShowQr=${setQrStudent}
+                  onShowExamCard=${(student, titleFilter = "Semua") => setExamCardTarget({ student, titleFilter })}
                   onSaveTeacher=${(existing, data, onDone) => runBusy(async () => { await upsertTeacher(ws.ownerId, existing, data); onDone(); }, "Data guru disimpan.")}
                   onDeleteTeacher=${(t) => { if (confirm(`Hapus guru "${t.name}"?`)) runBusy(() => deleteEntity(ws.ownerId, "teachers", t.id), "Data guru dihapus."); }}
                   onImportTeachers=${(rows) => rows.length ? runBusy(() => importTeachersBatch(ws.ownerId, rows, teachers), `Berhasil impor ${rows.length} guru.`) : notify("CSV guru tidak valid.")}
+                  onSaveSubject=${(existing, data, onDone) => runBusy(async () => { await upsertSubject(ws.ownerId, existing, data); onDone(); }, "Mata pelajaran disimpan.")}
+                  onDeleteSubject=${(m) => { if (confirm(`Hapus mata pelajaran "${m.name}"?`)) runBusy(() => deleteEntity(ws.ownerId, "subjects", m.id), "Mata pelajaran dihapus."); }}
+                  onSaveExamSchedule=${(existing, data, onDone) => runBusy(async () => { await upsertExamSchedule(ws.ownerId, existing, data); onDone(); }, "Jadwal ujian disimpan.")}
+                  onDeleteExamSchedule=${(sc) => { if (confirm(`Hapus jadwal ujian "${sc.subjectName}" (${sc.dateKey})?`)) runBusy(() => deleteEntity(ws.ownerId, "examSchedules", sc.id), "Jadwal ujian dihapus."); }}
                   onRegenerateCode=${() => runBusy(() => regenerateSchoolCode(user, ws, settings.schoolName), (code) => `Kode Sekolah baru: ${code}`)}
                   onSaveOfficer=${(data, onDone) => runBusy(async () => { await saveOfficer(ws.ownerId, data); onDone(); }, "Petugas disimpan.")}
                   onToggleOfficer=${(o) => runBusy(() => toggleOfficerActive(ws.ownerId, o), "Status petugas diperbarui.")}
@@ -382,6 +402,7 @@ function App() {
                     }), `${s.name} tercatat (${status}).`)
                   }
                   onShowQr=${setQrStudent}
+                  onShowExamCard=${(student, titleFilter = "Semua") => setExamCardTarget({ student, titleFilter })}
                   onNotify=${notify}
                 />
               `
@@ -444,6 +465,17 @@ function App() {
           settings=${settings}
           schoolName=${settings.schoolName}
           onClose=${() => setQrStudent(null)}
+          onNotify=${notify}
+        />
+      `}
+
+      ${examCardTarget && html`
+        <${ExamCardModal}
+          student=${examCardTarget.student}
+          settings=${settings}
+          examSchedules=${examSchedules}
+          examTitleFilter=${examCardTarget.titleFilter || "Semua"}
+          onClose=${() => setExamCardTarget(null)}
           onNotify=${notify}
         />
       `}

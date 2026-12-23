@@ -8,6 +8,7 @@ import {
   html
 } from "./components.js";
 import { downloadPrintableQrCard, effectiveQr, initials, parseDepartments, safeLogoSrc } from "./qr-csv.js";
+import { ExamCardContent } from "./views-exam.js";
 
 export function StudentPortal({
   tab,
@@ -17,6 +18,7 @@ export function StudentPortal({
   settings,
   schoolName,
   records,
+  examSchedules = [],
   busy,
   onChangeTab,
   onSaveProfile,
@@ -124,6 +126,25 @@ export function StudentPortal({
     `;
   }
 
+  if (tab === "exam") {
+    return html`
+      <div>
+        <div className="page-header">
+          <div>
+            <h2>Kartu Ujian Saya</h2>
+            <p>Cetak atau unduh kartu peserta ujian lengkap dengan identitas, ruang ujian, dan jadwal kelasmu.</p>
+          </div>
+        </div>
+        <${ExamCardContent}
+          student=${student}
+          settings=${cfg}
+          examSchedules=${examSchedules}
+          onNotify=${onNotify}
+        />
+      </div>
+    `;
+  }
+
   if (tab === "profile") {
     return html`
       <${StudentProfileForm}
@@ -166,6 +187,7 @@ export function StudentPortal({
 
       <div className="btn-row" style=${{ marginBottom: 14 }}>
         <button className="btn" onClick=${() => onChangeTab("qr")}>Buka & Download Kartu QR</button>
+        <button className="btn soft" onClick=${() => onChangeTab("exam")}>Kartu & Jadwal Ujian</button>
         <button className="btn outline" onClick=${() => onChangeTab("profile")}>Ubah Profil Saya</button>
       </div>
 

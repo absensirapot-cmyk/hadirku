@@ -185,15 +185,43 @@ export function subscribeWorkspace(ws, handlers) {
     unsubs.push(
       onSnapshot(
         q,
-        (snap) =>
-          handlers.onOwnAttendance(
-            snap.docs
-              .map((d) => ({ id: d.id, ...d.data() }))
-              .sort((a, b) => `${b.dateKey} ${b.timeText}`.localeCompare(`${a.dateKey} ${a.timeText}`))
-          ),
+      (snap) =>
+        handlers.onOwnAttendance(
+          snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .sort((a, b) => `${b.dateKey} ${b.timeText}`.localeCompare(`${a.dateKey} ${a.timeText}`))
+        ),
         () => {}
       )
     );
+    if (handlers.onSubjects) {
+      unsubs.push(
+        onSnapshot(
+          collection(dbInstance, "users", ws.ownerId, "subjects"),
+          (snap) =>
+            handlers.onSubjects(
+              snap.docs
+                .map((d) => ({ id: d.id, ...d.data() }))
+                .sort((a, b) => (a.name || "").localeCompare(b.name || ""))
+            ),
+          () => {}
+        )
+      );
+    }
+    if (handlers.onExamSchedules) {
+      unsubs.push(
+        onSnapshot(
+          collection(dbInstance, "users", ws.ownerId, "examSchedules"),
+          (snap) =>
+            handlers.onExamSchedules(
+              snap.docs
+                .map((d) => ({ id: d.id, ...d.data() }))
+                .sort((a, b) => `${a.dateKey} ${a.startTime}`.localeCompare(`${b.dateKey} ${b.startTime}`))
+            ),
+          () => {}
+        )
+      );
+    }
     return () => unsubs.forEach((fn) => { try { fn(); } catch {} });
   }
 
@@ -245,6 +273,34 @@ export function subscribeWorkspace(ws, handlers) {
       () => {}
     )
   );
+  if (handlers.onSubjects) {
+    unsubs.push(
+      onSnapshot(
+        collection(dbInstance, "users", ws.ownerId, "subjects"),
+        (snap) =>
+          handlers.onSubjects(
+            snap.docs
+              .map((d) => ({ id: d.id, ...d.data() }))
+              .sort((a, b) => (a.name || "").localeCompare(b.name || ""))
+          ),
+        () => {}
+      )
+    );
+  }
+  if (handlers.onExamSchedules) {
+    unsubs.push(
+      onSnapshot(
+        collection(dbInstance, "users", ws.ownerId, "examSchedules"),
+        (snap) =>
+          handlers.onExamSchedules(
+            snap.docs
+              .map((d) => ({ id: d.id, ...d.data() }))
+              .sort((a, b) => `${a.dateKey} ${a.startTime}`.localeCompare(`${b.dateKey} ${b.startTime}`))
+          ),
+        () => {}
+      )
+    );
+  }
 
   return () => unsubs.forEach((fn) => { try { fn(); } catch {} });
 }
@@ -349,6 +405,8 @@ export async function upsertStudent(ownerId, existing, input) {
     className,
     qrCode,
     faceEnrolled: existing?.faceEnrolled || false,
+    examRoom: String(input.examRoom || "").trim().slice(0, 40),
+    examNumber: String(input.examNumber || "").trim().slice(0, 40),
     updatedAt: serverTimestamp()
   };
   if (stuSnap.exists()) batch.update(stuRef, stuData);
@@ -446,9 +504,65 @@ export async function upsertTeacher(ownerId, existing, input) {
     role: input.role || "GURU",
     homeroomClass: String(input.homeroomClass || "").trim().slice(0, 40),
     email: String(input.email || "").trim().toLowerCase().slice(0, 100),
+    subject: String(input.subject || "").trim().slice(0, 80),
+    phone: String(input.phone || "").trim().slice(0, 30),
     updatedAt: serverTimestamp()
   };
   if (snap.exists()) await updateDoc(ref, data);
+  else await setDoc(ref, { ...data, createdAt: serverTimestamp() });
+}
+
+export async function upsertSubject(ownerId, existing, input) {
+  const code = String(input.code || "").trim().toUpperCase().slice(0, 20);
+  const name = String(input.name || "").trim().slice(0, 80);
+  if (!code || name.length < 2) throw new Error("Kode dan nama mata pelajaran wajib diisi.");
+  const sid = existing ? existing.id : sanitizeDocId("subj", `${code}_${Date.now()}`);
+  const ref = doc(dbInstance, "users", ownerId, "subjects", sid);
+  const rawKkm = Number(input.kkm);
+  const kkm = Number.isFinite(rawKkm) ? Math.min(100, Math.max(0, Math.round(rawKkm))) : 75;
+  const data = {
+    userId: ownerId,
+    code,
+    name,
+    className: String(input.className || "").trim().slice(0, 40),
+    teacherName: String(input.teacherName || "").trim().slice(0, 80),
+    kkm,
+    notes: String(input.notes || "").trim().slice(0, 200),
+    updatedAt: serverTimestamp()
+  };
+  if (existing) await updateDoc(ref, data);
+  else await setDoc(ref, { ...data, createdAt: serverTimestamp() });
+}
+
+export async function upsertExamSchedule(ownerId, existing, input) {
+  const examTitle = String(input.examTitle || "").trim().slice(0, 80);
+  const subjectName = String(input.subjectName || "").trim().slice(0, 80);
+  const className = String(input.className || "").trim().slice(0, 40) || "Semua Kelas";
+  const dateKey = String(input.dateKey || "").trim();
+  const startTime = String(input.startTime || "").trim();
+  const endTime = String(input.endTime || "").trim();
+  const room = String(input.room || "").trim().slice(0, 40);
+  if (examTitle.length < 2 || subjectName.length < 2) throw new Error("Nama ujian dan mata pelajaran wajib diisi.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) throw new Error("Format tanggal harus YYYY-MM-DD.");
+  if (!/^\d{2}:\d{2}$/.test(startTime) || !/^\d{2}:\d{2}$/.test(endTime)) throw new Error("Format jam harus HH:MM.");
+  if (!room) throw new Error("Ruang ujian wajib diisi.");
+  const eid = existing ? existing.id : sanitizeDocId("exam", `${dateKey}_${Date.now()}`);
+  const ref = doc(dbInstance, "users", ownerId, "examSchedules", eid);
+  const data = {
+    userId: ownerId,
+    examTitle,
+    subjectCode: String(input.subjectCode || "").trim().toUpperCase().slice(0, 20),
+    subjectName,
+    className,
+    dateKey,
+    startTime,
+    endTime,
+    room,
+    proctorName: String(input.proctorName || "").trim().slice(0, 80),
+    notes: String(input.notes || "").trim().slice(0, 200),
+    updatedAt: serverTimestamp()
+  };
+  if (existing) await updateDoc(ref, data);
   else await setDoc(ref, { ...data, createdAt: serverTimestamp() });
 }
 

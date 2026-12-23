@@ -361,7 +361,7 @@ fun StudentsScreen(
         StudentFormDialog(
             initialStudent = editingStudent,
             onDismiss = { showFormDialog = false },
-            onSave = { nis, _, name, className, qrCode ->
+            onSave = { nis, _, name, className, qrCode, _, _ ->
                 val target = editingStudent
                 if (target == null) {
                     onAddStudent(nis, name, className, qrCode) {

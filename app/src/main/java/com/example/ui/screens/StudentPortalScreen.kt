@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.EventBusy
+import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MedicalServices
 import androidx.compose.material.icons.rounded.Person
@@ -78,9 +79,11 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AttendanceRecord
 import com.example.data.AttendanceStatus
+import com.example.data.ExamSchedule
 import com.example.data.SchoolSettings
 import com.example.data.Student
 import com.example.ui.components.AttendanceProgressRing
+import com.example.ui.components.ExamCardBody
 import com.example.ui.components.SchoolLogoView
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.VerificationSummaryRow
@@ -98,6 +101,7 @@ fun StudentHomeTab(
     onOpenProfile: () -> Unit,
     onLeaveSchool: () -> Unit,
     settings: SchoolSettings? = null,
+    onOpenExamCard: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val sorted = remember(records) {
@@ -244,6 +248,19 @@ fun StudentHomeTab(
                     Spacer(Modifier.width(6.dp))
                     Text("Ubah Profil", maxLines = 1, softWrap = false)
                 }
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onOpenExamCard,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("student_open_exam_card_button")
+            ) {
+                Icon(Icons.Rounded.EventNote, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Kartu & Jadwal Ujian", maxLines = 1, softWrap = false)
             }
         }
 
@@ -749,6 +766,39 @@ fun StudentQrTab(
             Spacer(Modifier.width(8.dp))
             Text("Bagikan Data Kartu QR")
         }
+    }
+}
+
+@Composable
+fun StudentExamCardTab(
+    student: Student,
+    settings: SchoolSettings,
+    examSchedules: List<ExamSchedule>,
+    onNotify: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+    ) {
+        Text(
+            text = "Kartu Ujian Saya",
+            style = MaterialTheme.typography.headlineMedium
+        )
+        Text(
+            text = "Berisi identitas peserta, ruang ujian, QR code, serta jadwal ujian kelasmu.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        ExamCardBody(
+            student = student,
+            settings = settings,
+            examSchedules = examSchedules,
+            onNotify = onNotify
+        )
     }
 }
 

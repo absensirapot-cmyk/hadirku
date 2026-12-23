@@ -126,6 +126,8 @@ data class Student(
     val parentPhone: String? = null,
     val address: String? = null,
     val bio: String? = null,
+    val examRoom: String? = null,
+    val examNumber: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -140,11 +142,47 @@ data class Teacher(
     val role: String = TeacherRole.GURU.name,
     val homeroomClass: String? = null,
     val email: String? = null,
+    val subject: String? = null,
+    val phone: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val parsedRole: TeacherRole get() = TeacherRole.fromRaw(role)
 }
+
+@Keep
+@IgnoreExtraProperties
+data class Subject(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val code: String = "",
+    val name: String = "",
+    val className: String? = null,
+    val teacherName: String? = null,
+    val kkm: Long = 75L,
+    val notes: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ExamSchedule(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val examTitle: String = "",
+    val subjectCode: String? = null,
+    val subjectName: String = "",
+    val className: String = "Semua Kelas",
+    val dateKey: String = "",
+    val startTime: String = "07:30",
+    val endTime: String = "09:30",
+    val room: String = "",
+    val proctorName: String? = null,
+    val notes: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
 
 @Keep
 @IgnoreExtraProperties

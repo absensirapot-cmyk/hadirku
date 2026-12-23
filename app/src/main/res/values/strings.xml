@@ -11,6 +11,7 @@
     <string name="nav_reports">Laporan</string>
     <string name="nav_history">Riwayat</string>
     <string name="nav_qr">Kartu QR</string>
+    <string name="nav_exam">Ujian</string>
     <string name="nav_profile">Profil</string>
     <string name="settings_title">Pengaturan Sekolah</string>
     <string name="sign_out">Keluar Akun</string>
@@ -43,4 +44,9 @@
     <string name="cd_delete_record">Hapus riwayat absensi</string>
     <string name="cd_refresh_location">Perbarui lokasi GPS</string>
     <string name="cd_center_school">Pusatkan peta ke sekolah</string>
+    <string name="cd_exam_card">Lihat kartu ujian siswa</string>
+    <string name="cd_edit_subject">Ubah mata pelajaran</string>
+    <string name="cd_delete_subject">Hapus mata pelajaran</string>
+    <string name="cd_edit_exam">Ubah jadwal ujian</string>
+    <string name="cd_delete_exam">Hapus jadwal ujian</string>
 </resources>

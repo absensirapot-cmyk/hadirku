@@ -87,11 +87,17 @@ import com.example.data.Student
 import com.example.data.StudentSeedRow
 import com.example.data.Teacher
 import com.example.data.TeacherRole
+import androidx.compose.material.icons.rounded.Book
+import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.GroupAdd
+import com.example.data.ExamSchedule
 import com.example.data.Officer
 import com.example.data.OfficerTitle
+import com.example.data.Subject
 import com.example.data.TeacherSeedRow
 import com.example.ui.components.CampusMapView
+import com.example.ui.components.ExamCardDialog
 import com.example.ui.components.QrCardDialog
 import com.example.ui.components.SchoolLetterheadCard
 import com.example.ui.components.StudentFormDialog
@@ -110,19 +116,25 @@ fun AdminScreen(
     students: List<Student>,
     teachers: List<Teacher>,
     officers: List<Officer>,
+    subjects: List<Subject>,
+    examSchedules: List<ExamSchedule>,
     locationState: DeviceLocationState,
     isBusy: Boolean,
     onSaveSettings: (SchoolSettings) -> Unit,
-    onAddStudent: (String, String?, String, String, String, () -> Unit) -> Unit,
-    onUpdateStudent: (Student, String, String?, String, String, String, () -> Unit) -> Unit,
+    onAddStudent: (String, String?, String, String, String, String?, String?, () -> Unit) -> Unit,
+    onUpdateStudent: (Student, String, String?, String, String, String, String?, String?, () -> Unit) -> Unit,
     onDeleteStudent: (Student) -> Unit,
     onResetStudentLink: (Student) -> Unit,
     onLoadInitialStudents: () -> Unit,
     onImportStudents: (List<StudentSeedRow>) -> Unit,
-    onAddTeacher: (String, String, TeacherRole, String?, String?, () -> Unit) -> Unit,
-    onUpdateTeacher: (Teacher, String, String, TeacherRole, String?, String?, () -> Unit) -> Unit,
+    onAddTeacher: (String, String, TeacherRole, String?, String?, String?, String?, () -> Unit) -> Unit,
+    onUpdateTeacher: (Teacher, String, String, TeacherRole, String?, String?, String?, String?, () -> Unit) -> Unit,
     onDeleteTeacher: (Teacher) -> Unit,
     onImportTeachers: (List<TeacherSeedRow>) -> Unit,
+    onSaveSubject: (String?, String, String, String?, String?, Int, String?, () -> Unit) -> Unit,
+    onDeleteSubject: (Subject) -> Unit,
+    onSaveExamSchedule: (String?, String, String?, String, String, String, String, String, String, String?, String?, () -> Unit) -> Unit,
+    onDeleteExamSchedule: (ExamSchedule) -> Unit,
     onEnsureSchoolCode: () -> Unit,
     onRegenerateSchoolCode: () -> Unit,
     onAddOfficer: (String, String, OfficerTitle, String?, String?, () -> Unit) -> Unit,
@@ -132,7 +144,10 @@ fun AdminScreen(
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedSection by remember { mutableIntStateOf(0) } // 0=Sekolah, 1=Siswa, 2=Guru, 3=Petugas
+    var selectedSection by remember { mutableIntStateOf(0) } // 0=Sekolah, 1=Siswa, 2=Guru, 3=Mapel, 4=Ujian, 5=Petugas
+    val availableClasses = remember(students) {
+        (InitialStudentData.distinctClasses + students.map { it.className }).distinct().sorted()
+    }
 
     Column(
         modifier = modifier
@@ -146,52 +161,82 @@ fun AdminScreen(
             color = MaterialTheme.colorScheme.onBackground
         )
         Text(
-            text = "Kelola nama sekolah, data siswa, data guru, & impor/ekspor CSV",
+            text = "Kelola sekolah, siswa, guru, mapel, jadwal & kartu ujian",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(12.dp))
 
-        Row(
+        LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            AdminTabPill(
-                label = "Sekolah",
-                icon = Icons.Rounded.School,
-                selected = selectedSection == 0,
-                onClick = { selectedSection = 0 },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("admin_tab_school")
-            )
-            AdminTabPill(
-                label = "Siswa",
-                icon = Icons.Rounded.Groups,
-                selected = selectedSection == 1,
-                onClick = { selectedSection = 1 },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("admin_tab_students")
-            )
-            AdminTabPill(
-                label = "Guru",
-                icon = Icons.Rounded.Badge,
-                selected = selectedSection == 2,
-                onClick = { selectedSection = 2 },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("admin_tab_teachers")
-            )
-            AdminTabPill(
-                label = "Petugas",
-                icon = Icons.Rounded.GroupAdd,
-                selected = selectedSection == 3,
-                onClick = { selectedSection = 3 },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("admin_tab_officers")
-            )
+            item {
+                AdminTabPill(
+                    label = "Sekolah",
+                    icon = Icons.Rounded.School,
+                    selected = selectedSection == 0,
+                    onClick = { selectedSection = 0 },
+                    modifier = Modifier
+                        .width(76.dp)
+                        .testTag("admin_tab_school")
+                )
+            }
+            item {
+                AdminTabPill(
+                    label = "Siswa",
+                    icon = Icons.Rounded.Groups,
+                    selected = selectedSection == 1,
+                    onClick = { selectedSection = 1 },
+                    modifier = Modifier
+                        .width(76.dp)
+                        .testTag("admin_tab_students")
+                )
+            }
+            item {
+                AdminTabPill(
+                    label = "Guru",
+                    icon = Icons.Rounded.Badge,
+                    selected = selectedSection == 2,
+                    onClick = { selectedSection = 2 },
+                    modifier = Modifier
+                        .width(76.dp)
+                        .testTag("admin_tab_teachers")
+                )
+            }
+            item {
+                AdminTabPill(
+                    label = "Mapel",
+                    icon = Icons.Rounded.Book,
+                    selected = selectedSection == 3,
+                    onClick = { selectedSection = 3 },
+                    modifier = Modifier
+                        .width(76.dp)
+                        .testTag("admin_tab_subjects")
+                )
+            }
+            item {
+                AdminTabPill(
+                    label = "Ujian",
+                    icon = Icons.Rounded.EventNote,
+                    selected = selectedSection == 4,
+                    onClick = { selectedSection = 4 },
+                    modifier = Modifier
+                        .width(76.dp)
+                        .testTag("admin_tab_exams")
+                )
+            }
+            item {
+                AdminTabPill(
+                    label = "Petugas",
+                    icon = Icons.Rounded.GroupAdd,
+                    selected = selectedSection == 5,
+                    onClick = { selectedSection = 5 },
+                    modifier = Modifier
+                        .width(76.dp)
+                        .testTag("admin_tab_officers")
+                )
+            }
         }
 
         Spacer(Modifier.height(12.dp))
@@ -210,6 +255,7 @@ fun AdminScreen(
                 schoolName = settings.schoolName,
                 settings = settings,
                 students = students,
+                examSchedules = examSchedules,
                 isBusy = isBusy,
                 onAddStudent = onAddStudent,
                 onUpdateStudent = onUpdateStudent,
@@ -221,7 +267,7 @@ fun AdminScreen(
             )
             2 -> AdminTeachersSection(
                 teachers = teachers,
-                availableClasses = (InitialStudentData.distinctClasses + students.map { it.className }).distinct().sorted(),
+                availableClasses = availableClasses,
                 isBusy = isBusy,
                 onAddTeacher = onAddTeacher,
                 onUpdateTeacher = onUpdateTeacher,
@@ -229,13 +275,33 @@ fun AdminScreen(
                 onImportTeachers = onImportTeachers,
                 onNotify = onNotify
             )
-            3 -> AdminOfficersSection(
+            3 -> AdminSubjectsSection(
+                subjects = subjects,
+                teachers = teachers,
+                availableClasses = availableClasses,
+                isBusy = isBusy,
+                onSaveSubject = onSaveSubject,
+                onDeleteSubject = onDeleteSubject
+            )
+            4 -> AdminExamSchedulesSection(
+                settings = settings,
+                students = students,
+                teachers = teachers,
+                subjects = subjects,
+                examSchedules = examSchedules,
+                availableClasses = availableClasses,
+                isBusy = isBusy,
+                onSaveExamSchedule = onSaveExamSchedule,
+                onDeleteExamSchedule = onDeleteExamSchedule,
+                onNotify = onNotify
+            )
+            5 -> AdminOfficersSection(
                 schoolName = settings.schoolName,
                 schoolCode = schoolCode,
                 isOwner = isOwner,
                 students = students,
                 officers = officers,
-                availableClasses = (InitialStudentData.distinctClasses + students.map { it.className }).distinct().sorted(),
+                availableClasses = availableClasses,
                 isBusy = isBusy,
                 onEnsureSchoolCode = onEnsureSchoolCode,
                 onRegenerateSchoolCode = onRegenerateSchoolCode,
@@ -849,9 +915,10 @@ private fun AdminStudentsSection(
     schoolName: String,
     settings: SchoolSettings,
     students: List<Student>,
+    examSchedules: List<ExamSchedule>,
     isBusy: Boolean,
-    onAddStudent: (String, String?, String, String, String, () -> Unit) -> Unit,
-    onUpdateStudent: (Student, String, String?, String, String, String, () -> Unit) -> Unit,
+    onAddStudent: (String, String?, String, String, String, String?, String?, () -> Unit) -> Unit,
+    onUpdateStudent: (Student, String, String?, String, String, String, String?, String?, () -> Unit) -> Unit,
     onDeleteStudent: (Student) -> Unit,
     onResetStudentLink: (Student) -> Unit,
     onLoadInitialStudents: () -> Unit,
@@ -864,6 +931,7 @@ private fun AdminStudentsSection(
     var showForm by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Student?>(null) }
     var qrPreview by remember { mutableStateOf<Student?>(null) }
+    var examCardPreview by remember { mutableStateOf<Student?>(null) }
     var deleteTarget by remember { mutableStateOf<Student?>(null) }
     var resetLinkTarget by remember { mutableStateOf<Student?>(null) }
 
@@ -905,7 +973,9 @@ private fun AdminStudentsSection(
             val okQuery = q.isEmpty() ||
                 s.name.lowercase().contains(q) ||
                 s.nis.lowercase().contains(q) ||
-                (s.nisn?.lowercase()?.contains(q) == true)
+                (s.nisn?.lowercase()?.contains(q) == true) ||
+                (s.examNumber?.lowercase()?.contains(q) == true) ||
+                (s.examRoom?.lowercase()?.contains(q) == true)
             okClass && okQuery
         }
     }
@@ -1008,7 +1078,7 @@ private fun AdminStudentsSection(
         OutlinedTextField(
             value = search,
             onValueChange = { search = it },
-            placeholder = { Text("Cari nama, NIPD, atau NISN…") },
+            placeholder = { Text("Cari nama, NIPD, NISN, peserta, ruang…") },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             trailingIcon = {
                 if (search.isNotEmpty()) {
@@ -1088,6 +1158,19 @@ private fun AdminStudentsSection(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            if (!s.examNumber.isNullOrBlank() || !s.examRoom.isNullOrBlank()) {
+                                Text(
+                                    text = buildString {
+                                        if (!s.examNumber.isNullOrBlank()) append("No. ${s.examNumber}")
+                                        if (!s.examNumber.isNullOrBlank() && !s.examRoom.isNullOrBlank()) append(" • ")
+                                        if (!s.examRoom.isNullOrBlank()) append(s.examRoom)
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             if (!s.linkedEmail.isNullOrBlank()) {
                                 Text(
                                     text = "Akun: ${s.linkedEmail}",
@@ -1116,6 +1199,14 @@ private fun AdminStudentsSection(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
+                        IconButton(onClick = { examCardPreview = s }) {
+                            Icon(
+                                imageVector = Icons.Rounded.CreditCard,
+                                contentDescription = stringResource(R.string.cd_exam_card),
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
                         IconButton(onClick = { qrPreview = s }) {
                             Icon(Icons.Rounded.QrCode2, contentDescription = stringResource(R.string.cd_qr_code), tint = MaterialTheme.colorScheme.primary)
                         }
@@ -1135,16 +1226,26 @@ private fun AdminStudentsSection(
         StudentFormDialog(
             initialStudent = editing,
             onDismiss = { showForm = false },
-            onSave = { nis, nisn, name, cls, qr ->
+            onSave = { nis, nisn, name, cls, qr, examRoom, examNumber ->
                 val target = editing
-                if (target == null) onAddStudent(nis, nisn, name, cls, qr) { showForm = false }
-                else onUpdateStudent(target, nis, nisn, name, cls, qr) { showForm = false }
+                if (target == null) onAddStudent(nis, nisn, name, cls, qr, examRoom, examNumber) { showForm = false }
+                else onUpdateStudent(target, nis, nisn, name, cls, qr, examRoom, examNumber) { showForm = false }
             }
         )
     }
 
     qrPreview?.let { student ->
         QrCardDialog(student = student, schoolName = schoolName, settings = settings, onDismiss = { qrPreview = null })
+    }
+
+    examCardPreview?.let { student ->
+        ExamCardDialog(
+            student = student,
+            settings = settings,
+            examSchedules = examSchedules,
+            onNotify = onNotify,
+            onDismiss = { examCardPreview = null }
+        )
     }
 
     deleteTarget?.let { student ->
@@ -1188,8 +1289,8 @@ private fun AdminTeachersSection(
     teachers: List<Teacher>,
     availableClasses: List<String>,
     isBusy: Boolean,
-    onAddTeacher: (String, String, TeacherRole, String?, String?, () -> Unit) -> Unit,
-    onUpdateTeacher: (Teacher, String, String, TeacherRole, String?, String?, () -> Unit) -> Unit,
+    onAddTeacher: (String, String, TeacherRole, String?, String?, String?, String?, () -> Unit) -> Unit,
+    onUpdateTeacher: (Teacher, String, String, TeacherRole, String?, String?, String?, String?, () -> Unit) -> Unit,
     onDeleteTeacher: (Teacher) -> Unit,
     onImportTeachers: (List<TeacherSeedRow>) -> Unit,
     onNotify: (String) -> Unit
@@ -1348,13 +1449,17 @@ private fun AdminTeachersSection(
                                     text = buildString {
                                         append(t.parsedRole.label)
                                         if (!t.homeroomClass.isNullOrBlank()) append(" • ${t.homeroomClass}")
+                                        if (!t.subject.isNullOrBlank()) append(" • ${t.subject}")
                                     },
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = buildString {
                                         append("NIP ${t.nip}")
+                                        if (!t.phone.isNullOrBlank()) append(" • ${t.phone}")
                                         if (!t.email.isNullOrBlank()) append(" • ${t.email}")
                                     },
                                     fontFamily = JetBrainsMonoFontFamily,
@@ -1382,10 +1487,10 @@ private fun AdminTeachersSection(
             initialTeacher = editing,
             availableClasses = availableClasses,
             onDismiss = { showForm = false },
-            onSave = { nip, name, role, cls, email ->
+            onSave = { nip, name, role, cls, email, subject, phone ->
                 val target = editing
-                if (target == null) onAddTeacher(nip, name, role, cls, email) { showForm = false }
-                else onUpdateTeacher(target, nip, name, role, cls, email) { showForm = false }
+                if (target == null) onAddTeacher(nip, name, role, cls, email, subject, phone) { showForm = false }
+                else onUpdateTeacher(target, nip, name, role, cls, email, subject, phone) { showForm = false }
             }
         )
     }

@@ -71,6 +71,12 @@ class AttendanceRepository(
     private fun attendanceCollection(uid: String) =
         db.collection("users").document(uid).collection("attendance")
 
+    private fun subjectsCollection(uid: String) =
+        db.collection("users").document(uid).collection("subjects")
+
+    private fun examSchedulesCollection(uid: String) =
+        db.collection("users").document(uid).collection("examSchedules")
+
     private fun studentRegistryKey(nipd: String, nisn: String): String {
         val cleanNis = nipd.trim().replace(Regex("[^a-zA-Z0-9_\\-]"), "_").trim('_')
         val cleanNisn = nisn.trim().replace(Regex("[^a-zA-Z0-9_\\-]"), "_").trim('_')
@@ -257,6 +263,56 @@ class AttendanceRepository(
         )
     }
 
+    fun observeSubjects(userId: String): Flow<List<Subject>> = flow {
+        require(userId.isNotBlank()) { "UID tidak boleh kosong" }
+        val col = subjectsCollection(userId)
+        emitAll(
+            col.snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        Subject::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedWith(compareBy({ it.code.lowercase() }, { it.name.lowercase() }))
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, col.path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeExamSchedules(userId: String): Flow<List<ExamSchedule>> = flow {
+        require(userId.isNotBlank()) { "UID tidak boleh kosong" }
+        val col = examSchedulesCollection(userId)
+        emitAll(
+            col.snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        ExamSchedule::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedWith(compareBy({ it.dateKey }, { it.startTime }, { it.subjectName.lowercase() }))
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, col.path)
+                    }
+                    throw error
+                }
+        )
+    }
+
     fun observeAttendance(userId: String): Flow<List<AttendanceRecord>> = flow {
         require(userId.isNotBlank()) { "UID tidak boleh kosong" }
         val col = attendanceCollection(userId)
@@ -389,6 +445,8 @@ class AttendanceRepository(
         className: String,
         qrCode: String,
         faceEnrolled: Boolean = false,
+        examRoom: String? = null,
+        examNumber: String? = null,
         ownerId: String = requireUserId()
     ): Result<String> {
         var docPath = "users/$ownerId/students"
@@ -400,6 +458,8 @@ class AttendanceRepository(
             val cleanName = name.trim().take(80)
             val cleanClass = className.trim().take(40)
             val cleanQr = qrCode.trim().take(80).ifBlank { cleanNis }
+            val cleanExamRoom = examRoom?.trim()?.take(40)?.ifBlank { null }
+            val cleanExamNumber = examNumber?.trim()?.take(40)?.ifBlank { null }
 
             require(cleanNis.isNotEmpty()) { "NIPD / NIS wajib diisi." }
             require(cleanName.length >= 2) { "Nama siswa minimal 2 karakter." }
@@ -417,6 +477,8 @@ class AttendanceRepository(
                 "className" to cleanClass,
                 "qrCode" to cleanQr,
                 "faceEnrolled" to faceEnrolled,
+                "examRoom" to cleanExamRoom,
+                "examNumber" to cleanExamNumber,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             ).filterValues { it != null } as Map<String, Any>
@@ -453,6 +515,8 @@ class AttendanceRepository(
         className: String,
         qrCode: String,
         faceEnrolled: Boolean,
+        examRoom: String? = null,
+        examNumber: String? = null,
         ownerId: String = requireUserId()
     ): Result<Unit> {
         var docPath = "users/$ownerId/students/$studentId"
@@ -465,6 +529,8 @@ class AttendanceRepository(
             val cleanName = name.trim().take(80)
             val cleanClass = className.trim().take(40)
             val cleanQr = qrCode.trim().take(80).ifBlank { cleanNis }
+            val cleanExamRoom = examRoom?.trim()?.take(40).orEmpty()
+            val cleanExamNumber = examNumber?.trim()?.take(40).orEmpty()
 
             require(cleanNis.isNotEmpty()) { "NIPD / NIS wajib diisi." }
             require(cleanName.length >= 2) { "Nama siswa minimal 2 karakter." }
@@ -479,6 +545,8 @@ class AttendanceRepository(
                 "className" to cleanClass,
                 "qrCode" to cleanQr,
                 "faceEnrolled" to faceEnrolled,
+                "examRoom" to cleanExamRoom,
+                "examNumber" to cleanExamNumber,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             if (cleanNisn != null) updateMap["nisn"] = cleanNisn
@@ -651,7 +719,9 @@ class AttendanceRepository(
         role: TeacherRole,
         homeroomClass: String?,
         email: String?,
-        ownerId: String = requireUserId()
+        ownerId: String = requireUserId(),
+        subject: String? = null,
+        phone: String? = null
     ): Result<String> {
         var docPath = "users/$ownerId/teachers"
         return try {
@@ -661,6 +731,8 @@ class AttendanceRepository(
             val cleanName = name.trim().take(80)
             val cleanClass = homeroomClass?.trim()?.take(40)?.ifBlank { null }
             val cleanEmail = email?.trim()?.take(100)?.ifBlank { null }
+            val cleanSubject = subject?.trim()?.take(80)?.ifBlank { null }
+            val cleanPhone = phone?.trim()?.take(30)?.ifBlank { null }
 
             require(cleanNip.isNotEmpty()) { "NIP / NUPTK wajib diisi." }
             require(cleanName.length >= 2) { "Nama guru minimal 2 karakter." }
@@ -675,6 +747,8 @@ class AttendanceRepository(
                 "role" to role.name,
                 "homeroomClass" to cleanClass,
                 "email" to cleanEmail,
+                "subject" to cleanSubject,
+                "phone" to cleanPhone,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             ).filterValues { it != null } as Map<String, Any>
@@ -695,7 +769,9 @@ class AttendanceRepository(
         role: TeacherRole,
         homeroomClass: String?,
         email: String?,
-        ownerId: String = requireUserId()
+        ownerId: String = requireUserId(),
+        subject: String? = null,
+        phone: String? = null
     ): Result<Unit> {
         var docPath = "users/$ownerId/teachers/$teacherId"
         return try {
@@ -704,8 +780,10 @@ class AttendanceRepository(
             require(teacherId.isNotBlank()) { "ID guru tidak valid." }
             val cleanNip = nip.trim().take(40)
             val cleanName = name.trim().take(80)
-            val cleanClass = homeroomClass?.trim()?.take(40)?.ifBlank { null }
-            val cleanEmail = email?.trim()?.take(100)?.ifBlank { null }
+            val cleanClass = homeroomClass?.trim()?.take(40).orEmpty()
+            val cleanEmail = email?.trim()?.take(100).orEmpty()
+            val cleanSubject = subject?.trim()?.take(80).orEmpty()
+            val cleanPhone = phone?.trim()?.take(30).orEmpty()
 
             require(cleanNip.isNotEmpty()) { "NIP / NUPTK wajib diisi." }
             require(cleanName.length >= 2) { "Nama guru minimal 2 karakter." }
@@ -716,10 +794,12 @@ class AttendanceRepository(
                 "nip" to cleanNip,
                 "name" to cleanName,
                 "role" to role.name,
+                "homeroomClass" to cleanClass,
+                "email" to cleanEmail,
+                "subject" to cleanSubject,
+                "phone" to cleanPhone,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            if (cleanClass != null) updateData["homeroomClass"] = cleanClass
-            if (cleanEmail != null) updateData["email"] = cleanEmail
             docRef.update(updateData).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -803,6 +883,189 @@ class AttendanceRepository(
             val uid = ownerId
             require(teacherId.isNotBlank()) { "ID guru tidak valid." }
             val docRef = teachersCollection(uid).document(teacherId)
+            docPath = docRef.path
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveSubject(
+        existingId: String?,
+        code: String,
+        name: String,
+        className: String?,
+        teacherName: String?,
+        kkm: Int,
+        notes: String?,
+        ownerId: String = requireUserId()
+    ): Result<String> {
+        var docPath = "users/$ownerId/subjects"
+        return try {
+            requireUserId()
+            val cleanCode = code.trim().uppercase().take(20)
+            val cleanName = name.trim().take(80)
+            val cleanClass = className?.trim()?.take(40).orEmpty()
+            val cleanTeacher = teacherName?.trim()?.take(80).orEmpty()
+            val safeKkm = kkm.coerceIn(0, 100).toLong()
+            val cleanNotes = notes?.trim()?.take(200).orEmpty()
+            require(cleanCode.isNotEmpty()) { "Kode mata pelajaran wajib diisi." }
+            require(cleanName.length >= 2) { "Nama mata pelajaran minimal 2 karakter." }
+
+            val col = subjectsCollection(ownerId)
+            val docRef = if (!existingId.isNullOrBlank()) col.document(existingId) else col.document()
+            docPath = docRef.path
+            if (!existingId.isNullOrBlank()) {
+                docRef.update(
+                    mapOf(
+                        "code" to cleanCode,
+                        "name" to cleanName,
+                        "className" to cleanClass,
+                        "teacherName" to cleanTeacher,
+                        "kkm" to safeKkm,
+                        "notes" to cleanNotes,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "userId" to ownerId,
+                        "code" to cleanCode,
+                        "name" to cleanName,
+                        "className" to cleanClass,
+                        "teacherName" to cleanTeacher,
+                        "kkm" to safeKkm,
+                        "notes" to cleanNotes,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteSubject(
+        subjectId: String,
+        ownerId: String = requireUserId()
+    ): Result<Unit> {
+        var docPath = "users/$ownerId/subjects/$subjectId"
+        return try {
+            requireUserId()
+            require(subjectId.isNotBlank()) { "ID mata pelajaran tidak valid." }
+            val docRef = subjectsCollection(ownerId).document(subjectId)
+            docPath = docRef.path
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveExamSchedule(
+        existingId: String?,
+        examTitle: String,
+        subjectCode: String?,
+        subjectName: String,
+        className: String,
+        dateKey: String,
+        startTime: String,
+        endTime: String,
+        room: String,
+        proctorName: String?,
+        notes: String?,
+        ownerId: String = requireUserId()
+    ): Result<String> {
+        var docPath = "users/$ownerId/examSchedules"
+        return try {
+            requireUserId()
+            val cleanTitle = examTitle.trim().take(80)
+            val cleanCode = subjectCode?.trim()?.uppercase()?.take(20).orEmpty()
+            val cleanSubject = subjectName.trim().take(80)
+            val cleanClass = className.trim().take(40).ifBlank { "Semua Kelas" }
+            val cleanDate = dateKey.trim()
+            val cleanStart = startTime.trim()
+            val cleanEnd = endTime.trim()
+            val cleanRoom = room.trim().take(40)
+            val cleanProctor = proctorName?.trim()?.take(80).orEmpty()
+            val cleanNotes = notes?.trim()?.take(200).orEmpty()
+
+            require(cleanTitle.length >= 2) { "Nama ujian minimal 2 karakter." }
+            require(cleanSubject.length >= 2) { "Nama mata pelajaran minimal 2 karakter." }
+            require(cleanDate.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$"))) { "Format tanggal harus YYYY-MM-DD." }
+            require(cleanStart.matches(Regex("^\\d{2}:\\d{2}$"))) { "Format jam mulai harus HH:MM." }
+            require(cleanEnd.matches(Regex("^\\d{2}:\\d{2}$"))) { "Format jam selesai harus HH:MM." }
+            require(cleanRoom.isNotEmpty()) { "Ruang ujian wajib diisi." }
+
+            val col = examSchedulesCollection(ownerId)
+            val docRef = if (!existingId.isNullOrBlank()) col.document(existingId) else col.document()
+            docPath = docRef.path
+            if (!existingId.isNullOrBlank()) {
+                docRef.update(
+                    mapOf(
+                        "examTitle" to cleanTitle,
+                        "subjectCode" to cleanCode,
+                        "subjectName" to cleanSubject,
+                        "className" to cleanClass,
+                        "dateKey" to cleanDate,
+                        "startTime" to cleanStart,
+                        "endTime" to cleanEnd,
+                        "room" to cleanRoom,
+                        "proctorName" to cleanProctor,
+                        "notes" to cleanNotes,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "userId" to ownerId,
+                        "examTitle" to cleanTitle,
+                        "subjectCode" to cleanCode,
+                        "subjectName" to cleanSubject,
+                        "className" to cleanClass,
+                        "dateKey" to cleanDate,
+                        "startTime" to cleanStart,
+                        "endTime" to cleanEnd,
+                        "room" to cleanRoom,
+                        "proctorName" to cleanProctor,
+                        "notes" to cleanNotes,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteExamSchedule(
+        examId: String,
+        ownerId: String = requireUserId()
+    ): Result<Unit> {
+        var docPath = "users/$ownerId/examSchedules/$examId"
+        return try {
+            requireUserId()
+            require(examId.isNotBlank()) { "ID jadwal ujian tidak valid." }
+            val docRef = examSchedulesCollection(ownerId).document(examId)
             docPath = docRef.path
             docRef.delete().await()
             Result.success(Unit)

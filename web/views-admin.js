@@ -13,6 +13,7 @@ import {
   parseTeachersCsv,
   resolveFontStack
 } from "./qr-csv.js";
+import { ExamSchedulesManager, SubjectsManager } from "./views-exam.js";
 
 export function AdminView({
   ws,
@@ -21,6 +22,8 @@ export function AdminView({
   students,
   teachers,
   officers,
+  subjects = [],
+  examSchedules = [],
   locationState,
   busy,
   onSaveSettings,
@@ -30,9 +33,14 @@ export function AdminView({
   onDeleteStudent,
   onResetStudentLink,
   onShowQr,
+  onShowExamCard,
   onSaveTeacher,
   onDeleteTeacher,
   onImportTeachers,
+  onSaveSubject,
+  onDeleteSubject,
+  onSaveExamSchedule,
+  onDeleteExamSchedule,
   onRegenerateCode,
   onSaveOfficer,
   onToggleOfficer,
@@ -137,7 +145,13 @@ export function AdminView({
     const q = search.trim().toLowerCase();
     return students.filter((s) => {
       const okC = clsFilter === "Semua" || s.className === clsFilter;
-      const okQ = !q || (s.name || "").toLowerCase().includes(q) || (s.nis || "").toLowerCase().includes(q) || (s.nisn || "").toLowerCase().includes(q);
+      const okQ =
+        !q ||
+        (s.name || "").toLowerCase().includes(q) ||
+        (s.nis || "").toLowerCase().includes(q) ||
+        (s.nisn || "").toLowerCase().includes(q) ||
+        (s.examNumber || "").toLowerCase().includes(q) ||
+        (s.examRoom || "").toLowerCase().includes(q);
       return okC && okQ;
     });
   }, [students, search, clsFilter]);
@@ -147,7 +161,7 @@ export function AdminView({
       <div className="page-header">
         <div>
           <h2>Panel Admin</h2>
-          <p>Kelola sekolah, 78+ data siswa, data guru, petugas real-time, serta impor/ekspor CSV.</p>
+          <p>Kelola sekolah, siswa, guru, mata pelajaran, jadwal ujian, kartu ujian, dan petugas real-time.</p>
         </div>
       </div>
 
@@ -155,6 +169,8 @@ export function AdminView({
         <button className=${`chip ${tab === "school" ? "active" : ""}`} onClick=${() => setTab("school")}>Sekolah</button>
         <button className=${`chip ${tab === "students" ? "active" : ""}`} onClick=${() => setTab("students")}>Siswa (${students.length})</button>
         <button className=${`chip ${tab === "teachers" ? "active" : ""}`} onClick=${() => setTab("teachers")}>Guru (${teachers.length})</button>
+        <button className=${`chip ${tab === "subjects" ? "active" : ""}`} onClick=${() => setTab("subjects")}>Mapel (${subjects.length})</button>
+        <button className=${`chip ${tab === "exams" ? "active" : ""}`} onClick=${() => setTab("exams")}>Ujian (${examSchedules.length})</button>
         <button className=${`chip ${tab === "officers" ? "active" : ""}`} onClick=${() => setTab("officers")}>Petugas (${officers.length})</button>
       </div>
 
@@ -475,12 +491,18 @@ export function AdminView({
                       <td>
                         <strong>${s.name}</strong>
                         ${s.faceEnrolled && html` <span className="pill ok">Wajah</span>`}
+                        ${(s.examNumber || s.examRoom) && html`
+                          <div className="muted mono" style=${{ fontSize: 11 }}>
+                            ${s.examNumber ? `No. ${s.examNumber}` : ""}${s.examNumber && s.examRoom ? " • " : ""}${s.examRoom || ""}
+                          </div>
+                        `}
                       </td>
                       <td>${s.className}</td>
                       <td>${s.linkedEmail ? html`<span className="pill ok">${s.linkedEmail}</span>` : html`<span className="muted">Belum</span>`}</td>
                       <td>
                         <div className="btn-row">
                           <button className="btn sm soft" onClick=${() => onShowQr(s)}>QR</button>
+                          ${onShowExamCard && html`<button className="btn sm outline" onClick=${() => onShowExamCard(s, "Semua")}>Kartu Ujian</button>`}
                           ${s.linkedEmail && html`<button className="btn sm outline" onClick=${() => onResetStudentLink(s)}>Reset Akun</button>`}
                           <button className="btn sm outline" onClick=${() => setStuModal({ existing: s })}>Ubah</button>
                           <button className="btn sm danger" onClick=${() => onDeleteStudent(s)}>Hapus</button>
@@ -512,15 +534,21 @@ export function AdminView({
           </div>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>NIP</th><th>Nama Guru</th><th>Peran</th><th>Kelas Binaan</th><th>Email</th><th>Aksi</th></tr></thead>
+              <thead><tr><th>NIP</th><th>Nama Guru</th><th>Peran</th><th>Mapel / Kelas Binaan</th><th>Kontak</th><th>Aksi</th></tr></thead>
               <tbody>
                 ${teachers.map((t) => html`
                   <tr key=${t.id}>
                     <td className="mono">${t.nip}</td>
                     <td><strong>${t.name}</strong></td>
                     <td>${t.role}</td>
-                    <td>${t.homeroomClass || "-"}</td>
-                    <td className="mono">${t.email || "-"}</td>
+                    <td>
+                      ${t.subject ? html`<div>${t.subject}</div>` : null}
+                      <span className="muted" style=${{ fontSize: 12 }}>${t.homeroomClass || "-"}</span>
+                    </td>
+                    <td className="mono">
+                      ${t.email || "-"}
+                      ${t.phone ? html`<div className="muted" style=${{ fontSize: 11 }}>${t.phone}</div>` : null}
+                    </td>
                     <td>
                       <div className="btn-row">
                         <button className="btn sm outline" onClick=${() => setTchModal({ existing: t })}>Ubah</button>
@@ -534,6 +562,33 @@ export function AdminView({
             </table>
           </div>
         </div>
+      `}
+
+      ${tab === "subjects" && html`
+        <${SubjectsManager}
+          subjects=${subjects}
+          teachers=${teachers}
+          classes=${classes.filter((c) => c !== "Semua")}
+          busy=${busy}
+          onSaveSubject=${onSaveSubject}
+          onDeleteSubject=${onDeleteSubject}
+        />
+      `}
+
+      ${tab === "exams" && html`
+        <${ExamSchedulesManager}
+          settings=${settings}
+          students=${students}
+          teachers=${teachers}
+          subjects=${subjects}
+          examSchedules=${examSchedules}
+          classes=${classes.filter((c) => c !== "Semua")}
+          busy=${busy}
+          onSaveExamSchedule=${onSaveExamSchedule}
+          onDeleteExamSchedule=${onDeleteExamSchedule}
+          onShowExamCard=${onShowExamCard}
+          onNotify=${onNotify}
+        />
       `}
 
       ${tab === "officers" && html`
@@ -615,6 +670,8 @@ function StudentFormModal({ existing, onClose, onSave }) {
   const [nisn, setNisn] = useState(existing?.nisn || "");
   const [name, setName] = useState(existing?.name || "");
   const [className, setClassName] = useState(existing?.className || "");
+  const [examNumber, setExamNumber] = useState(existing?.examNumber || "");
+  const [examRoom, setExamRoom] = useState(existing?.examRoom || "");
   const [err, setErr] = useState("");
   return html`
     <div className="modal-backdrop" onClick=${onClose}>
@@ -624,12 +681,16 @@ function StudentFormModal({ existing, onClose, onSave }) {
         <div className="field"><label>NISN</label><input value=${nisn} onInput=${(e) => setNisn(e.target.value)} /></div>
         <div className="field"><label>Nama Lengkap</label><input value=${name} onInput=${(e) => setName(e.target.value)} /></div>
         <div className="field"><label>Kelas</label><input value=${className} onInput=${(e) => setClassName(e.target.value)} placeholder="Mis. XII Asisten Farmasi" /></div>
+        <div className="two-col">
+          <div className="field"><label>No. Peserta Ujian (opsional)</label><input value=${examNumber} onInput=${(e) => setExamNumber(e.target.value)} placeholder="Mis. PES-2026-001" /></div>
+          <div className="field"><label>Ruang Ujian (opsional)</label><input value=${examRoom} onInput=${(e) => setExamRoom(e.target.value)} placeholder="Mis. Ruang 01" /></div>
+        </div>
         ${err && html`<p style=${{ color: "var(--danger)", fontSize: 13 }}>${err}</p>`}
         <div className="btn-row" style=${{ justifyContent: "flex-end" }}>
           <button className="btn outline sm" onClick=${onClose}>Batal</button>
           <button className="btn sm" onClick=${() => {
             if (!nis.trim() || name.trim().length < 2 || !className.trim()) return setErr("NIPD, nama, dan kelas wajib diisi.");
-            onSave({ nis, nisn, name, className, qrCode: nis.trim() });
+            onSave({ nis, nisn, name, className, qrCode: nis.trim(), examNumber, examRoom });
           }}>Simpan</button>
         </div>
       </div>
@@ -642,6 +703,8 @@ function TeacherFormModal({ existing, classes, onClose, onSave }) {
   const [name, setName] = useState(existing?.name || "");
   const [role, setRole] = useState(existing?.role || "WALAS");
   const [homeroomClass, setHomeroomClass] = useState(existing?.homeroomClass || classes[0] || "");
+  const [subject, setSubject] = useState(existing?.subject || "");
+  const [phone, setPhone] = useState(existing?.phone || "");
   const [email, setEmail] = useState(existing?.email || "");
   const [err, setErr] = useState("");
   return html`
@@ -658,13 +721,17 @@ function TeacherFormModal({ existing, classes, onClose, onSave }) {
           </select>
         </div>
         ${role === "WALAS" && html`<div className="field"><label>Kelas Binaan</label><input value=${homeroomClass} onInput=${(e) => setHomeroomClass(e.target.value)} /></div>`}
-        <div className="field"><label>Email</label><input value=${email} onInput=${(e) => setEmail(e.target.value)} /></div>
+        <div className="field"><label>Mata Pelajaran Diampu (opsional)</label><input value=${subject} onInput=${(e) => setSubject(e.target.value)} placeholder="Mis. Farmakologi Dasar" /></div>
+        <div className="two-col">
+          <div className="field"><label>Email</label><input value=${email} onInput=${(e) => setEmail(e.target.value)} /></div>
+          <div className="field"><label>No. HP (opsional)</label><input value=${phone} onInput=${(e) => setPhone(e.target.value)} /></div>
+        </div>
         ${err && html`<p style=${{ color: "var(--danger)", fontSize: 13 }}>${err}</p>`}
         <div className="btn-row" style=${{ justifyContent: "flex-end" }}>
           <button className="btn outline sm" onClick=${onClose}>Batal</button>
           <button className="btn sm" onClick=${() => {
             if (!nip.trim() || name.trim().length < 2) return setErr("NIP dan nama wajib diisi.");
-            onSave({ nip, name, role, homeroomClass: role === "WALAS" ? homeroomClass : "", email });
+            onSave({ nip, name, role, homeroomClass: role === "WALAS" ? homeroomClass : "", subject, phone, email });
           }}>Simpan</button>
         </div>
       </div>

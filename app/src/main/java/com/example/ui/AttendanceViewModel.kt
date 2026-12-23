@@ -10,12 +10,14 @@ import com.example.data.AttendanceRepository
 import com.example.data.AttendanceStatus
 import com.example.data.CheckInMethod
 import com.example.data.DeviceLocationState
+import com.example.data.ExamSchedule
 import com.example.data.InitialStudentData
 import com.example.data.Officer
 import com.example.data.OfficerTitle
 import com.example.data.SchoolSettings
 import com.example.data.Student
 import com.example.data.StudentSeedRow
+import com.example.data.Subject
 import com.example.data.Teacher
 import com.example.data.TeacherRole
 import com.example.data.TeacherSeedRow
@@ -164,6 +166,44 @@ class AttendanceViewModel(
                         emit(UiState.Error(rootError.message ?: "Gagal memuat data guru."))
                     }
             }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Loading
+        )
+
+    val subjectsState: StateFlow<UiState<List<Subject>>> =
+        ownerIdFlow.flatMapLatest { ownerId ->
+            repository.observeSubjects(ownerId)
+                .map<List<Subject>, UiState<List<Subject>>> { UiState.Success(it) }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val rootError = firestoreError ?: error
+                    Log.w(TAG, "Error observing subjects", rootError)
+                    emit(UiState.Success(emptyList()))
+                }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = UiState.Loading
+        )
+
+    val examSchedulesState: StateFlow<UiState<List<ExamSchedule>>> =
+        ownerIdFlow.flatMapLatest { ownerId ->
+            repository.observeExamSchedules(ownerId)
+                .map<List<ExamSchedule>, UiState<List<ExamSchedule>>> { UiState.Success(it) }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val rootError = firestoreError ?: error
+                    Log.w(TAG, "Error observing exam schedules", rootError)
+                    emit(UiState.Success(emptyList()))
+                }
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -575,11 +615,22 @@ class AttendanceViewModel(
         name: String,
         className: String,
         qrCode: String,
+        examRoom: String? = null,
+        examNumber: String? = null,
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
             _busy.value = true
-            val result = repository.addStudent(nis, nisn, name, className, qrCode, ownerId = currentOwnerId())
+            val result = repository.addStudent(
+                nis = nis,
+                nisn = nisn,
+                name = name,
+                className = className,
+                qrCode = qrCode,
+                examRoom = examRoom,
+                examNumber = examNumber,
+                ownerId = currentOwnerId()
+            )
             _busy.value = false
             result.fold(
                 onSuccess = {
@@ -600,6 +651,8 @@ class AttendanceViewModel(
         name: String,
         className: String,
         qrCode: String,
+        examRoom: String? = null,
+        examNumber: String? = null,
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -612,6 +665,8 @@ class AttendanceViewModel(
                 className = className,
                 qrCode = qrCode,
                 faceEnrolled = student.faceEnrolled,
+                examRoom = examRoom,
+                examNumber = examNumber,
                 ownerId = currentOwnerId()
             )
             _busy.value = false
@@ -669,11 +724,22 @@ class AttendanceViewModel(
         role: TeacherRole,
         homeroomClass: String?,
         email: String?,
+        subject: String? = null,
+        phone: String? = null,
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
             _busy.value = true
-            val result = repository.addTeacher(nip, name, role, homeroomClass, email, currentOwnerId())
+            val result = repository.addTeacher(
+                nip = nip,
+                name = name,
+                role = role,
+                homeroomClass = homeroomClass,
+                email = email,
+                ownerId = currentOwnerId(),
+                subject = subject,
+                phone = phone
+            )
             _busy.value = false
             result.fold(
                 onSuccess = {
@@ -694,11 +760,23 @@ class AttendanceViewModel(
         role: TeacherRole,
         homeroomClass: String?,
         email: String?,
+        subject: String? = null,
+        phone: String? = null,
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
             _busy.value = true
-            val result = repository.updateTeacher(teacher.id, nip, name, role, homeroomClass, email, currentOwnerId())
+            val result = repository.updateTeacher(
+                teacherId = teacher.id,
+                nip = nip,
+                name = name,
+                role = role,
+                homeroomClass = homeroomClass,
+                email = email,
+                ownerId = currentOwnerId(),
+                subject = subject,
+                phone = phone
+            )
             _busy.value = false
             result.fold(
                 onSuccess = {
@@ -720,6 +798,104 @@ class AttendanceViewModel(
             result.fold(
                 onSuccess = { _events.tryEmit("Guru \"${teacher.name}\" dihapus.") },
                 onFailure = { e -> _events.tryEmit(e.message ?: "Gagal menghapus guru.") }
+            )
+        }
+    }
+
+    fun saveSubject(
+        existingId: String?,
+        code: String,
+        name: String,
+        className: String?,
+        teacherName: String?,
+        kkm: Int,
+        notes: String?,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.saveSubject(
+                existingId = existingId,
+                code = code,
+                name = name,
+                className = className,
+                teacherName = teacherName,
+                kkm = kkm,
+                notes = notes,
+                ownerId = currentOwnerId()
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = {
+                    _events.tryEmit("Mata pelajaran \"$name\" disimpan.")
+                    onDone()
+                },
+                onFailure = { e -> _events.tryEmit(e.message ?: "Gagal menyimpan mata pelajaran.") }
+            )
+        }
+    }
+
+    fun deleteSubject(subject: Subject) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.deleteSubject(subject.id, currentOwnerId())
+            _busy.value = false
+            result.fold(
+                onSuccess = { _events.tryEmit("Mata pelajaran \"${subject.name}\" dihapus.") },
+                onFailure = { e -> _events.tryEmit(e.message ?: "Gagal menghapus mata pelajaran.") }
+            )
+        }
+    }
+
+    fun saveExamSchedule(
+        existingId: String?,
+        examTitle: String,
+        subjectCode: String?,
+        subjectName: String,
+        className: String,
+        dateKey: String,
+        startTime: String,
+        endTime: String,
+        room: String,
+        proctorName: String?,
+        notes: String?,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.saveExamSchedule(
+                existingId = existingId,
+                examTitle = examTitle,
+                subjectCode = subjectCode,
+                subjectName = subjectName,
+                className = className,
+                dateKey = dateKey,
+                startTime = startTime,
+                endTime = endTime,
+                room = room,
+                proctorName = proctorName,
+                notes = notes,
+                ownerId = currentOwnerId()
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = {
+                    _events.tryEmit("Jadwal ujian \"$subjectName\" disimpan.")
+                    onDone()
+                },
+                onFailure = { e -> _events.tryEmit(e.message ?: "Gagal menyimpan jadwal ujian.") }
+            )
+        }
+    }
+
+    fun deleteExamSchedule(schedule: ExamSchedule) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.deleteExamSchedule(schedule.id, currentOwnerId())
+            _busy.value = false
+            result.fold(
+                onSuccess = { _events.tryEmit("Jadwal ujian \"${schedule.subjectName}\" dihapus.") },
+                onFailure = { e -> _events.tryEmit(e.message ?: "Gagal menghapus jadwal ujian.") }
             )
         }
     }

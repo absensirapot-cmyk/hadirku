@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Html
 import androidx.compose.material.icons.rounded.QrCode2
@@ -50,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AttendanceRecord
 import com.example.data.AttendanceStatus
+import com.example.data.ExamSchedule
 import com.example.data.InitialStudentData
 import com.example.data.ReportRange
 import com.example.data.SchoolSettings
@@ -57,6 +59,7 @@ import com.example.data.Student
 import com.example.data.Teacher
 import com.example.data.TeacherRole
 import com.example.ui.components.AttendanceProgressRing
+import com.example.ui.components.ExamCardDialog
 import com.example.ui.components.QrCardDialog
 import com.example.ui.components.StatusBadge
 import com.example.util.CsvAndReportUtils
@@ -73,11 +76,13 @@ fun WalasScreen(
     onSelectClass: (String) -> Unit,
     onQuickMark: (Student, AttendanceStatus) -> Unit,
     onNotify: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    examSchedules: List<ExamSchedule> = emptyList()
 ) {
     val context = LocalContext.current
     val todayKey = remember { QrAndGeoUtils.todayDateKey() }
     var qrStudent by remember { mutableStateOf<Student?>(null) }
+    var examCardStudent by remember { mutableStateOf<Student?>(null) }
 
     val classes = remember(students) {
         (InitialStudentData.distinctClasses + students.map { it.className }).distinct().sorted()
@@ -331,6 +336,14 @@ fun WalasScreen(
                                         )
                                     }
                                 }
+                                IconButton(onClick = { examCardStudent = s }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CreditCard,
+                                        contentDescription = stringResource(R.string.cd_exam_card),
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
                                 IconButton(onClick = { qrStudent = s }) {
                                     Icon(
                                         imageVector = Icons.Rounded.QrCode2,
@@ -367,5 +380,15 @@ fun WalasScreen(
 
     qrStudent?.let { s ->
         QrCardDialog(student = s, schoolName = settings.schoolName, settings = settings, onDismiss = { qrStudent = null })
+    }
+
+    examCardStudent?.let { s ->
+        ExamCardDialog(
+            student = s,
+            settings = settings,
+            examSchedules = examSchedules,
+            onNotify = onNotify,
+            onDismiss = { examCardStudent = null }
+        )
     }
 }

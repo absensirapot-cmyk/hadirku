@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.EventNote
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
@@ -82,6 +84,7 @@ import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.JoinSchoolDialog
 import com.example.ui.screens.ReportsScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.StudentExamCardTab
 import com.example.ui.screens.StudentHomeTab
 import com.example.ui.screens.StudentProfileTab
 import com.example.ui.screens.StudentQrTab
@@ -180,6 +183,8 @@ private fun AuthenticatedShell(
     val studentsState by viewModel.studentsState.collectAsStateWithLifecycle()
     val teachersState by viewModel.teachersState.collectAsStateWithLifecycle()
     val officersState by viewModel.officersState.collectAsStateWithLifecycle()
+    val subjectsState by viewModel.subjectsState.collectAsStateWithLifecycle()
+    val examSchedulesState by viewModel.examSchedulesState.collectAsStateWithLifecycle()
     val attendanceState by viewModel.attendanceState.collectAsStateWithLifecycle()
     val currentStudent by viewModel.currentStudentState.collectAsStateWithLifecycle()
     val currentStudentRecords by viewModel.currentStudentAttendanceState.collectAsStateWithLifecycle()
@@ -198,6 +203,8 @@ private fun AuthenticatedShell(
     val allStudents = (studentsState as? UiState.Success)?.data ?: emptyList()
     val teachers = (teachersState as? UiState.Success)?.data ?: emptyList()
     val officers = (officersState as? UiState.Success)?.data ?: emptyList()
+    val subjects = (subjectsState as? UiState.Success)?.data ?: emptyList()
+    val examSchedules = (examSchedulesState as? UiState.Success)?.data ?: emptyList()
     val allRecords = (attendanceState as? UiState.Success)?.data ?: emptyList()
 
     val students = remember(allStudents, workspace) {
@@ -218,6 +225,7 @@ private fun AuthenticatedShell(
             workspace.isStudentPortal -> listOf(
                 NavDestination(R.string.nav_home, Icons.Rounded.Home, Icons.Outlined.Home),
                 NavDestination(R.string.nav_qr, Icons.Rounded.QrCode2, Icons.Outlined.QrCode2),
+                NavDestination(R.string.nav_exam, Icons.Rounded.EventNote, Icons.Outlined.EventNote),
                 NavDestination(R.string.nav_profile, Icons.Rounded.Person, Icons.Outlined.Person)
             )
             workspace.canViewReports -> listOf(
@@ -438,7 +446,8 @@ private fun AuthenticatedShell(
                                         records = currentStudentRecords,
                                         settings = settings,
                                         onOpenQr = { selectedTab = 1 },
-                                        onOpenProfile = { selectedTab = 2 },
+                                        onOpenExamCard = { selectedTab = 2 },
+                                        onOpenProfile = { selectedTab = 3 },
                                         onLeaveSchool = {
                                             viewModel.leaveSchool { selectedTab = 0 }
                                         }
@@ -447,6 +456,12 @@ private fun AuthenticatedShell(
                                         student = stu,
                                         schoolName = settings.schoolName,
                                         settings = settings,
+                                        onNotify = viewModel::emitMessage
+                                    )
+                                    2 -> StudentExamCardTab(
+                                        student = stu,
+                                        settings = settings,
+                                        examSchedules = examSchedules,
                                         onNotify = viewModel::emitMessage
                                     )
                                     else -> StudentProfileTab(
@@ -533,29 +548,39 @@ private fun AuthenticatedShell(
                                         students = allStudents,
                                         teachers = teachers,
                                         officers = officers,
+                                        subjects = subjects,
+                                        examSchedules = examSchedules,
                                         locationState = locationState,
                                         isBusy = isBusy,
                                         onSaveSettings = { updated ->
                                             viewModel.saveSchoolSettings(updated)
                                         },
-                                        onAddStudent = { nis, nisn, name, cls, qr, onDone ->
-                                            viewModel.addStudent(nis, nisn, name, cls, qr, onDone)
+                                        onAddStudent = { nis, nisn, name, cls, qr, examRoom, examNumber, onDone ->
+                                            viewModel.addStudent(nis, nisn, name, cls, qr, examRoom, examNumber, onDone)
                                         },
-                                        onUpdateStudent = { student, nis, nisn, name, cls, qr, onDone ->
-                                            viewModel.updateStudent(student, nis, nisn, name, cls, qr, onDone)
+                                        onUpdateStudent = { student, nis, nisn, name, cls, qr, examRoom, examNumber, onDone ->
+                                            viewModel.updateStudent(student, nis, nisn, name, cls, qr, examRoom, examNumber, onDone)
                                         },
                                         onDeleteStudent = viewModel::deleteStudent,
                                         onResetStudentLink = viewModel::resetStudentAccountLink,
                                         onLoadInitialStudents = viewModel::loadInitialStudents,
                                         onImportStudents = { rows -> viewModel.importStudentsBatch(rows, "CSV") },
-                                        onAddTeacher = { nip, name, role, cls, email, onDone ->
-                                            viewModel.addTeacher(nip, name, role, cls, email, onDone)
+                                        onAddTeacher = { nip, name, role, cls, email, subject, phone, onDone ->
+                                            viewModel.addTeacher(nip, name, role, cls, email, subject, phone, onDone)
                                         },
-                                        onUpdateTeacher = { teacher, nip, name, role, cls, email, onDone ->
-                                            viewModel.updateTeacher(teacher, nip, name, role, cls, email, onDone)
+                                        onUpdateTeacher = { teacher, nip, name, role, cls, email, subject, phone, onDone ->
+                                            viewModel.updateTeacher(teacher, nip, name, role, cls, email, subject, phone, onDone)
                                         },
                                         onDeleteTeacher = viewModel::deleteTeacher,
                                         onImportTeachers = viewModel::importTeachersBatch,
+                                        onSaveSubject = { existingId, code, name, cls, teacherName, kkm, notes, onDone ->
+                                            viewModel.saveSubject(existingId, code, name, cls, teacherName, kkm, notes, onDone)
+                                        },
+                                        onDeleteSubject = viewModel::deleteSubject,
+                                        onSaveExamSchedule = { existingId, title, subjectCode, subjectName, cls, dateKey, start, end, room, proctor, notes, onDone ->
+                                            viewModel.saveExamSchedule(existingId, title, subjectCode, subjectName, cls, dateKey, start, end, room, proctor, notes, onDone)
+                                        },
+                                        onDeleteExamSchedule = viewModel::deleteExamSchedule,
                                         onEnsureSchoolCode = { viewModel.ensureSchoolCode(settings.schoolName) },
                                         onRegenerateSchoolCode = { viewModel.regenerateSchoolCode(settings.schoolName) },
                                         onAddOfficer = { name, email, title, cls, stuId, onDone ->
@@ -574,6 +599,7 @@ private fun AuthenticatedShell(
                                         students = students,
                                         teachers = teachers,
                                         records = records,
+                                        examSchedules = examSchedules,
                                         selectedClass = if (workspace.isClassScopedOfficer && !workspace.assignedClass.isNullOrBlank()) {
                                             workspace.assignedClass!!
                                         } else homeroomClass,

@@ -214,6 +214,58 @@ button:active:not(:disabled) { transform: scale(0.98); }
   margin-bottom: 18px;
   flex-wrap: wrap;
 }
+.hero-card {
+  background: linear-gradient(125deg, var(--primary) 0%, #147488 65%, #1d8a7a 100%);
+  color: #fff;
+  border-radius: 22px;
+  overflow: hidden;
+  margin-bottom: 18px;
+  box-shadow: 0 8px 24px rgba(15, 92, 110, 0.14);
+}
+.hero-photo-wrap {
+  position: relative;
+  width: 100%;
+  height: 210px;
+  overflow: hidden;
+  background: var(--primary-dark);
+}
+.hero-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 22%;
+  display: block;
+}
+.hero-photo-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(15, 92, 110, 0.04) 0%, rgba(15, 92, 110, 0.12) 55%, rgba(15, 92, 110, 0.96) 100%);
+  pointer-events: none;
+}
+.hero-photo-tag {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  background: rgba(254, 243, 199, 0.95);
+  color: #78350f;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+.hero-card .hero {
+  background: transparent;
+  margin-bottom: 0;
+  border-radius: 0;
+  padding: 10px 22px 20px;
+}
+@media (max-width: 600px) {
+  .hero-photo-wrap { height: 158px; }
+  .hero-card { border-radius: 20px; }
+  .hero-card .hero { padding: 8px 16px 18px; }
+}
 .hero-badge {
   display: inline-block;
   background: rgba(255, 255, 255, 0.18);

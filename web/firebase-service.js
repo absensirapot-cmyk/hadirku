@@ -494,13 +494,14 @@ export async function resetStudentAccountLink(ownerId, student) {
 
 export async function upsertTeacher(ownerId, existing, input) {
   const nip = String(input.nip || "").trim().slice(0, 40);
-  const tid = existing ? existing.id : sanitizeDocId("tch", nip);
-  const ref = doc(dbInstance, "users", ownerId, "teachers", tid);
-  const snap = existing ? { exists: () => true } : await getDoc(ref);
+  const name = String(input.name || "").trim().slice(0, 80);
+  if (!nip) throw new Error("NIP / NUPTK wajib diisi.");
+  if (name.length < 2) throw new Error("Nama guru minimal 2 karakter.");
+
   const data = {
     userId: ownerId,
     nip,
-    name: String(input.name || "").trim().slice(0, 80),
+    name,
     role: input.role || "GURU",
     homeroomClass: String(input.homeroomClass || "").trim().slice(0, 40),
     email: String(input.email || "").trim().toLowerCase().slice(0, 100),
@@ -508,8 +509,14 @@ export async function upsertTeacher(ownerId, existing, input) {
     phone: String(input.phone || "").trim().slice(0, 30),
     updatedAt: serverTimestamp()
   };
-  if (snap.exists()) await updateDoc(ref, data);
-  else await setDoc(ref, { ...data, createdAt: serverTimestamp() });
+
+  if (existing?.id) {
+    const ref = doc(dbInstance, "users", ownerId, "teachers", existing.id);
+    await updateDoc(ref, data);
+  } else {
+    const ref = doc(collection(dbInstance, "users", ownerId, "teachers"));
+    await setDoc(ref, { ...data, createdAt: serverTimestamp() });
+  }
 }
 
 export async function upsertSubject(ownerId, existing, input) {
@@ -567,25 +574,36 @@ export async function upsertExamSchedule(ownerId, existing, input) {
 }
 
 export async function importTeachersBatch(ownerId, rows, existingTeachers) {
-  const existingIds = new Set(existingTeachers.map((t) => t.id));
+  const col = collection(dbInstance, "users", ownerId, "teachers");
+  const existingByNipName = new Map(
+    existingTeachers.map((t) => [
+      `${String(t.nip || "").trim().toLowerCase()}||${String(t.name || "").trim().toLowerCase()}`,
+      t.id
+    ])
+  );
   for (let i = 0; i < rows.length; i += 300) {
     const batch = writeBatch(dbInstance);
     for (const r of rows.slice(i, i + 300)) {
-      const tid = sanitizeDocId("tch", r.nip);
-      const ref = doc(dbInstance, "users", ownerId, "teachers", tid);
+      const nip = String(r.nip || "").trim().slice(0, 40);
+      const name = String(r.name || "").trim().slice(0, 80);
+      if (!nip || name.length < 2) continue;
+      const key = `${nip.toLowerCase()}||${name.toLowerCase()}`;
+      const existingId = existingByNipName.get(key);
       const data = {
         userId: ownerId,
-        nip: r.nip,
-        name: r.name,
-        role: r.role,
-        homeroomClass: r.homeroomClass || "",
-        email: r.email || "",
+        nip,
+        name,
+        role: r.role || "GURU",
+        homeroomClass: String(r.homeroomClass || "").trim().slice(0, 40),
+        email: String(r.email || "").trim().toLowerCase().slice(0, 100),
         updatedAt: serverTimestamp()
       };
-      if (existingIds.has(tid)) batch.update(ref, data);
-      else {
+      if (existingId) {
+        batch.update(doc(col, existingId), data);
+      } else {
+        const ref = doc(col);
         batch.set(ref, { ...data, createdAt: serverTimestamp() });
-        existingIds.add(tid);
+        existingByNipName.set(key, ref.id);
       }
     }
     await batch.commit();

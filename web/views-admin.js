@@ -647,6 +647,7 @@ export function AdminView({
       `}
       ${tchModal && html`
         <${TeacherFormModal}
+          key=${tchModal.existing?.id || "new"}
           existing=${tchModal.existing}
           classes=${classes.filter((c) => c !== "Semua")}
           onClose=${() => setTchModal(null)}
@@ -711,7 +712,7 @@ function TeacherFormModal({ existing, classes, onClose, onSave }) {
     <div className="modal-backdrop" onClick=${onClose}>
       <div className="modal" onClick=${(e) => e.stopPropagation()}>
         <h3>${existing ? "Ubah Data Guru" : "Tambah Guru Baru"}</h3>
-        <div className="field"><label>NIP / NUPTK</label><input value=${nip} onInput=${(e) => setNip(e.target.value)} /></div>
+        <div className="field"><label>NIP / NUPTK</label><input value=${nip} onInput=${(e) => setNip(e.target.value)} placeholder="Mis. 19850101... atau -" /></div>
         <div className="field"><label>Nama Lengkap</label><input value=${name} onInput=${(e) => setName(e.target.value)} /></div>
         <div className="field"><label>Peran</label>
           <select value=${role} onChange=${(e) => setRole(e.target.value)}>

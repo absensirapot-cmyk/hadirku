@@ -161,26 +161,37 @@ export function StudentPortal({
 
   return html`
     <div>
-      <div className="hero">
-        <div className="hero-left">
-          ${(safeFoundation || safeLogo) && html`
-            <div className="hero-logos">
-              ${safeLogo && html`<${SchoolLogo} logoDataUrl=${safeLogo} schoolName=${sName} size=${52} rounded=${13} />`}
-              ${safeFoundation && html`<${SchoolLogo} logoDataUrl=${safeFoundation} schoolName="Yayasan" size=${52} rounded=${13} />`}
-            </div>
-          `}
-          <div style=${{ minWidth: 0 }}>
-            <span className="hero-badge">AKUN SISWA • ${ws.schoolCode || "AKTIF"}</span>
-            <h1>${student.name}</h1>
-            <p>${student.className} • NIPD ${student.nis} • ${sName}</p>
-            ${deptList.length > 0 && html`
-              <div className="dept-row">
-                ${deptList.map((d) => html`<span key=${d} className="dept-chip">${d}</span>`)}
+      <div className="hero-card">
+        <div className="hero-photo-wrap">
+          <img
+            src="./img-smk-students.jpg"
+            alt=${`Siswa SMK ${sName}`}
+            className="hero-photo"
+          />
+          <div className="hero-photo-scrim"></div>
+          <span className="hero-photo-tag">${/smk/i.test(sName) ? sName : `SMK • ${sName}`}</span>
+        </div>
+        <div className="hero">
+          <div className="hero-left">
+            ${(safeFoundation || safeLogo) && html`
+              <div className="hero-logos">
+                ${safeLogo && html`<${SchoolLogo} logoDataUrl=${safeLogo} schoolName=${sName} size=${52} rounded=${13} />`}
+                ${safeFoundation && html`<${SchoolLogo} logoDataUrl=${safeFoundation} schoolName="Yayasan" size=${52} rounded=${13} />`}
               </div>
             `}
+            <div style=${{ minWidth: 0 }}>
+              <span className="hero-badge">AKUN SISWA • ${ws.schoolCode || "AKTIF"}</span>
+              <h1>${student.name}</h1>
+              <p>${student.className} • NIPD ${student.nis} • ${sName}</p>
+              ${deptList.length > 0 && html`
+                <div className="dept-row">
+                  ${deptList.map((d) => html`<span key=${d} className="dept-chip">${d}</span>`)}
+                </div>
+              `}
+            </div>
           </div>
+          <${AttendanceRing} percent=${pct} label="Hadir" />
         </div>
-        <${AttendanceRing} percent=${pct} label="Hadir" />
       </div>
 
       ${bannerNote && html`<div className="home-banner">📢 ${bannerNote}</div>`}

@@ -82,33 +82,44 @@ export function HomeView({ ws, settings, students, records, locationState, onNav
 
   return html`
     <div>
-      <div className="hero">
-        <div className="hero-left">
-          ${(settings.foundationLogoDataUrl || settings.logoDataUrl) && html`
-            <div className="hero-logos">
-              ${settings.logoDataUrl && html`<${SchoolLogo} logoDataUrl=${settings.logoDataUrl} schoolName=${settings.schoolName} size=${54} rounded=${14} />`}
-              ${settings.foundationLogoDataUrl && html`<${SchoolLogo} logoDataUrl=${settings.foundationLogoDataUrl} schoolName="Yayasan" size=${54} rounded=${14} />`}
-            </div>
-          `}
-          <div style=${{ minWidth: 0 }}>
-            <span className="hero-badge">
-              ${TITLE_LABELS[ws.title] || ws.title}
-              ${ws.assignedClass ? ` • ${ws.assignedClass}` : ""}
-              ${ws.schoolCode ? ` • KODE: ${ws.schoolCode}` : ""}
-            </span>
-            ${settings.letterheadHeader && html`<div style=${{ fontSize: "0.72em", opacity: 0.88, fontWeight: 700, letterSpacing: "0.4px" }}>${settings.letterheadHeader}</div>`}
-            <h1>${headline}</h1>
-            <p>
-              ${subtitleText ? `${subtitleText} • ` : settings.letterheadAddress ? `${settings.letterheadAddress} • ` : ""}${today} • ${todayRecs.length} tercatat dari ${students.length} siswa
-            </p>
-            ${deptList.length > 0 && html`
-              <div className="dept-row">
-                ${deptList.map((d) => html`<span key=${d} className="dept-chip">${d}</span>`)}
+      <div className="hero-card">
+        <div className="hero-photo-wrap">
+          <img
+            src="./img-smk-students.jpg"
+            alt=${`Siswa SMK ${settings.schoolName || ""}`}
+            className="hero-photo"
+          />
+          <div className="hero-photo-scrim"></div>
+          <span className="hero-photo-tag">${/smk/i.test(settings.schoolName || "") ? settings.schoolName : `SMK • ${settings.schoolName || "HadirKu"}`}</span>
+        </div>
+        <div className="hero">
+          <div className="hero-left">
+            ${(settings.foundationLogoDataUrl || settings.logoDataUrl) && html`
+              <div className="hero-logos">
+                ${settings.logoDataUrl && html`<${SchoolLogo} logoDataUrl=${settings.logoDataUrl} schoolName=${settings.schoolName} size=${54} rounded=${14} />`}
+                ${settings.foundationLogoDataUrl && html`<${SchoolLogo} logoDataUrl=${settings.foundationLogoDataUrl} schoolName="Yayasan" size=${54} rounded=${14} />`}
               </div>
             `}
+            <div style=${{ minWidth: 0 }}>
+              <span className="hero-badge">
+                ${TITLE_LABELS[ws.title] || ws.title}
+                ${ws.assignedClass ? ` • ${ws.assignedClass}` : ""}
+                ${ws.schoolCode ? ` • KODE: ${ws.schoolCode}` : ""}
+              </span>
+              ${settings.letterheadHeader && html`<div style=${{ fontSize: "0.72em", opacity: 0.88, fontWeight: 700, letterSpacing: "0.4px" }}>${settings.letterheadHeader}</div>`}
+              <h1>${headline}</h1>
+              <p>
+                ${subtitleText ? `${subtitleText} • ` : settings.letterheadAddress ? `${settings.letterheadAddress} • ` : ""}${today} • ${todayRecs.length} tercatat dari ${students.length} siswa
+              </p>
+              ${deptList.length > 0 && html`
+                <div className="dept-row">
+                  ${deptList.map((d) => html`<span key=${d} className="dept-chip">${d}</span>`)}
+                </div>
+              `}
+            </div>
           </div>
+          <${AttendanceRing} percent=${pct} label="Hadir" />
         </div>
-        <${AttendanceRing} percent=${pct} label="Hadir" />
       </div>
 
       ${bannerNote && html`<div className="home-banner">📢 ${bannerNote}</div>`}

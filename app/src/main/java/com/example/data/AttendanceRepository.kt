@@ -822,7 +822,19 @@ class AttendanceRepository(
             val col = teachersCollection(uid)
             colPath = col.path
             val existingSnap = col.get().await()
-            val existingByNip = existingSnap.documents.associateBy { it.getString("nip") ?: "" }
+            val existingByNipName = existingSnap.documents.associateBy {
+                val nipKey = (it.getString("nip") ?: "").trim().lowercase()
+                val nameKey = (it.getString("name") ?: "").trim().lowercase()
+                "$nipKey||$nameKey"
+            }
+            val existingByUniqueNip = existingSnap.documents
+                .groupBy { (it.getString("nip") ?: "").trim().lowercase() }
+                .filter { (nip, docs) ->
+                    val isPlaceholder = nip.isEmpty() || nip == "-" || nip.all { ch -> ch == '0' || ch == '-' || ch == '.' }
+                    !isPlaceholder && docs.size == 1
+                }
+                .mapValues { it.value.first() }
+                .toMutableMap()
 
             var written = 0
             rows.chunked(350).forEach { chunk ->
@@ -834,7 +846,12 @@ class AttendanceRepository(
                     val cleanEmail = row.email?.trim()?.take(100)?.ifBlank { null }
                     if (cleanNip.isEmpty() || cleanName.length < 2) return@forEach
 
-                    val existingDoc = existingByNip[cleanNip]
+                    val nipKey = cleanNip.lowercase()
+                    val nameKey = cleanName.lowercase()
+                    val existingDoc = existingByNipName["$nipKey||$nameKey"]
+                        ?: existingByUniqueNip[nipKey]?.takeIf {
+                            (it.getString("name") ?: "").trim().equals(cleanName, ignoreCase = true)
+                        }
                     if (existingDoc != null) {
                         val updateData = mutableMapOf<String, Any>(
                             "nip" to cleanNip,
@@ -846,7 +863,7 @@ class AttendanceRepository(
                         if (cleanEmail != null) updateData["email"] = cleanEmail
                         batch.update(existingDoc.reference, updateData)
                     } else {
-                        val docRef = col.document(sanitizeDocId("tch", cleanNip))
+                        val docRef = col.document()
                         @Suppress("UNCHECKED_CAST")
                         val createData = mutableMapOf<String, Any?>(
                             "userId" to uid,

@@ -289,6 +289,10 @@ class AttendanceRepository(
         radiusMeters: Int,
         lateAfterHour: Int,
         lateAfterMinute: Int,
+        logoDataUrl: String = "",
+        letterheadHeader: String = "",
+        letterheadAddress: String = "",
+        letterheadContact: String = "",
         ownerId: String = requireUserId()
     ): Result<Unit> {
         var docPath = "users/$ownerId/settings/school"
@@ -302,6 +306,18 @@ class AttendanceRepository(
             val safeRadius = radiusMeters.coerceIn(20, 5000).toLong()
             val safeHour = lateAfterHour.coerceIn(0, 23).toLong()
             val safeMinute = lateAfterMinute.coerceIn(0, 59).toLong()
+            val cleanLogo = logoDataUrl.trim()
+            require(
+                cleanLogo.isEmpty() ||
+                    (cleanLogo.length <= 150000 &&
+                        (cleanLogo.startsWith("data:image/png;base64,") ||
+                            cleanLogo.startsWith("data:image/jpeg;base64,") ||
+                            cleanLogo.startsWith("data:image/webp;base64,") ||
+                            cleanLogo.startsWith("https://")))
+            ) { "Logo sekolah harus berupa gambar (< 110 KB) atau URL https:// yang valid." }
+            val cleanHeader = letterheadHeader.trim().take(120)
+            val cleanAddress = letterheadAddress.trim().take(200)
+            val cleanContact = letterheadContact.trim().take(150)
 
             val docRef = settingsDoc(uid)
             docPath = docRef.path
@@ -315,6 +331,10 @@ class AttendanceRepository(
                         "radiusMeters" to safeRadius,
                         "lateAfterHour" to safeHour,
                         "lateAfterMinute" to safeMinute,
+                        "logoDataUrl" to cleanLogo,
+                        "letterheadHeader" to cleanHeader,
+                        "letterheadAddress" to cleanAddress,
+                        "letterheadContact" to cleanContact,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -328,6 +348,10 @@ class AttendanceRepository(
                         "radiusMeters" to safeRadius,
                         "lateAfterHour" to safeHour,
                         "lateAfterMinute" to safeMinute,
+                        "logoDataUrl" to cleanLogo,
+                        "letterheadHeader" to cleanHeader,
+                        "letterheadAddress" to cleanAddress,
+                        "letterheadContact" to cleanContact,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )

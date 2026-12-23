@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -92,6 +93,7 @@ import com.example.data.OfficerTitle
 import com.example.data.TeacherSeedRow
 import com.example.ui.components.CampusMapView
 import com.example.ui.components.QrCardDialog
+import com.example.ui.components.SchoolLetterheadCard
 import com.example.ui.components.StudentFormDialog
 import com.example.ui.components.TeacherFormDialog
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -110,7 +112,7 @@ fun AdminScreen(
     officers: List<Officer>,
     locationState: DeviceLocationState,
     isBusy: Boolean,
-    onSaveSettings: (String, Double, Double, Int, Int, Int) -> Unit,
+    onSaveSettings: (String, Double, Double, Int, Int, Int, String, String, String, String) -> Unit,
     onAddStudent: (String, String?, String, String, String, () -> Unit) -> Unit,
     onUpdateStudent: (Student, String, String?, String, String, String, () -> Unit) -> Unit,
     onDeleteStudent: (Student) -> Unit,
@@ -201,10 +203,12 @@ fun AdminScreen(
                 locationState = locationState,
                 isBusy = isBusy,
                 onSaveSettings = onSaveSettings,
+                onNotify = onNotify,
                 onSignOut = onSignOut
             )
             1 -> AdminStudentsSection(
                 schoolName = settings.schoolName,
+                settings = settings,
                 students = students,
                 isBusy = isBusy,
                 onAddStudent = onAddStudent,
@@ -290,7 +294,8 @@ private fun AdminSchoolSection(
     settings: SchoolSettings,
     locationState: DeviceLocationState,
     isBusy: Boolean,
-    onSaveSettings: (String, Double, Double, Int, Int, Int) -> Unit,
+    onSaveSettings: (String, Double, Double, Int, Int, Int, String, String, String, String) -> Unit,
+    onNotify: (String) -> Unit,
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
@@ -300,6 +305,24 @@ private fun AdminSchoolSection(
     var radiusSlider by remember(settings.radiusMeters) { mutableFloatStateOf(settings.radiusInt().toFloat()) }
     var lateHour by remember(settings.lateAfterHour) { mutableIntStateOf(settings.lateHourInt()) }
     var lateMinute by remember(settings.lateAfterMinute) { mutableIntStateOf(settings.lateMinuteInt()) }
+    var logoDataUrl by remember(settings.logoDataUrl) { mutableStateOf(settings.logoDataUrl) }
+    var letterheadHeader by remember(settings.letterheadHeader) { mutableStateOf(settings.letterheadHeader) }
+    var letterheadAddress by remember(settings.letterheadAddress) { mutableStateOf(settings.letterheadAddress) }
+    var letterheadContact by remember(settings.letterheadContact) { mutableStateOf(settings.letterheadContact) }
+
+    val logoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val encoded = QrAndGeoUtils.encodeLogoDataUrl(context, uri)
+            if (encoded != null) {
+                logoDataUrl = encoded
+                onNotify("Logo siap disimpan. Tekan Simpan Pengaturan Sekolah.")
+            } else {
+                onNotify("Gagal memproses gambar logo. Pilih PNG/JPG yang lebih kecil.")
+            }
+        }
+    }
 
     val locPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -455,6 +478,95 @@ private fun AdminSchoolSection(
             }
         }
 
+        Card(
+            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(14.dp)
+            ) {
+                Text("Logo & Kop Sekolah", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = "Otomatis tampil di Kartu QR Siswa, Laporan HTML/PDF, dan tersinkron ke versi web.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                SchoolLetterheadCard(
+                    schoolName = schoolName,
+                    logoDataUrl = logoDataUrl,
+                    letterheadHeader = letterheadHeader,
+                    letterheadAddress = letterheadAddress,
+                    letterheadContact = letterheadContact
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Button(
+                        onClick = {
+                            logoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).testTag("admin_pick_logo_button")
+                    ) {
+                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Pilih Logo", maxLines = 1)
+                    }
+                    if (logoDataUrl.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = { logoDataUrl = "" },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("admin_remove_logo_button")
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Hapus logo", modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Hapus")
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = if (logoDataUrl.startsWith("data:")) "" else logoDataUrl,
+                    onValueChange = { logoDataUrl = it.trim().take(200) },
+                    label = { Text("URL Logo (opsional, https://)") },
+                    placeholder = {
+                        Text(if (logoDataUrl.startsWith("data:")) "Logo dari galeri terpasang" else "https://sekolah.sch.id/logo.png")
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = letterheadHeader,
+                    onValueChange = { letterheadHeader = it.take(120) },
+                    label = { Text("Baris Atas Kop / Yayasan / Instansi") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("admin_letterhead_header_input")
+                )
+                OutlinedTextField(
+                    value = letterheadAddress,
+                    onValueChange = { letterheadAddress = it.take(200) },
+                    label = { Text("Alamat Sekolah") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("admin_letterhead_address_input")
+                )
+                OutlinedTextField(
+                    value = letterheadContact,
+                    onValueChange = { letterheadContact = it.take(150) },
+                    label = { Text("Kontak / Email / Website / NPSN") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("admin_letterhead_contact_input")
+                )
+            }
+        }
+
         Button(
             onClick = {
                 onSaveSettings(
@@ -463,7 +575,11 @@ private fun AdminSchoolSection(
                     lon,
                     radiusSlider.toInt(),
                     lateHour,
-                    lateMinute
+                    lateMinute,
+                    logoDataUrl,
+                    letterheadHeader,
+                    letterheadAddress,
+                    letterheadContact
                 )
             },
             enabled = !isBusy,
@@ -555,6 +671,7 @@ private fun AdminSchoolSection(
 @Composable
 private fun AdminStudentsSection(
     schoolName: String,
+    settings: SchoolSettings,
     students: List<Student>,
     isBusy: Boolean,
     onAddStudent: (String, String?, String, String, String, () -> Unit) -> Unit,
@@ -851,7 +968,7 @@ private fun AdminStudentsSection(
     }
 
     qrPreview?.let { student ->
-        QrCardDialog(student = student, schoolName = schoolName, onDismiss = { qrPreview = null })
+        QrCardDialog(student = student, schoolName = schoolName, settings = settings, onDismiss = { qrPreview = null })
     }
 
     deleteTarget?.let { student ->

@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from "https://esm.sh/react@18.3.1";
-import { CampusMap, html } from "./components.js";
+import { CampusMap, SchoolLetterhead, html } from "./components.js";
 import { TITLE_LABELS } from "./firebase-service.js";
 import { DISTINCT_CLASSES, INITIAL_STUDENTS } from "./initial-students.js";
 import {
+  compressLogoFile,
   downloadText,
   exportStudentsCsv,
   exportTeachersCsv,
@@ -52,6 +53,10 @@ export function AdminView({
   const [cutoff, setCutoff] = useState(
     `${String(settings.lateAfterHour ?? 7).padStart(2, "0")}:${String(settings.lateAfterMinute ?? 15).padStart(2, "0")}`
   );
+  const [logoDataUrl, setLogoDataUrl] = useState(settings.logoDataUrl || "");
+  const [letterheadHeader, setLetterheadHeader] = useState(settings.letterheadHeader || "");
+  const [letterheadAddress, setLetterheadAddress] = useState(settings.letterheadAddress || "");
+  const [letterheadContact, setLetterheadContact] = useState(settings.letterheadContact || "");
 
   useEffect(() => {
     setSchoolName(settings.schoolName || "");
@@ -61,13 +66,21 @@ export function AdminView({
     setCutoff(
       `${String(settings.lateAfterHour ?? 7).padStart(2, "0")}:${String(settings.lateAfterMinute ?? 15).padStart(2, "0")}`
     );
+    setLogoDataUrl(settings.logoDataUrl || "");
+    setLetterheadHeader(settings.letterheadHeader || "");
+    setLetterheadAddress(settings.letterheadAddress || "");
+    setLetterheadContact(settings.letterheadContact || "");
   }, [
     settings.schoolName,
     settings.latitude,
     settings.longitude,
     settings.radiusMeters,
     settings.lateAfterHour,
-    settings.lateAfterMinute
+    settings.lateAfterMinute,
+    settings.logoDataUrl,
+    settings.letterheadHeader,
+    settings.letterheadAddress,
+    settings.letterheadContact
   ]);
 
   const classes = useMemo(
@@ -138,9 +151,114 @@ export function AdminView({
             disabled=${busy}
             onClick=${() => {
               const [hh, mm] = (cutoff || "07:15").split(":").map(Number);
-              onSaveSettings({ schoolName, latitude: lat, longitude: lon, radiusMeters: radius, lateAfterHour: hh, lateAfterMinute: mm });
+              onSaveSettings({
+                schoolName,
+                latitude: lat,
+                longitude: lon,
+                radiusMeters: radius,
+                lateAfterHour: hh,
+                lateAfterMinute: mm,
+                logoDataUrl,
+                letterheadHeader,
+                letterheadAddress,
+                letterheadContact
+              });
             }}
           >Simpan Pengaturan Sekolah</button>
+        </div>
+        <div className="card">
+          <h3>Logo & Kop Sekolah</h3>
+          <p className="muted" style=${{ fontSize: 12, marginTop: 0 }}>
+            Tampil otomatis di Kartu QR Siswa, sidebar, beranda, laporan HTML/cetak PDF, serta tersinkron ke aplikasi Android.
+          </p>
+          <${SchoolLetterhead}
+            settings=${{
+              schoolName: schoolName || "SMK Kesehatan Nusantara",
+              logoDataUrl,
+              letterheadHeader,
+              letterheadAddress,
+              letterheadContact
+            }}
+          />
+          <div className="btn-row" style=${{ marginBottom: 12 }}>
+            <label className="btn sm" style=${{ cursor: "pointer" }}>
+              Upload Logo (PNG/JPG)
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                hidden
+                onChange=${async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  try {
+                    const dataUrl = await compressLogoFile(file, 192);
+                    setLogoDataUrl(dataUrl);
+                    onNotify("Logo siap disimpan. Klik Simpan Logo & Kop.");
+                  } catch (err) {
+                    onNotify(err?.message || "Gagal memuat logo.");
+                  }
+                }}
+              />
+            </label>
+            ${logoDataUrl && html`
+              <button className="btn sm danger" onClick=${() => setLogoDataUrl("")}>Hapus Logo</button>
+            `}
+          </div>
+          <div className="field">
+            <label>URL Logo Sekolah (opsional, https://)</label>
+            <input
+              value=${logoDataUrl.startsWith("data:") ? "" : logoDataUrl}
+              onInput=${(e) => setLogoDataUrl(e.target.value.trim())}
+              placeholder=${logoDataUrl.startsWith("data:") ? "Logo terunggah dari file (kosongkan atau unggah ulang untuk mengganti)" : "https://sekolah.sch.id/logo.png"}
+            />
+          </div>
+          <div className="field">
+            <label>Baris Atas Kop / Yayasan / Instansi</label>
+            <input
+              value=${letterheadHeader}
+              maxLength=${120}
+              onInput=${(e) => setLetterheadHeader(e.target.value)}
+              placeholder="Mis. YAYASAN PENDIDIKAN KESEHATAN NUSANTARA"
+            />
+          </div>
+          <div className="field">
+            <label>Alamat Sekolah</label>
+            <input
+              value=${letterheadAddress}
+              maxLength=${200}
+              onInput=${(e) => setLetterheadAddress(e.target.value)}
+              placeholder="Mis. Jl. Raya Pendidikan No. 12, Kota..."
+            />
+          </div>
+          <div className="field">
+            <label>Kontak / Email / Website / NPSN</label>
+            <input
+              value=${letterheadContact}
+              maxLength=${150}
+              onInput=${(e) => setLetterheadContact(e.target.value)}
+              placeholder="Mis. Telp. (021) 123456 • Email: info@sekolah.sch.id"
+            />
+          </div>
+          <button
+            className="btn full"
+            disabled=${busy}
+            onClick=${() => {
+              const [hh, mm] = (cutoff || "07:15").split(":").map(Number);
+              onSaveSettings({
+                schoolName,
+                latitude: lat,
+                longitude: lon,
+                radiusMeters: radius,
+                lateAfterHour: hh,
+                lateAfterMinute: mm,
+                logoDataUrl,
+                letterheadHeader,
+                letterheadAddress,
+                letterheadContact
+              });
+            }}
+          >Simpan Logo & Kop Sekolah</button>
         </div>
         <div className="card">
           <h3>Akun Google Terhubung</h3>

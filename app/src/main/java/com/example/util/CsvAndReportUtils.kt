@@ -308,6 +308,32 @@ object CsvAndReportUtils {
             </tr>"""
         }
 
+        val logoSrc = QrAndGeoUtils.safeLogoUrl(settings.logoDataUrl)
+        val hasKop = logoSrc.isNotEmpty() ||
+            settings.letterheadHeader.isNotBlank() ||
+            settings.letterheadAddress.isNotBlank() ||
+            settings.letterheadContact.isNotBlank()
+        val kopHtml = if (!hasKop) "" else buildString {
+            append("""<div class="kop">""")
+            if (logoSrc.isNotEmpty()) {
+                append("""<img src="${htmlEscape(logoSrc)}" alt="Logo ${htmlEscape(settings.schoolName)}">""")
+            }
+            append("""<div class="kop-body">""")
+            if (settings.letterheadHeader.isNotBlank()) {
+                append("""<div class="kop-header">${htmlEscape(settings.letterheadHeader)}</div>""")
+            }
+            append("""<div class="kop-name">${htmlEscape(settings.schoolName)}</div>""")
+            if (settings.letterheadAddress.isNotBlank()) {
+                append("""<p class="kop-meta">${htmlEscape(settings.letterheadAddress)}</p>""")
+            }
+            if (settings.letterheadContact.isNotBlank()) {
+                append("""<p class="kop-meta">${htmlEscape(settings.letterheadContact)}</p>""")
+            }
+            append("""</div>""")
+            if (logoSrc.isNotEmpty()) append("""<div style="width:84px;flex-shrink:0;"></div>""")
+            append("""</div>""")
+        }
+
         return """<!DOCTYPE html>
 <html lang="id">
 <head>
@@ -317,9 +343,15 @@ object CsvAndReportUtils {
 <style>
   body{font-family:system-ui,-apple-system,sans-serif;background:#f6f9fa;color:#102227;margin:0;padding:24px;}
   .wrap{max-width:1120px;margin:0 auto;}
-  header{background:#0f5c6e;color:#fff;padding:24px 28px;border-radius:18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;}
-  header h1{margin:0;font-size:24px;}
-  header p{margin:4px 0 0;opacity:.85;font-size:14px;}
+  .kop{background:#fff;border-radius:16px;padding:20px 26px;margin-bottom:16px;display:flex;align-items:center;gap:20px;border-bottom:4px double #102227;box-shadow:0 1px 3px rgba(0,0,0,.05);}
+  .kop img{width:84px;height:84px;object-fit:contain;flex-shrink:0;}
+  .kop-body{flex:1;text-align:center;}
+  .kop-header{font-size:13px;font-weight:700;letter-spacing:.6px;color:#0f5c6e;text-transform:uppercase;}
+  .kop-name{font-size:24px;font-weight:800;color:#102227;margin:2px 0;}
+  .kop-meta{font-size:12px;color:#41585f;margin:2px 0 0;}
+  header{background:#0f5c6e;color:#fff;padding:18px 24px;border-radius:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;}
+  header h1{margin:0;font-size:20px;}
+  header p{margin:4px 0 0;opacity:.88;font-size:13px;}
   .badge{background:#fef3c7;color:#522d00;padding:8px 14px;border-radius:999px;font-weight:700;font-size:15px;}
   .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:18px 0;}
   .kpi{background:#fff;border-radius:14px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.06);}
@@ -337,15 +369,16 @@ object CsvAndReportUtils {
   .mono{font-family:ui-monospace,monospace;font-size:12px;}
   .num{text-align:center;}
   .pct{font-weight:700;color:#0f5c6e;}
-  @media print{body{background:#fff;padding:0;}button{display:none;}}
+  @media print{body{background:#fff;padding:0;}button{display:none;}.kop{box-shadow:none;border-radius:0;}}
 </style>
 </head>
 <body>
 <div class="wrap">
+  $kopHtml
   <header>
     <div>
-      <h1>${htmlEscape(settings.schoolName)} — Laporan HadirKu</h1>
-      <p>Periode: ${htmlEscape(range.label)} • Dicetak: ${htmlEscape(generated)}</p>
+      <h1>Laporan Absensi Siswa — HadirKu</h1>
+      <p>${htmlEscape(settings.schoolName)} • Periode: ${htmlEscape(range.label)} • Dicetak: ${htmlEscape(generated)}</p>
     </div>
     <div class="badge">Kehadiran ${String.format(Locale.US, "%.1f%%", overallPct)}</div>
   </header>

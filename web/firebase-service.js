@@ -56,7 +56,11 @@ export const DEFAULT_SETTINGS = {
   longitude: 106.8456,
   radiusMeters: 150,
   lateAfterHour: 7,
-  lateAfterMinute: 15
+  lateAfterMinute: 15,
+  logoDataUrl: "",
+  letterheadHeader: "",
+  letterheadAddress: "",
+  letterheadContact: ""
 };
 
 let authInstance = null;
@@ -241,6 +245,17 @@ export function subscribeWorkspace(ws, handlers) {
 export async function saveSchoolSettings(ownerId, data) {
   const ref = doc(dbInstance, "users", ownerId, "settings", "school");
   const snap = await getDoc(ref);
+  const cleanLogo = String(data.logoDataUrl || "").trim();
+  if (
+    cleanLogo &&
+    (cleanLogo.length > 150000 ||
+      !(
+        /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(cleanLogo) ||
+        /^https:\/\/[^\s"'<>]+$/.test(cleanLogo)
+      ))
+  ) {
+    throw new Error("Logo harus berupa gambar PNG/JPG/WebP (< 110 KB) atau URL https:// yang valid.");
+  }
   const payload = {
     userId: ownerId,
     schoolName: (String(data.schoolName || "").trim() || "SMK Kesehatan Nusantara").slice(0, 100),
@@ -249,6 +264,10 @@ export async function saveSchoolSettings(ownerId, data) {
     radiusMeters: Math.min(5000, Math.max(20, Math.round(Number(data.radiusMeters) || 150))),
     lateAfterHour: Math.min(23, Math.max(0, Math.round(Number(data.lateAfterHour) || 7))),
     lateAfterMinute: Math.min(59, Math.max(0, Math.round(Number(data.lateAfterMinute) || 15))),
+    logoDataUrl: cleanLogo,
+    letterheadHeader: String(data.letterheadHeader || "").trim().slice(0, 120),
+    letterheadAddress: String(data.letterheadAddress || "").trim().slice(0, 200),
+    letterheadContact: String(data.letterheadContact || "").trim().slice(0, 150),
     updatedAt: serverTimestamp()
   };
   if (snap.exists()) await updateDoc(ref, payload);

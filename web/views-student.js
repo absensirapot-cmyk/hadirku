@@ -2,17 +2,19 @@ import React, { useEffect, useState } from "https://esm.sh/react@18.3.1";
 import {
   AttendanceRing,
   QrCanvas,
+  SchoolLogo,
   StatusBadge,
   VerificationPills,
   html
 } from "./components.js";
-import { downloadPrintableQrCard, effectiveQr, initials } from "./qr-csv.js";
+import { downloadPrintableQrCard, effectiveQr, initials, safeLogoSrc } from "./qr-csv.js";
 
 export function StudentPortal({
   tab,
   ws,
   student,
   userEmail,
+  settings,
   schoolName,
   records,
   busy,
@@ -22,6 +24,9 @@ export function StudentPortal({
   onSignOut,
   onNotify
 }) {
+  const cfg = settings || { schoolName: schoolName || "Sekolah" };
+  const sName = cfg.schoolName || schoolName || "Sekolah";
+  const safeLogo = safeLogoSrc(cfg.logoDataUrl);
   if (!student) {
     return html`
       <div className="card">
@@ -51,8 +56,15 @@ export function StudentPortal({
         </div>
         <div className="qr-card">
           <div className="qr-card-head">
-            <strong>${schoolName}</strong>
-            <span>KARTU ABSENSI SISWA • HADIRKU</span>
+            <div className=${`qr-head-row ${safeLogo ? "" : "centered"}`}>
+              ${safeLogo && html`<${SchoolLogo} logoDataUrl=${safeLogo} schoolName=${sName} size=${48} rounded=${10} />`}
+              <div>
+                ${cfg.letterheadHeader && html`<div style=${{ fontSize: 10, opacity: 0.9, letterSpacing: "0.4px" }}>${cfg.letterheadHeader}</div>`}
+                <strong>${sName}</strong>
+                ${cfg.letterheadAddress && html`<div style=${{ fontSize: 10, opacity: 0.85 }}>${cfg.letterheadAddress}</div>`}
+                <span>KARTU ABSENSI SISWA • HADIRKU</span>
+              </div>
+            </div>
           </div>
           <div className="qr-box">
             <${QrCanvas} value=${qrValue} size=${220} />
@@ -68,15 +80,15 @@ export function StudentPortal({
         <div className="btn-row" style=${{ justifyContent: "center" }}>
           <button
             className="btn"
-            onClick=${() => {
-              downloadPrintableQrCard(student, schoolName);
+            onClick=${async () => {
+              await downloadPrintableQrCard(student, cfg);
               onNotify("Kartu QR PNG berhasil diunduh.");
             }}
           >Download Kartu QR (PNG)</button>
           <button
             className="btn outline"
             onClick=${async () => {
-              const txt = `Kartu Absensi HadirKu\nSekolah: ${schoolName}\nNama: ${student.name}\nKelas: ${student.className}\nNIPD: ${student.nis}\nNISN: ${student.nisn || "-"}\nKode QR: ${qrValue}`;
+              const txt = `Kartu Absensi HadirKu\nSekolah: ${sName}\nNama: ${student.name}\nKelas: ${student.className}\nNIPD: ${student.nis}\nNISN: ${student.nisn || "-"}\nKode QR: ${qrValue}`;
               try {
                 await navigator.clipboard.writeText(txt);
                 onNotify("Data kartu QR disalin.");
@@ -107,10 +119,13 @@ export function StudentPortal({
   return html`
     <div>
       <div className="hero">
-        <div>
-          <span className="hero-badge">AKUN SISWA • ${ws.schoolCode || "AKTIF"}</span>
-          <h1>${student.name}</h1>
-          <p>${student.className} • NIPD ${student.nis} • ${schoolName}</p>
+        <div className="hero-left">
+          ${safeLogo && html`<${SchoolLogo} logoDataUrl=${safeLogo} schoolName=${sName} size=${56} rounded=${14} />`}
+          <div>
+            <span className="hero-badge">AKUN SISWA • ${ws.schoolCode || "AKTIF"}</span>
+            <h1>${student.name}</h1>
+            <p>${student.className} • NIPD ${student.nis} • ${sName}</p>
+          </div>
         </div>
         <${AttendanceRing} percent=${pct} label="Hadir" />
       </div>

@@ -286,7 +286,18 @@ private fun AuthenticatedShell(
             isBusy = isBusy,
             onBack = { showSettings = false },
             onSave = { name, lat, lon, radius, hour, minute ->
-                viewModel.saveSchoolSettings(name, lat, lon, radius, hour, minute) {
+                viewModel.saveSchoolSettings(
+                    schoolName = name,
+                    latitude = lat,
+                    longitude = lon,
+                    radiusMeters = radius,
+                    lateAfterHour = hour,
+                    lateAfterMinute = minute,
+                    logoDataUrl = settings.logoDataUrl,
+                    letterheadHeader = settings.letterheadHeader,
+                    letterheadAddress = settings.letterheadAddress,
+                    letterheadContact = settings.letterheadContact
+                ) {
                     showSettings = false
                 }
             },
@@ -432,6 +443,7 @@ private fun AuthenticatedShell(
                                     1 -> StudentQrTab(
                                         student = stu,
                                         schoolName = settings.schoolName,
+                                        settings = settings,
                                         onNotify = viewModel::emitMessage
                                     )
                                     else -> StudentProfileTab(
@@ -520,8 +532,19 @@ private fun AuthenticatedShell(
                                         officers = officers,
                                         locationState = locationState,
                                         isBusy = isBusy,
-                                        onSaveSettings = { name, lat, lon, radius, hour, minute ->
-                                            viewModel.saveSchoolSettings(name, lat, lon, radius, hour, minute)
+                                        onSaveSettings = { name, lat, lon, radius, hour, minute, logoUrl, header, address, contact ->
+                                            viewModel.saveSchoolSettings(
+                                                schoolName = name,
+                                                latitude = lat,
+                                                longitude = lon,
+                                                radiusMeters = radius,
+                                                lateAfterHour = hour,
+                                                lateAfterMinute = minute,
+                                                logoDataUrl = logoUrl,
+                                                letterheadHeader = header,
+                                                letterheadAddress = address,
+                                                letterheadContact = contact
+                                            )
                                         },
                                         onAddStudent = { nis, nisn, name, cls, qr, onDone ->
                                             viewModel.addStudent(nis, nisn, name, cls, qr, onDone)

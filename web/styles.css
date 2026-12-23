@@ -542,8 +542,49 @@ tr:last-child td { border-bottom: 0; }
   .toast { bottom: 78px; left: 16px; right: 16px; max-width: none; }
 }
 
+/* School Logo & Kop Surat */
+.school-logo-img {
+  object-fit: contain;
+  background: #fff;
+  border-radius: 12px;
+  padding: 3px;
+  flex-shrink: 0;
+  border: 1px solid rgba(15, 92, 110, 0.14);
+}
+.kop-box {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-bottom: 4px double var(--text);
+  border-radius: 16px;
+  padding: 16px 20px;
+  margin-bottom: 14px;
+}
+.kop-body { flex: 1; text-align: center; min-width: 0; }
+.kop-header {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: var(--primary);
+  text-transform: uppercase;
+}
+.kop-name { font-size: 20px; font-weight: 800; color: var(--text); margin: 2px 0; }
+.kop-meta { font-size: 12px; color: var(--muted); margin: 2px 0 0; }
+.kop-spacer { width: 64px; flex-shrink: 0; }
+.hero-left { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.qr-head-row { display: flex; align-items: center; justify-content: center; gap: 12px; text-align: left; }
+.qr-head-row.centered { text-align: center; flex-direction: column; gap: 4px; }
+
+@media (max-width: 600px) {
+  .kop-box { flex-direction: column; text-align: center; gap: 8px; }
+  .kop-spacer { display: none; }
+}
+
 @media print {
   .sidebar, .bottom-nav, .no-print, .btn, .chip-row { display: none !important; }
   .main-area { padding: 0; max-width: none; }
   .card, .table-wrap { box-shadow: none; border: 1px solid #ccc; }
+  .kop-box { border-radius: 0; border-top: 0; border-left: 0; border-right: 0; }
 }

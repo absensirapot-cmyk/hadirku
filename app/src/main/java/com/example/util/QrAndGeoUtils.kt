@@ -1,13 +1,19 @@
 package com.example.util
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.RectF
+import android.net.Uri
+import android.util.Base64
 import com.example.data.AttendanceStatus
 import com.example.data.CheckInMethod
 import com.example.data.SchoolSettings
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -68,16 +74,71 @@ object QrAndGeoUtils {
         }
     }
 
+    fun safeLogoUrl(raw: String?): String {
+        val clean = raw?.trim().orEmpty()
+        if (clean.isEmpty() || clean.length > 150000) return ""
+        val isDataUrl = clean.startsWith("data:image/png;base64,") ||
+            clean.startsWith("data:image/jpeg;base64,") ||
+            clean.startsWith("data:image/webp;base64,")
+        return if (isDataUrl || clean.startsWith("https://")) clean else ""
+    }
+
+    fun decodeLogoBitmap(raw: String?): Bitmap? {
+        val safe = safeLogoUrl(raw)
+        if (!safe.startsWith("data:image/")) return null
+        val commaIdx = safe.indexOf(',')
+        if (commaIdx <= 0 || commaIdx >= safe.lastIndex) return null
+        return try {
+            val bytes = Base64.decode(safe.substring(commaIdx + 1), Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun encodeLogoDataUrl(context: Context, uri: Uri): String? {
+        return try {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+            val original = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+            val sides = listOf(192, 160, 128, 96)
+            for (maxSide in sides) {
+                val scale = (maxSide.toFloat() / maxOf(original.width, original.height).coerceAtLeast(1)).coerceAtMost(1f)
+                val w = (original.width * scale).roundToInt().coerceAtLeast(1)
+                val h = (original.height * scale).roundToInt().coerceAtLeast(1)
+                val scaled = Bitmap.createScaledBitmap(original, w, h, true)
+
+                val pngOut = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.PNG, 100, pngOut)
+                val pngUrl = "data:image/png;base64," + Base64.encodeToString(pngOut.toByteArray(), Base64.NO_WRAP)
+                if (pngUrl.length <= 145000) return pngUrl
+
+                val jpgOut = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, 82, jpgOut)
+                val jpgUrl = "data:image/jpeg;base64," + Base64.encodeToString(jpgOut.toByteArray(), Base64.NO_WRAP)
+                if (jpgUrl.length <= 145000) return jpgUrl
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun generatePrintableQrCardBitmap(
         studentName: String,
         nipd: String,
         nisn: String?,
         className: String,
         qrPayload: String,
-        schoolName: String
+        schoolName: String,
+        logoDataUrl: String = "",
+        letterheadHeader: String = "",
+        letterheadAddress: String = ""
     ): Bitmap? {
         val qrValue = effectiveQrCode(qrPayload, nipd)
         val qrBmp = generateQrBitmap(qrValue, 520) ?: return null
+        val logoBmp = decodeLogoBitmap(logoDataUrl)
+        val cleanHeader = letterheadHeader.trim()
+        val cleanAddress = letterheadAddress.trim()
         return try {
             val width = 900
             val height = 1220
@@ -94,21 +155,76 @@ object QrAndGeoUtils {
 
             // Top teal header band
             paint.color = Color.rgb(15, 92, 110)
-            canvas.drawRoundRect(36f, 36f, (width - 36).toFloat(), 250f, 48f, 48f, paint)
-            canvas.drawRect(36f, 180f, (width - 36).toFloat(), 250f, paint)
+            canvas.drawRoundRect(36f, 36f, (width - 36).toFloat(), 260f, 48f, 48f, paint)
+            canvas.drawRect(36f, 180f, (width - 36).toFloat(), 260f, paint)
 
-            // School name & subtitle
-            paint.color = Color.WHITE
+            if (logoBmp != null) {
+                paint.color = Color.WHITE
+                canvas.drawRoundRect(68f, 78f, 200f, 210f, 24f, 24f, paint)
+                val scale = minOf(116f / logoBmp.width.coerceAtLeast(1), 116f / logoBmp.height.coerceAtLeast(1))
+                val dw = logoBmp.width * scale
+                val dh = logoBmp.height * scale
+                val left = 76f + (116f - dw) / 2f
+                val top = 86f + (116f - dh) / 2f
+                canvas.drawBitmap(logoBmp, null, RectF(left, top, left + dw, top + dh), paint)
+
+                paint.textAlign = android.graphics.Paint.Align.LEFT
+                val tx = 224f
+                if (cleanHeader.isNotEmpty()) {
+                    paint.color = Color.parseColor("#D9F1F6")
+                    paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    paint.textSize = 22f
+                    canvas.drawText(cleanHeader.take(40), tx, 108f, paint)
+                }
+                paint.color = Color.WHITE
+                paint.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+                paint.textSize = 34f
+                canvas.drawText(schoolName.take(30), tx, if (cleanHeader.isNotEmpty()) 150f else 132f, paint)
+                paint.typeface = android.graphics.Typeface.DEFAULT
+                paint.textSize = 21f
+                paint.color = Color.parseColor("#D9F1F6")
+                canvas.drawText(
+                    if (cleanAddress.isNotEmpty()) cleanAddress.take(48) else "KARTU ABSENSI SISWA • HADIRKU",
+                    tx,
+                    if (cleanHeader.isNotEmpty()) 186f else 174f,
+                    paint
+                )
+                if (cleanAddress.isNotEmpty()) {
+                    paint.color = Color.parseColor("#FEF3C7")
+                    paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    paint.textSize = 20f
+                    canvas.drawText("KARTU ABSENSI SISWA • HADIRKU", tx, 218f, paint)
+                }
+            } else {
+                paint.textAlign = android.graphics.Paint.Align.CENTER
+                if (cleanHeader.isNotEmpty()) {
+                    paint.color = Color.parseColor("#D9F1F6")
+                    paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    paint.textSize = 23f
+                    canvas.drawText(cleanHeader.take(46), width / 2f, 96f, paint)
+                }
+                paint.color = Color.WHITE
+                paint.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+                paint.textSize = 40f
+                canvas.drawText(schoolName.take(32), width / 2f, if (cleanHeader.isNotEmpty()) 146f else 128f, paint)
+                paint.typeface = android.graphics.Typeface.DEFAULT
+                paint.textSize = 23f
+                paint.color = Color.parseColor("#D9F1F6")
+                canvas.drawText(
+                    if (cleanAddress.isNotEmpty()) cleanAddress.take(60) else "KARTU ABSENSI SISWA • HADIRKU",
+                    width / 2f,
+                    if (cleanHeader.isNotEmpty()) 184f else 176f,
+                    paint
+                )
+                if (cleanAddress.isNotEmpty()) {
+                    paint.color = Color.parseColor("#FEF3C7")
+                    paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    paint.textSize = 22f
+                    canvas.drawText("KARTU ABSENSI SISWA • HADIRKU", width / 2f, 222f, paint)
+                }
+            }
+
             paint.textAlign = android.graphics.Paint.Align.CENTER
-            paint.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
-            paint.textSize = 40f
-            canvas.drawText(schoolName.take(32), width / 2f, 128f, paint)
-
-            paint.typeface = android.graphics.Typeface.DEFAULT
-            paint.textSize = 28f
-            paint.color = Color.parseColor("#D9F1F6")
-            canvas.drawText("KARTU ABSENSI SISWA • HADIRKU", width / 2f, 188f, paint)
-
             // QR box border
             paint.color = Color.parseColor("#D7ECEF")
             paint.style = android.graphics.Paint.Style.STROKE

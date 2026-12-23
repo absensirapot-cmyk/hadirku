@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -70,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.R
 import com.example.data.AttendanceStatus
+import com.example.data.SchoolSettings
 import com.example.data.Student
 import com.example.data.Teacher
 import com.example.data.TeacherRole
@@ -311,12 +313,132 @@ fun PercentBarCard(
 }
 
 @Composable
+fun SchoolLogoView(
+    logoDataUrl: String,
+    schoolName: String,
+    sizeDp: androidx.compose.ui.unit.Dp = 44.dp,
+    modifier: Modifier = Modifier
+) {
+    val bmp = remember(logoDataUrl) { QrAndGeoUtils.decodeLogoBitmap(logoDataUrl) }
+    val safeUrl = remember(logoDataUrl) { QrAndGeoUtils.safeLogoUrl(logoDataUrl) }
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (bmp != null || safeUrl.startsWith("https://")) Color.White else MaterialTheme.colorScheme.primaryContainer,
+        modifier = modifier.size(sizeDp)
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().padding(3.dp)) {
+            when {
+                bmp != null -> Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = "Logo $schoolName",
+                    modifier = Modifier.fillMaxSize()
+                )
+                safeUrl.startsWith("https://") -> coil.compose.AsyncImage(
+                    model = safeUrl,
+                    contentDescription = "Logo $schoolName",
+                    modifier = Modifier.fillMaxSize()
+                )
+                else -> Text(
+                    text = QrAndGeoUtils.initials(schoolName),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun SchoolLetterheadCard(
+    schoolName: String,
+    logoDataUrl: String,
+    letterheadHeader: String,
+    letterheadAddress: String,
+    letterheadContact: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color.White,
+        tonalElevation = 1.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                SchoolLogoView(
+                    logoDataUrl = logoDataUrl,
+                    schoolName = schoolName,
+                    sizeDp = 54.dp
+                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (letterheadHeader.isNotBlank()) {
+                        Text(
+                            text = letterheadHeader.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = schoolName.ifBlank { "Nama Sekolah" },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF102227),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (letterheadAddress.isNotBlank()) {
+                        Text(
+                            text = letterheadAddress,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF41585F),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (letterheadContact.isNotBlank()) {
+                        Text(
+                            text = letterheadContact,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF526A71),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(Color(0xFF102227)))
+            Spacer(Modifier.height(2.dp))
+            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF102227)))
+        }
+    }
+}
+
+@Composable
 fun QrCardDialog(
     student: Student,
     schoolName: String,
+    settings: SchoolSettings? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val effectiveSchoolName = settings?.schoolName ?: schoolName
+    val logoDataUrl = settings?.logoDataUrl.orEmpty()
+    val letterheadHeader = settings?.letterheadHeader.orEmpty()
+    val letterheadAddress = settings?.letterheadAddress.orEmpty()
     val qrValue = remember(student.qrCode, student.nis) {
         QrAndGeoUtils.effectiveQrCode(student.qrCode, student.nis)
     }
@@ -337,7 +459,10 @@ fun QrCardDialog(
                     nisn = student.nisn,
                     className = student.className,
                     qrPayload = qrValue,
-                    schoolName = schoolName
+                    schoolName = effectiveSchoolName,
+                    logoDataUrl = logoDataUrl,
+                    letterheadHeader = letterheadHeader,
+                    letterheadAddress = letterheadAddress
                 )
                 if (printable != null) {
                     context.contentResolver.openOutputStream(uri)?.use { out ->
@@ -379,11 +504,30 @@ fun QrCardDialog(
                         )
                     }
                 }
-                Text(
-                    text = schoolName,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (logoDataUrl.isNotBlank()) {
+                        SchoolLogoView(logoDataUrl = logoDataUrl, schoolName = effectiveSchoolName, sizeDp = 32.dp)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (letterheadHeader.isNotBlank()) {
+                            Text(
+                                text = letterheadHeader,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            text = effectiveSchoolName,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
                 Spacer(Modifier.height(16.dp))
                 Box(
                     contentAlignment = Alignment.Center,

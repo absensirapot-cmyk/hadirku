@@ -517,3 +517,63 @@ test("Student self-claim via NIPD+NISN registry isolates own attendance and prof
     })
   );
 });
+
+test("Admin can save valid school logo and kop sekolah; invalid logos and unauthorized edits are rejected", async () => {
+  const { adminDb, now } = await seedSchoolAndOfficers();
+  const strangerDb = testEnv.authenticatedContext(STRANGER_UID, {
+    email: STRANGER_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const settingsRef = adminDb.collection("users").doc(ADMIN_UID).collection("settings").doc("school");
+
+  // Valid create with data URL logo and kop sekolah
+  await assertSucceeds(
+    settingsRef.set({
+      userId: ADMIN_UID,
+      schoolName: "SMK Kesehatan Nusantara",
+      latitude: -6.2088,
+      longitude: 106.8456,
+      radiusMeters: 150,
+      lateAfterHour: 7,
+      lateAfterMinute: 15,
+      logoDataUrl: "data:image/png;base64,iVBORw0KGgo=",
+      letterheadHeader: "YAYASAN PENDIDIKAN NUSANTARA",
+      letterheadAddress: "Jl. Raya Kesehatan No. 12, Jakarta",
+      letterheadContact: "Telp. (021) 123456 • info@sekolah.sch.id",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Valid update with https:// logo URL
+  await assertSucceeds(
+    settingsRef.update({
+      logoDataUrl: "https://sekolah.sch.id/logo.png",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Reject unsafe javascript: logo URL
+  await assertFails(
+    settingsRef.update({
+      logoDataUrl: "javascript:alert(1)",
+      updatedAt: new Date(Date.now() - 900),
+    })
+  );
+
+  // Reject SVG data URL (XSS risk)
+  await assertFails(
+    settingsRef.update({
+      logoDataUrl: "data:image/svg+xml;base64,PHN2Zz4=",
+      updatedAt: new Date(Date.now() - 800),
+    })
+  );
+
+  // Reject stranger overwriting logo/kop
+  await assertFails(
+    strangerDb.collection("users").doc(ADMIN_UID).collection("settings").doc("school").update({
+      letterheadHeader: "HACKED",
+      updatedAt: new Date(Date.now() - 700),
+    })
+  );
+});

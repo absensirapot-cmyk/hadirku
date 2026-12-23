@@ -366,6 +366,6 @@ fun WalasScreen(
     }
 
     qrStudent?.let { s ->
-        QrCardDialog(student = s, schoolName = settings.schoolName, onDismiss = { qrStudent = null })
+        QrCardDialog(student = s, schoolName = settings.schoolName, settings = settings, onDismiss = { qrStudent = null })
     }
 }

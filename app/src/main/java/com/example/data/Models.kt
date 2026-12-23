@@ -87,6 +87,10 @@ data class SchoolSettings(
     val radiusMeters: Long = 150L,
     val lateAfterHour: Long = 7L,
     val lateAfterMinute: Long = 15L,
+    val logoDataUrl: String = "",
+    val letterheadHeader: String = "",
+    val letterheadAddress: String = "",
+    val letterheadContact: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {

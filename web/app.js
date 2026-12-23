@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "https://esm.sh/react@18.3.1";
 import { createRoot } from "https://esm.sh/react-dom@18.3.1/client";
-import { JoinSchoolModal, QrCardModal, html } from "./components.js";
+import { JoinSchoolModal, QrCardModal, SchoolLogo, html } from "./components.js";
 import {
   DEFAULT_META,
   DEFAULT_SETTINGS,
@@ -240,9 +240,9 @@ function App() {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="sidebar-brand">
-          <div className="sidebar-logo">H</div>
-          <div>
-            <strong>HadirKu Web</strong>
+          <${SchoolLogo} logoDataUrl=${settings.logoDataUrl} schoolName=${settings.schoolName} size=${40} rounded=${11} />
+          <div style=${{ minWidth: 0 }}>
+            <strong style=${{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>HadirKu Web</strong>
             <span>${TITLE_LABELS[ws.title] || ws.title}</span>
           </div>
         </div>
@@ -279,6 +279,7 @@ function App() {
             ws=${ws}
             student=${ownStudent}
             userEmail=${user.email || ""}
+            settings=${settings}
             schoolName=${settings.schoolName}
             records=${ownAttendance}
             busy=${busy}
@@ -429,6 +430,7 @@ function App() {
       ${qrStudent && html`
         <${QrCardModal}
           student=${qrStudent}
+          settings=${settings}
           schoolName=${settings.schoolName}
           onClose=${() => setQrStudent(null)}
           onNotify=${notify}

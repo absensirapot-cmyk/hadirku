@@ -66,6 +66,7 @@ import com.example.data.SchoolSettings
 import com.example.data.Student
 import com.example.ui.components.AttendanceProgressRing
 import com.example.ui.components.MetricCard
+import com.example.ui.components.SchoolLogoView
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.VerificationSummaryRow
 import com.example.util.QrAndGeoUtils
@@ -281,16 +282,24 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.LocationOn,
-                        contentDescription = null,
-                        tint = if (locationState.withinRadius) {
-                            MaterialTheme.colorScheme.onTertiaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                        modifier = Modifier.size(18.dp)
-                    )
+                    if (settings.logoDataUrl.isNotBlank()) {
+                        SchoolLogoView(
+                            logoDataUrl = settings.logoDataUrl,
+                            schoolName = settings.schoolName,
+                            sizeDp = 24.dp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.LocationOn,
+                            contentDescription = null,
+                            tint = if (locationState.withinRadius) {
+                                MaterialTheme.colorScheme.onTertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                     Text(
                         text = buildString {
                             append(settings.schoolName)

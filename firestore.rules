@@ -108,6 +108,13 @@ service cloud.firestore {
              activeOfficerData(ownerId).assignedClass == className;
     }
 
+    function isValidLogoUrl(url) {
+      return url is string && url.size() <= 150000 &&
+             (url == '' ||
+              url.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$') ||
+              url.matches('^https://[^\\s"\'<>]+$'));
+    }
+
     function isValidSchoolSettings(data, userId) {
       return data.userId is string && data.userId == userId &&
              data.schoolName is string && data.schoolName.size() >= 1 && data.schoolName.size() <= 100 &&
@@ -116,6 +123,10 @@ service cloud.firestore {
              data.radiusMeters is int && data.radiusMeters >= 20 && data.radiusMeters <= 5000 &&
              data.lateAfterHour is int && data.lateAfterHour >= 0 && data.lateAfterHour <= 23 &&
              data.lateAfterMinute is int && data.lateAfterMinute >= 0 && data.lateAfterMinute <= 59 &&
+             (!('logoDataUrl' in data) || isValidLogoUrl(data.logoDataUrl)) &&
+             (!('letterheadHeader' in data) || (data.letterheadHeader is string && data.letterheadHeader.size() <= 120)) &&
+             (!('letterheadAddress' in data) || (data.letterheadAddress is string && data.letterheadAddress.size() <= 200)) &&
+             (!('letterheadContact' in data) || (data.letterheadContact is string && data.letterheadContact.size() <= 150)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -317,6 +328,7 @@ service cloud.firestore {
                        incoming().keys().hasOnly([
                          'userId', 'schoolName', 'latitude', 'longitude',
                          'radiusMeters', 'lateAfterHour', 'lateAfterMinute',
+                         'logoDataUrl', 'letterheadHeader', 'letterheadAddress', 'letterheadContact',
                          'createdAt', 'updatedAt'
                        ]);
 
@@ -328,6 +340,7 @@ service cloud.firestore {
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'schoolName', 'latitude', 'longitude',
                          'radiusMeters', 'lateAfterHour', 'lateAfterMinute',
+                         'logoDataUrl', 'letterheadHeader', 'letterheadAddress', 'letterheadContact',
                          'updatedAt'
                        ]);
 

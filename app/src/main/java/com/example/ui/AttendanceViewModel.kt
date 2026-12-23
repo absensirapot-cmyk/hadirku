@@ -525,6 +525,10 @@ class AttendanceViewModel(
         radiusMeters: Int,
         lateAfterHour: Int,
         lateAfterMinute: Int,
+        logoDataUrl: String = "",
+        letterheadHeader: String = "",
+        letterheadAddress: String = "",
+        letterheadContact: String = "",
         onDone: () -> Unit = {}
     ) {
         val ownerId = currentOwnerId()
@@ -537,6 +541,10 @@ class AttendanceViewModel(
                 radiusMeters = radiusMeters,
                 lateAfterHour = lateAfterHour,
                 lateAfterMinute = lateAfterMinute,
+                logoDataUrl = logoDataUrl,
+                letterheadHeader = letterheadHeader,
+                letterheadAddress = letterheadAddress,
+                letterheadContact = letterheadContact,
                 ownerId = ownerId
             )
             _busy.value = false
@@ -550,7 +558,11 @@ class AttendanceViewModel(
                             longitude = longitude,
                             radiusMeters = radiusMeters.toLong(),
                             lateAfterHour = lateAfterHour.toLong(),
-                            lateAfterMinute = lateAfterMinute.toLong()
+                            lateAfterMinute = lateAfterMinute.toLong(),
+                            logoDataUrl = logoDataUrl,
+                            letterheadHeader = letterheadHeader,
+                            letterheadAddress = letterheadAddress,
+                            letterheadContact = letterheadContact
                         )
                     )
                     _events.tryEmit("Pengaturan sekolah disimpan.")

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "https://esm.sh/react@18.3.1";
 import htm from "https://esm.sh/htm@3.1.1";
-import { downloadPrintableQrCard, drawQrOnCanvas, effectiveQr } from "./qr-csv.js";
+import { downloadPrintableQrCard, drawQrOnCanvas, effectiveQr, safeLogoSrc } from "./qr-csv.js";
 
 export const html = htm.bind(React.createElement);
 
@@ -15,6 +15,46 @@ export function AttendanceRing({ percent, label = "Hadir" }) {
         <strong>${clamped}%</strong>
         <span>${label}</span>
       </div>
+    </div>
+  `;
+}
+
+export function SchoolLogo({ logoDataUrl, schoolName = "HadirKu", size = 38, rounded = 11, fallbackText = "H" }) {
+  const safe = safeLogoSrc(logoDataUrl);
+  if (safe) {
+    return html`
+      <img
+        src=${safe}
+        alt=${`Logo ${schoolName}`}
+        className="school-logo-img"
+        style=${{ width: size, height: size, borderRadius: rounded }}
+      />
+    `;
+  }
+  return html`
+    <div
+      className="sidebar-logo"
+      style=${{ width: size, height: size, borderRadius: rounded, fontSize: Math.round(size * 0.42) }}
+    >${fallbackText}</div>
+  `;
+}
+
+export function SchoolLetterhead({ settings }) {
+  const safe = safeLogoSrc(settings?.logoDataUrl);
+  const schoolName = settings?.schoolName || "SMK Kesehatan Nusantara";
+  const header = settings?.letterheadHeader || "";
+  const address = settings?.letterheadAddress || "";
+  const contact = settings?.letterheadContact || "";
+  return html`
+    <div className="kop-box">
+      ${safe && html`<${SchoolLogo} logoDataUrl=${safe} schoolName=${schoolName} size=${68} rounded=${14} />`}
+      <div className="kop-body">
+        ${header && html`<div className="kop-header">${header}</div>`}
+        <div className="kop-name">${schoolName}</div>
+        ${address && html`<p className="kop-meta">${address}</p>`}
+        ${contact && html`<p className="kop-meta">${contact}</p>`}
+      </div>
+      ${safe && html`<div className="kop-spacer"></div>`}
     </div>
   `;
 }
@@ -106,15 +146,25 @@ export function CampusMap({
   return html`<div className="map-box" ref=${boxRef}></div>`;
 }
 
-export function QrCardModal({ student, schoolName, onClose, onNotify }) {
+export function QrCardModal({ student, settings, schoolName, onClose, onNotify }) {
+  const cfg = settings || { schoolName: schoolName || "Sekolah" };
+  const sName = cfg.schoolName || schoolName || "Sekolah";
+  const safeLogo = safeLogoSrc(cfg.logoDataUrl);
   const qrValue = effectiveQr(student.qrCode, student.nis);
   return html`
     <div className="modal-backdrop" onClick=${onClose}>
       <div className="modal" onClick=${(e) => e.stopPropagation()}>
         <div className="qr-card" style=${{ marginBottom: 14 }}>
           <div className="qr-card-head">
-            <strong>${schoolName}</strong>
-            <span>KARTU ABSENSI SISWA • HADIRKU</span>
+            <div className=${`qr-head-row ${safeLogo ? "" : "centered"}`}>
+              ${safeLogo && html`<${SchoolLogo} logoDataUrl=${safeLogo} schoolName=${sName} size=${46} rounded=${10} />`}
+              <div>
+                ${cfg.letterheadHeader && html`<div style=${{ fontSize: 10, opacity: 0.9, letterSpacing: "0.4px" }}>${cfg.letterheadHeader}</div>`}
+                <strong>${sName}</strong>
+                ${cfg.letterheadAddress && html`<div style=${{ fontSize: 10, opacity: 0.85 }}>${cfg.letterheadAddress}</div>`}
+                <span>KARTU ABSENSI SISWA • HADIRKU</span>
+              </div>
+            </div>
           </div>
           <div className="qr-box">
             <${QrCanvas} value=${qrValue} size=${200} />
@@ -130,15 +180,15 @@ export function QrCardModal({ student, schoolName, onClose, onNotify }) {
         <div className="btn-row" style=${{ justifyContent: "center" }}>
           <button
             className="btn"
-            onClick=${() => {
-              downloadPrintableQrCard(student, schoolName);
+            onClick=${async () => {
+              await downloadPrintableQrCard(student, cfg);
               onNotify("Kartu QR PNG diunduh.");
             }}
           >Download Kartu QR (PNG)</button>
           <button
             className="btn outline"
             onClick=${async () => {
-              const text = `Kartu Absensi HadirKu\nNama: ${student.name}\nKelas: ${student.className}\nNIPD: ${student.nis}\nNISN: ${student.nisn || "-"}\nKode QR: ${qrValue}`;
+              const text = `Kartu Absensi HadirKu\nSekolah: ${sName}\nNama: ${student.name}\nKelas: ${student.className}\nNIPD: ${student.nis}\nNISN: ${student.nisn || "-"}\nKode QR: ${qrValue}`;
               try {
                 await navigator.clipboard.writeText(text);
                 onNotify("Data kartu QR disalin.");

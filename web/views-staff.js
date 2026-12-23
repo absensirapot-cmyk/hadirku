@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "https://esm.sh/react@18.3.1";
-import { AttendanceRing, StatusBadge, VerificationPills, html } from "./components.js";
+import { AttendanceRing, SchoolLetterhead, SchoolLogo, StatusBadge, VerificationPills, html } from "./components.js";
 import { buildReportData } from "./views-checkin.js";
 import { TITLE_LABELS } from "./firebase-service.js";
 import { DISTINCT_CLASSES } from "./initial-students.js";
@@ -75,14 +75,20 @@ export function HomeView({ ws, settings, students, records, locationState, onNav
   return html`
     <div>
       <div className="hero">
-        <div>
-          <span className="hero-badge">
-            ${TITLE_LABELS[ws.title] || ws.title}
-            ${ws.assignedClass ? ` • ${ws.assignedClass}` : ""}
-            ${ws.schoolCode ? ` • KODE: ${ws.schoolCode}` : ""}
-          </span>
-          <h1>${settings.schoolName}</h1>
-          <p>${today} • ${todayRecs.length} tercatat dari ${students.length} siswa</p>
+        <div className="hero-left">
+          ${settings.logoDataUrl && html`<${SchoolLogo} logoDataUrl=${settings.logoDataUrl} schoolName=${settings.schoolName} size=${60} rounded=${16} />`}
+          <div>
+            <span className="hero-badge">
+              ${TITLE_LABELS[ws.title] || ws.title}
+              ${ws.assignedClass ? ` • ${ws.assignedClass}` : ""}
+              ${ws.schoolCode ? ` • KODE: ${ws.schoolCode}` : ""}
+            </span>
+            ${settings.letterheadHeader && html`<div style=${{ fontSize: 11, opacity: 0.85, fontWeight: 700, letterSpacing: "0.4px" }}>${settings.letterheadHeader}</div>`}
+            <h1>${settings.schoolName}</h1>
+            <p>
+              ${settings.letterheadAddress ? `${settings.letterheadAddress} • ` : ""}${today} • ${todayRecs.length} tercatat dari ${students.length} siswa
+            </p>
+          </div>
         </div>
         <${AttendanceRing} percent=${pct} label="Hadir" />
       </div>
@@ -236,6 +242,8 @@ export function ReportsView({ settings, students, records, onNotify }) {
           <button className="btn sm" onClick=${() => window.print()}>Cetak / PDF</button>
         </div>
       </div>
+
+      <${SchoolLetterhead} settings=${settings} />
 
       <div className="chip-row no-print">
         ${[["TODAY", "Hari Ini"], ["WEEK", "7 Hari"], ["MONTH", "Bulan Ini"], ["ALL", "Semua"]].map(([id, label]) => html`

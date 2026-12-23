@@ -78,8 +78,10 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AttendanceRecord
 import com.example.data.AttendanceStatus
+import com.example.data.SchoolSettings
 import com.example.data.Student
 import com.example.ui.components.AttendanceProgressRing
+import com.example.ui.components.SchoolLogoView
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.VerificationSummaryRow
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -445,10 +447,15 @@ private fun StudentStatTile(
 fun StudentQrTab(
     student: Student,
     schoolName: String,
+    settings: SchoolSettings? = null,
     onNotify: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val effectiveSchoolName = settings?.schoolName ?: schoolName
+    val logoDataUrl = settings?.logoDataUrl.orEmpty()
+    val letterheadHeader = settings?.letterheadHeader.orEmpty()
+    val letterheadAddress = settings?.letterheadAddress.orEmpty()
     val qrValue = remember(student.qrCode, student.nis) {
         QrAndGeoUtils.effectiveQrCode(student.qrCode, student.nis)
     }
@@ -470,7 +477,10 @@ fun StudentQrTab(
                     nisn = student.nisn,
                     className = student.className,
                     qrPayload = qrValue,
-                    schoolName = schoolName
+                    schoolName = effectiveSchoolName,
+                    logoDataUrl = logoDataUrl,
+                    letterheadHeader = letterheadHeader,
+                    letterheadAddress = letterheadAddress
                 )
                 if (printable == null) {
                     onNotify("Gagal membuat gambar Kartu QR.")
@@ -523,20 +533,52 @@ fun StudentQrTab(
                         .background(MaterialTheme.colorScheme.primary)
                         .padding(vertical = 16.dp, horizontal = 14.dp)
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = schoolName,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "KARTU ABSENSI SISWA • HADIRKU",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
-                        )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (logoDataUrl.isNotBlank()) {
+                            SchoolLogoView(
+                                logoDataUrl = logoDataUrl,
+                                schoolName = effectiveSchoolName,
+                                sizeDp = 46.dp
+                            )
+                        }
+                        Column(
+                            horizontalAlignment = if (logoDataUrl.isNotBlank()) Alignment.Start else Alignment.CenterHorizontally
+                        ) {
+                            if (letterheadHeader.isNotBlank()) {
+                                Text(
+                                    text = letterheadHeader,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = effectiveSchoolName,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (letterheadAddress.isNotBlank()) {
+                                Text(
+                                    text = letterheadAddress,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = "KARTU ABSENSI SISWA • HADIRKU",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                            )
+                        }
                     }
                 }
 

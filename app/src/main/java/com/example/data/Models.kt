@@ -99,6 +99,8 @@ data class SchoolSettings(
     val homeHeadline: String = "",
     val homeSubtitle: String = "",
     val homeBannerNote: String = "",
+    val homeBannerUrl: String = "",
+    val loginBannerUrl: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {

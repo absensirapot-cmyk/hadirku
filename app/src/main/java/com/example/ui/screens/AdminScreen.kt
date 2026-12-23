@@ -96,6 +96,7 @@ import com.example.data.Officer
 import com.example.data.OfficerTitle
 import com.example.data.Subject
 import com.example.data.TeacherSeedRow
+import com.example.ui.components.BannerImageView
 import com.example.ui.components.CampusMapView
 import com.example.ui.components.ExamCardDialog
 import com.example.ui.components.QrCardDialog
@@ -382,6 +383,8 @@ private fun AdminSchoolSection(
     var homeHeadline by remember(settings.homeHeadline) { mutableStateOf(settings.homeHeadline) }
     var homeSubtitle by remember(settings.homeSubtitle) { mutableStateOf(settings.homeSubtitle) }
     var homeBannerNote by remember(settings.homeBannerNote) { mutableStateOf(settings.homeBannerNote) }
+    var homeBannerUrl by remember(settings.homeBannerUrl) { mutableStateOf(settings.homeBannerUrl) }
+    var loginBannerUrl by remember(settings.loginBannerUrl) { mutableStateOf(settings.loginBannerUrl) }
 
     val logoPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -407,6 +410,34 @@ private fun AdminSchoolSection(
                 onNotify("Logo yayasan siap disimpan.")
             } else {
                 onNotify("Gagal memproses logo yayasan. Pilih PNG/JPG yang lebih kecil.")
+            }
+        }
+    }
+
+    val homeBannerPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val encoded = QrAndGeoUtils.encodeBannerDataUrl(context, uri)
+            if (encoded != null) {
+                homeBannerUrl = encoded
+                onNotify("Foto banner beranda siap disimpan.")
+            } else {
+                onNotify("Gagal memproses foto beranda. Pilih gambar JPG/PNG lain.")
+            }
+        }
+    }
+
+    val loginBannerPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val encoded = QrAndGeoUtils.encodeBannerDataUrl(context, uri)
+            if (encoded != null) {
+                loginBannerUrl = encoded
+                onNotify("Foto halaman login siap disimpan.")
+            } else {
+                onNotify("Gagal memproses foto login. Pilih gambar JPG/PNG lain.")
             }
         }
     }
@@ -797,14 +828,135 @@ private fun AdminSchoolSection(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().testTag("admin_home_banner_input")
                 )
+
+                Spacer(Modifier.height(4.dp))
+                Text("Foto Banner Beranda", style = MaterialTheme.typography.labelLarge)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(124.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                ) {
+                    BannerImageView(
+                        imageUrl = homeBannerUrl,
+                        fallbackResId = R.drawable.img_smk_students_banner_1797995896628,
+                        contentDescription = "Pratinjau foto banner beranda",
+                        alignment = Alignment.TopCenter,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Button(
+                        onClick = {
+                            homeBannerPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("admin_pick_home_banner_button")
+                    ) {
+                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Pilih Foto", maxLines = 1)
+                    }
+                    if (homeBannerUrl.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = { homeBannerUrl = "" },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.height(48.dp).testTag("admin_reset_home_banner_button")
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Pakai foto default beranda", modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Pakai Default")
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = if (homeBannerUrl.startsWith("data:")) "" else homeBannerUrl,
+                    onValueChange = { homeBannerUrl = it.trim().take(200) },
+                    label = { Text("URL Foto Beranda (opsional, https://)") },
+                    placeholder = {
+                        Text(if (homeBannerUrl.startsWith("data:")) "Foto beranda terpasang" else "https://sekolah.sch.id/banner-beranda.jpg")
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(Modifier.height(4.dp))
+                Text("Foto Halaman Login", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    text = "Otomatis disimpan di perangkat agar tetap tampil di halaman login sebelum masuk akun Google.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(124.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                ) {
+                    BannerImageView(
+                        imageUrl = loginBannerUrl,
+                        fallbackResId = R.drawable.img_smk_login_banner_1797996304042,
+                        contentDescription = "Pratinjau foto halaman login",
+                        alignment = Alignment.TopCenter,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Button(
+                        onClick = {
+                            loginBannerPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("admin_pick_login_banner_button")
+                    ) {
+                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Pilih Foto", maxLines = 1)
+                    }
+                    if (loginBannerUrl.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = { loginBannerUrl = "" },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.height(48.dp).testTag("admin_reset_login_banner_button")
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Pakai foto default login", modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Pakai Default")
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = if (loginBannerUrl.startsWith("data:")) "" else loginBannerUrl,
+                    onValueChange = { loginBannerUrl = it.trim().take(200) },
+                    label = { Text("URL Foto Login (opsional, https://)") },
+                    placeholder = {
+                        Text(if (loginBannerUrl.startsWith("data:")) "Foto login terpasang" else "https://sekolah.sch.id/banner-login.jpg")
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
 
         Button(
             onClick = {
+                val safeSchoolName = schoolName.trim().ifBlank { "SMK Kesehatan Nusantara" }
+                QrAndGeoUtils.saveLoginBrandingCache(context, loginBannerUrl, safeSchoolName)
                 onSaveSettings(
                     settings.copy(
-                        schoolName = schoolName.trim().ifBlank { "SMK Kesehatan Nusantara" },
+                        schoolName = safeSchoolName,
                         latitude = lat,
                         longitude = lon,
                         radiusMeters = radiusSlider.toLong(),
@@ -820,7 +972,9 @@ private fun AdminSchoolSection(
                         fontScalePercent = fontScaleSlider.toLong().coerceIn(85L, 125L),
                         homeHeadline = homeHeadline,
                         homeSubtitle = homeSubtitle,
-                        homeBannerNote = homeBannerNote
+                        homeBannerNote = homeBannerNote,
+                        homeBannerUrl = homeBannerUrl,
+                        loginBannerUrl = loginBannerUrl
                     )
                 )
             },

@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -46,11 +47,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.auth.GoogleSignInButton
 import com.example.auth.attemptAutoSignIn
+import com.example.ui.components.BannerImageView
+import com.example.util.QrAndGeoUtils
 
 @Composable
 fun AuthScreen(
@@ -61,6 +65,8 @@ fun AuthScreen(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    val cachedLoginBanner = remember(context) { QrAndGeoUtils.loadLoginBannerCache(context) }
+    val cachedSchoolName = remember(context) { QrAndGeoUtils.loadLoginSchoolNameCache(context) }
 
     LaunchedEffect(Unit) {
         attemptAutoSignIn(
@@ -133,17 +139,52 @@ fun AuthScreen(
                 )
             }
 
-            // Hero editorial illustration
-            Image(
-                painter = painterResource(R.drawable.img_auth_hero_1797818761757),
-                contentDescription = stringResource(R.string.cd_auth_hero),
-                contentScale = ContentScale.Crop,
+            // Hero school photo (customizable from Admin, defaults to bundled SMK students photo)
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 20.dp)
-                    .aspectRatio(16f / 9.5f)
+                    .padding(vertical = 18.dp)
+                    .aspectRatio(16f / 10f)
                     .clip(RoundedCornerShape(26.dp))
-            )
+            ) {
+                BannerImageView(
+                    imageUrl = cachedLoginBanner,
+                    fallbackResId = R.drawable.img_smk_login_banner_1797996304042,
+                    contentDescription = stringResource(R.string.cd_auth_hero),
+                    alignment = Alignment.TopCenter,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.56f)
+                                )
+                            )
+                        )
+                )
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.95f),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        text = cachedSchoolName.ifBlank { "HadirKu • Absensi SMK" },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                    )
+                }
+            }
 
             // Feature highlights + Google Sign-In
             Column(

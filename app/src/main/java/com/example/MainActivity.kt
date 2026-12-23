@@ -263,6 +263,12 @@ private fun AuthenticatedShell(
         viewModel.recomputeDistanceForSettings(settings)
     }
 
+    LaunchedEffect(settingsState, settings.loginBannerUrl, settings.schoolName) {
+        if (settingsState is UiState.Success) {
+            QrAndGeoUtils.saveLoginBrandingCache(context, settings.loginBannerUrl, settings.schoolName)
+        }
+    }
+
     val fetchLocation: () -> Unit = {
         if (LocationHelper.hasLocationPermission(context)) {
             viewModel.updateLocationLoading(true)

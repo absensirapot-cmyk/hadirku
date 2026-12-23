@@ -134,6 +134,8 @@ service cloud.firestore {
              (!('homeHeadline' in data) || (data.homeHeadline is string && data.homeHeadline.size() <= 100)) &&
              (!('homeSubtitle' in data) || (data.homeSubtitle is string && data.homeSubtitle.size() <= 200)) &&
              (!('homeBannerNote' in data) || (data.homeBannerNote is string && data.homeBannerNote.size() <= 220)) &&
+             (!('homeBannerUrl' in data) || isValidLogoUrl(data.homeBannerUrl)) &&
+             (!('loginBannerUrl' in data) || isValidLogoUrl(data.loginBannerUrl)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -370,6 +372,7 @@ service cloud.firestore {
                          'logoDataUrl', 'foundationLogoDataUrl', 'letterheadHeader', 'letterheadAddress', 'letterheadContact',
                          'departments', 'fontFamily', 'fontScalePercent',
                          'homeHeadline', 'homeSubtitle', 'homeBannerNote',
+                         'homeBannerUrl', 'loginBannerUrl',
                          'createdAt', 'updatedAt'
                        ]);
 
@@ -384,6 +387,7 @@ service cloud.firestore {
                          'logoDataUrl', 'foundationLogoDataUrl', 'letterheadHeader', 'letterheadAddress', 'letterheadContact',
                          'departments', 'fontFamily', 'fontScalePercent',
                          'homeHeadline', 'homeSubtitle', 'homeBannerNote',
+                         'homeBannerUrl', 'loginBannerUrl',
                          'updatedAt'
                        ]);
 

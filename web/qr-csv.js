@@ -303,6 +303,43 @@ export function compressLogoFile(file, maxSize = 192) {
   });
 }
 
+export function compressBannerFile(file, maxSide = 760) {
+  return new Promise((resolve, reject) => {
+    if (!file || !/^image\/(png|jpeg|webp)$/.test(file.type || "")) {
+      return reject(new Error("Pilih file foto JPG, PNG, atau WebP."));
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Gagal membaca file foto."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("File foto tidak dapat dimuat."));
+      img.onload = () => {
+        const trySizes = [maxSide, 640, 540, 440];
+        const qualities = [0.78, 0.66, 0.54];
+        for (const side of trySizes) {
+          const scale = Math.min(1, side / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const c = document.createElement("canvas");
+          c.width = w;
+          c.height = h;
+          const ctx = c.getContext("2d");
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          for (const q of qualities) {
+            const jpeg = c.toDataURL("image/jpeg", q);
+            if (jpeg.length <= 145000) return resolve(jpeg);
+          }
+        }
+        reject(new Error("Ukuran foto terlalu besar setelah dikompres. Pilih foto lain."));
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 function loadImageOptional(src) {
   return new Promise((resolve) => {
     const safe = safeLogoSrc(src);

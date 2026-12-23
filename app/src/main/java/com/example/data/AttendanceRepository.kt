@@ -363,8 +363,15 @@ class AttendanceRepository(
             val safeMinute = settings.lateMinuteInt().toLong()
             val cleanLogo = settings.logoDataUrl.trim()
             val cleanFoundationLogo = settings.foundationLogoDataUrl.trim()
-            require(isValidLogoField(cleanLogo) && isValidLogoField(cleanFoundationLogo)) {
-                "Logo sekolah/yayasan harus berupa gambar (< 110 KB) atau URL https:// yang valid."
+            val cleanHomeBanner = settings.homeBannerUrl.trim()
+            val cleanLoginBanner = settings.loginBannerUrl.trim()
+            require(
+                isValidLogoField(cleanLogo) &&
+                    isValidLogoField(cleanFoundationLogo) &&
+                    isValidLogoField(cleanHomeBanner) &&
+                    isValidLogoField(cleanLoginBanner)
+            ) {
+                "Logo/foto banner harus berupa gambar (< 110 KB) atau URL https:// yang valid."
             }
             val safeFont = settings.fontFamily.trim().uppercase().let {
                 if (it in listOf("SANS", "SERIF", "MONO", "ROUNDED")) it else "SANS"
@@ -387,6 +394,8 @@ class AttendanceRepository(
                 "homeHeadline" to settings.homeHeadline.trim().take(100),
                 "homeSubtitle" to settings.homeSubtitle.trim().take(200),
                 "homeBannerNote" to settings.homeBannerNote.trim().take(220),
+                "homeBannerUrl" to cleanHomeBanner,
+                "loginBannerUrl" to cleanLoginBanner,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
 

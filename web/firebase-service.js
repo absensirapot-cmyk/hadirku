@@ -39,6 +39,7 @@ export const DEFAULT_META = {
 };
 
 export const CONFIG_STORAGE_KEY = "hadirku_web_firebase_config_v1";
+export const LOGIN_BRANDING_KEY = "hadirku_login_branding_v1";
 
 export const TITLE_LABELS = {
   ADMIN: "Admin",
@@ -67,8 +68,38 @@ export const DEFAULT_SETTINGS = {
   fontScalePercent: 100,
   homeHeadline: "",
   homeSubtitle: "",
-  homeBannerNote: ""
+  homeBannerNote: "",
+  homeBannerUrl: "",
+  loginBannerUrl: ""
 };
+
+export function saveLoginBrandingCache(loginBannerUrl, schoolName) {
+  try {
+    const cleanUrl = isValidLogoValue(String(loginBannerUrl || "").trim())
+      ? String(loginBannerUrl || "").trim()
+      : "";
+    const cleanName = String(schoolName || "").trim().slice(0, 100);
+    localStorage.setItem(LOGIN_BRANDING_KEY, JSON.stringify({
+      loginBannerUrl: cleanUrl,
+      schoolName: cleanName
+    }));
+  } catch {}
+}
+
+export function loadLoginBrandingCache() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LOGIN_BRANDING_KEY) || "null");
+    if (saved && typeof saved === "object") {
+      return {
+        loginBannerUrl: isValidLogoValue(String(saved.loginBannerUrl || "").trim())
+          ? String(saved.loginBannerUrl || "").trim()
+          : "",
+        schoolName: String(saved.schoolName || "").trim()
+      };
+    }
+  } catch {}
+  return { loginBannerUrl: "", schoolName: "" };
+}
 
 let authInstance = null;
 let dbInstance = null;
@@ -316,8 +347,13 @@ export async function saveSchoolSettings(ownerId, data) {
   const snap = await getDoc(ref);
   const cleanLogo = String(data.logoDataUrl || "").trim();
   const cleanFoundationLogo = String(data.foundationLogoDataUrl || "").trim();
+  const cleanHomeBanner = String(data.homeBannerUrl || "").trim();
+  const cleanLoginBanner = String(data.loginBannerUrl || "").trim();
   if (!isValidLogoValue(cleanLogo) || !isValidLogoValue(cleanFoundationLogo)) {
     throw new Error("Logo sekolah/yayasan harus berupa gambar PNG/JPG/WebP (< 110 KB) atau URL https:// yang valid.");
+  }
+  if (!isValidLogoValue(cleanHomeBanner) || !isValidLogoValue(cleanLoginBanner)) {
+    throw new Error("Foto beranda/login harus berupa gambar JPG/PNG/WebP (< 110 KB) atau URL https:// yang valid.");
   }
   const rawFont = String(data.fontFamily || "SANS").toUpperCase();
   const safeFont = ["SANS", "SERIF", "MONO", "ROUNDED"].includes(rawFont) ? rawFont : "SANS";
@@ -341,10 +377,13 @@ export async function saveSchoolSettings(ownerId, data) {
     homeHeadline: String(data.homeHeadline || "").trim().slice(0, 100),
     homeSubtitle: String(data.homeSubtitle || "").trim().slice(0, 200),
     homeBannerNote: String(data.homeBannerNote || "").trim().slice(0, 220),
+    homeBannerUrl: cleanHomeBanner,
+    loginBannerUrl: cleanLoginBanner,
     updatedAt: serverTimestamp()
   };
   if (snap.exists()) await updateDoc(ref, payload);
   else await setDoc(ref, { ...payload, createdAt: serverTimestamp() });
+  saveLoginBrandingCache(cleanLoginBanner, payload.schoolName);
 }
 
 export async function recordAttendance(ws, user, student, opts) {

@@ -85,6 +85,7 @@ import com.example.data.ExamSchedule
 import com.example.data.SchoolSettings
 import com.example.data.Student
 import com.example.ui.components.AttendanceProgressRing
+import com.example.ui.components.BannerImageView
 import com.example.ui.components.ExamCardBody
 import com.example.ui.components.SchoolLogoView
 import com.example.ui.components.StatusBadge
@@ -142,10 +143,10 @@ fun StudentHomeTab(
                         .fillMaxWidth()
                         .height(136.dp)
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_smk_students_banner_1797995896628),
+                    BannerImageView(
+                        imageUrl = settings?.homeBannerUrl,
+                        fallbackResId = R.drawable.img_smk_students_banner_1797995896628,
                         contentDescription = "Siswa SMK di halaman sekolah",
-                        contentScale = ContentScale.Crop,
                         alignment = Alignment.TopCenter,
                         modifier = Modifier.fillMaxSize()
                     )

@@ -76,6 +76,103 @@ button:active:not(:disabled) { transform: scale(0.98); }
 .auth-card h1 { margin: 0 0 6px; font-size: 26px; color: var(--primary); }
 .auth-card p.subtitle { margin: 0 0 22px; color: var(--muted); font-size: 14px; line-height: 1.5; }
 
+.auth-card.auth-rich {
+  max-width: 490px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 26px;
+}
+.auth-hero-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background: var(--primary-dark);
+}
+.auth-hero-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  display: block;
+}
+.auth-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(10, 44, 54, 0.04) 0%, rgba(10, 44, 54, 0.14) 55%, rgba(10, 44, 54, 0.72) 100%);
+  pointer-events: none;
+}
+.auth-hero-badge {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  max-width: calc(100% - 28px);
+  background: rgba(254, 243, 199, 0.96);
+  color: #78350f;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+}
+.auth-body { padding: 22px 26px 26px; }
+.auth-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.auth-brand-row .brand-mark {
+  width: 44px;
+  height: 44px;
+  font-size: 20px;
+  border-radius: 13px;
+  margin-bottom: 0;
+  flex-shrink: 0;
+}
+.auth-brand-row h1 { margin: 0; font-size: 23px; line-height: 1.15; }
+.auth-brand-row span { display: block; font-size: 12px; color: var(--muted); }
+.auth-pills {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 0 0 18px;
+}
+.auth-pill {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 9px 6px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--primary-dark);
+}
+.banner-preview {
+  width: 100%;
+  height: 148px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  margin-bottom: 8px;
+}
+.banner-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 22%;
+  display: block;
+}
+@media (max-width: 520px) {
+  .center-screen { padding: 14px; }
+  .auth-body { padding: 18px 18px 22px; }
+  .banner-preview { height: 124px; }
+}
+
 /* App Shell */
 .app-shell { display: flex; min-height: 100vh; }
 

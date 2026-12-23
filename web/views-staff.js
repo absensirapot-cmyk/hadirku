@@ -13,6 +13,7 @@ import {
   formatDistance,
   initials,
   parseDepartments,
+  safeLogoSrc,
   todayKey
 } from "./qr-csv.js";
 
@@ -85,7 +86,7 @@ export function HomeView({ ws, settings, students, records, locationState, onNav
       <div className="hero-card">
         <div className="hero-photo-wrap">
           <img
-            src="./img-smk-students.jpg"
+            src=${safeLogoSrc(settings.homeBannerUrl) || "./img-smk-students.jpg"}
             alt=${`Siswa SMK ${settings.schoolName || ""}`}
             className="hero-photo"
           />

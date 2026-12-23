@@ -3,6 +3,7 @@ import { CampusMap, SchoolLetterhead, html } from "./components.js";
 import { TITLE_LABELS } from "./firebase-service.js";
 import { DISTINCT_CLASSES, INITIAL_STUDENTS } from "./initial-students.js";
 import {
+  compressBannerFile,
   compressLogoFile,
   downloadText,
   exportStudentsCsv,
@@ -11,7 +12,8 @@ import {
   parseDepartments,
   parseStudentsCsv,
   parseTeachersCsv,
-  resolveFontStack
+  resolveFontStack,
+  safeLogoSrc
 } from "./qr-csv.js";
 import { ExamSchedulesManager, SubjectsManager } from "./views-exam.js";
 
@@ -74,6 +76,8 @@ export function AdminView({
   const [homeHeadline, setHomeHeadline] = useState(settings.homeHeadline || "");
   const [homeSubtitle, setHomeSubtitle] = useState(settings.homeSubtitle || "");
   const [homeBannerNote, setHomeBannerNote] = useState(settings.homeBannerNote || "");
+  const [homeBannerUrl, setHomeBannerUrl] = useState(settings.homeBannerUrl || "");
+  const [loginBannerUrl, setLoginBannerUrl] = useState(settings.loginBannerUrl || "");
 
   useEffect(() => {
     setSchoolName(settings.schoolName || "");
@@ -94,6 +98,8 @@ export function AdminView({
     setHomeHeadline(settings.homeHeadline || "");
     setHomeSubtitle(settings.homeSubtitle || "");
     setHomeBannerNote(settings.homeBannerNote || "");
+    setHomeBannerUrl(settings.homeBannerUrl || "");
+    setLoginBannerUrl(settings.loginBannerUrl || "");
   }, [
     settings.schoolName,
     settings.latitude,
@@ -111,7 +117,9 @@ export function AdminView({
     settings.fontScalePercent,
     settings.homeHeadline,
     settings.homeSubtitle,
-    settings.homeBannerNote
+    settings.homeBannerNote,
+    settings.homeBannerUrl,
+    settings.loginBannerUrl
   ]);
 
   const buildSettingsPayload = () => {
@@ -133,7 +141,9 @@ export function AdminView({
       fontScalePercent,
       homeHeadline,
       homeSubtitle,
-      homeBannerNote
+      homeBannerNote,
+      homeBannerUrl,
+      loginBannerUrl
     };
   };
 
@@ -428,6 +438,89 @@ export function AdminView({
               onInput=${(e) => setHomeBannerNote(e.target.value)}
               placeholder="Mis. Absensi pagi dibuka pukul 06.30–07.15 WIB. Harap siapkan Kartu QR."
             ></textarea>
+          </div>
+          <div className="two-col" style=${{ marginBottom: 12 }}>
+            <div>
+              <strong style=${{ display: "block", fontSize: 13, marginBottom: 6 }}>Foto Banner Beranda</strong>
+              <div className="banner-preview">
+                <img src=${safeLogoSrc(homeBannerUrl) || "./img-smk-students.jpg"} alt="Pratinjau foto beranda" />
+              </div>
+              <div className="btn-row" style=${{ marginBottom: 8 }}>
+                <label className="btn sm" style=${{ cursor: "pointer" }}>
+                  Upload Foto Beranda
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    hidden
+                    onChange=${async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      try {
+                        const dataUrl = await compressBannerFile(file, 760);
+                        setHomeBannerUrl(dataUrl);
+                        onNotify("Foto banner beranda siap disimpan.");
+                      } catch (err) {
+                        onNotify(err?.message || "Gagal memuat foto beranda.");
+                      }
+                    }}
+                  />
+                </label>
+                ${homeBannerUrl && html`
+                  <button className="btn sm outline" onClick=${() => setHomeBannerUrl("")}>Pakai Default</button>
+                `}
+              </div>
+              <div className="field">
+                <label>URL Foto Beranda (opsional, https://)</label>
+                <input
+                  value=${homeBannerUrl.startsWith("data:") ? "" : homeBannerUrl}
+                  onInput=${(e) => setHomeBannerUrl(e.target.value.trim())}
+                  placeholder=${homeBannerUrl.startsWith("data:") ? "Foto beranda terunggah" : "https://sekolah.sch.id/banner-beranda.jpg"}
+                />
+              </div>
+            </div>
+            <div>
+              <strong style=${{ display: "block", fontSize: 13, marginBottom: 6 }}>Foto Halaman Login</strong>
+              <div className="banner-preview">
+                <img src=${safeLogoSrc(loginBannerUrl) || "./img-smk-login.jpg"} alt="Pratinjau foto halaman login" />
+              </div>
+              <div className="btn-row" style=${{ marginBottom: 8 }}>
+                <label className="btn sm" style=${{ cursor: "pointer" }}>
+                  Upload Foto Login
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    hidden
+                    onChange=${async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      try {
+                        const dataUrl = await compressBannerFile(file, 760);
+                        setLoginBannerUrl(dataUrl);
+                        onNotify("Foto halaman login siap disimpan.");
+                      } catch (err) {
+                        onNotify(err?.message || "Gagal memuat foto login.");
+                      }
+                    }}
+                  />
+                </label>
+                ${loginBannerUrl && html`
+                  <button className="btn sm outline" onClick=${() => setLoginBannerUrl("")}>Pakai Default</button>
+                `}
+              </div>
+              <div className="field">
+                <label>URL Foto Login (opsional, https://)</label>
+                <input
+                  value=${loginBannerUrl.startsWith("data:") ? "" : loginBannerUrl}
+                  onInput=${(e) => setLoginBannerUrl(e.target.value.trim())}
+                  placeholder=${loginBannerUrl.startsWith("data:") ? "Foto login terunggah" : "https://sekolah.sch.id/banner-login.jpg"}
+                />
+              </div>
+              <p className="muted" style=${{ fontSize: 11, margin: "4px 0 0" }}>
+                Foto disimpan otomatis di perangkat agar tetap tampil di halaman login sebelum masuk akun Google.
+              </p>
+            </div>
           </div>
           <button
             className="btn full"

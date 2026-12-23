@@ -123,6 +123,65 @@ object QrAndGeoUtils {
         }
     }
 
+    fun encodeBannerDataUrl(context: Context, uri: Uri): String? {
+        return try {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+            val original = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+            val widths = listOf(760, 640, 540, 440)
+            val qualities = listOf(78, 66, 54)
+            for (maxSide in widths) {
+                val scale = (maxSide.toFloat() / maxOf(original.width, original.height).coerceAtLeast(1)).coerceAtMost(1f)
+                val w = (original.width * scale).roundToInt().coerceAtLeast(1)
+                val h = (original.height * scale).roundToInt().coerceAtLeast(1)
+                val scaled = Bitmap.createScaledBitmap(original, w, h, true)
+                for (q in qualities) {
+                    val jpgOut = ByteArrayOutputStream()
+                    scaled.compress(Bitmap.CompressFormat.JPEG, q, jpgOut)
+                    val jpgUrl = "data:image/jpeg;base64," + Base64.encodeToString(jpgOut.toByteArray(), Base64.NO_WRAP)
+                    if (jpgUrl.length <= 145000) return jpgUrl
+                }
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private const val PREFS_BRANDING = "hadirku_login_branding"
+    private const val KEY_LOGIN_BANNER = "login_banner_url"
+    private const val KEY_LOGIN_SCHOOL = "login_school_name"
+
+    fun saveLoginBrandingCache(context: Context, loginBannerUrl: String, schoolName: String) {
+        try {
+            val safeUrl = safeLogoUrl(loginBannerUrl)
+            context.getSharedPreferences(PREFS_BRANDING, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_LOGIN_BANNER, safeUrl)
+                .putString(KEY_LOGIN_SCHOOL, schoolName.trim().take(100))
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun loadLoginBannerCache(context: Context): String {
+        return try {
+            val raw = context.getSharedPreferences(PREFS_BRANDING, Context.MODE_PRIVATE)
+                .getString(KEY_LOGIN_BANNER, "")
+            safeLogoUrl(raw)
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    fun loadLoginSchoolNameCache(context: Context): String {
+        return try {
+            context.getSharedPreferences(PREFS_BRANDING, Context.MODE_PRIVATE)
+                .getString(KEY_LOGIN_SCHOOL, "").orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
     fun generatePrintableQrCardBitmap(
         studentName: String,
         nipd: String,

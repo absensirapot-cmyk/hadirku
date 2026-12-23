@@ -164,7 +164,7 @@ export function StudentPortal({
       <div className="hero-card">
         <div className="hero-photo-wrap">
           <img
-            src="./img-smk-students.jpg"
+            src=${safeLogoSrc(cfg.homeBannerUrl) || "./img-smk-students.jpg"}
             alt=${`Siswa SMK ${sName}`}
             className="hero-photo"
           />

@@ -14,6 +14,7 @@ import {
   joinAsOfficer,
   joinAsStudent,
   leaveSchool,
+  loadLoginBrandingCache,
   loadSavedConfig,
   loginWithGoogle,
   logoutGoogle,
@@ -21,6 +22,7 @@ import {
   regenerateSchoolCode,
   resetStudentAccountLink,
   saveConfigLocally,
+  saveLoginBrandingCache,
   saveOfficer,
   saveSchoolSettings,
   subscribeProfile,
@@ -34,7 +36,7 @@ import {
   watchAuth
 } from "./firebase-service.js";
 import { DISTINCT_CLASSES, INITIAL_STUDENTS } from "./initial-students.js";
-import { calculateDistanceMeters, resolveFontStack } from "./qr-csv.js";
+import { calculateDistanceMeters, resolveFontStack, safeLogoSrc } from "./qr-csv.js";
 import { AdminView } from "./views-admin.js";
 import { CheckInView } from "./views-checkin.js";
 import { ExamCardModal } from "./views-exam.js";
@@ -47,6 +49,8 @@ function App() {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [cachedBranding, setCachedBranding] = useState(() => loadLoginBrandingCache());
   const [students, setStudents] = useState([]);
   const [teachers, setTeachers] = useState([]);
   const [officers, setOfficers] = useState([]);
@@ -97,6 +101,8 @@ function App() {
     return watchAuth((u) => {
       setUser(u);
       setProfile(null);
+      setSettingsLoaded(false);
+      setCachedBranding(loadLoginBrandingCache());
       setStudents([]);
       setTeachers([]);
       setOfficers([]);
@@ -127,7 +133,10 @@ function App() {
   useEffect(() => {
     if (!configReady || !user || !ws.ownerId) return;
     return subscribeWorkspace(ws, {
-      onSettings: setSettings,
+      onSettings: (nextSettings) => {
+        setSettings(nextSettings);
+        setSettingsLoaded(true);
+      },
       onStudents: setStudents,
       onTeachers: setTeachers,
       onOfficers: setOfficers,
@@ -138,6 +147,12 @@ function App() {
       onOwnAttendance: setOwnAttendance
     });
   }, [configReady, user?.uid, ws.ownerId, ws.isStudentPortal, ws.studentId]);
+
+  useEffect(() => {
+    if (!settingsLoaded) return;
+    saveLoginBrandingCache(settings.loginBannerUrl, settings.schoolName);
+    setCachedBranding(loadLoginBrandingCache());
+  }, [settingsLoaded, settings.loginBannerUrl, settings.schoolName]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -216,17 +231,36 @@ function App() {
   }
 
   if (!user) {
+    const loginPhoto = safeLogoSrc(cachedBranding.loginBannerUrl) || "./img-smk-login.jpg";
+    const loginBadge = cachedBranding.schoolName || "HadirKu • Absensi SMK";
     return html`
       <div className="center-screen">
-        <div className="auth-card">
-          <div className="brand-mark">H</div>
-          <h1>HadirKu Web</h1>
-          <p className="subtitle">
-            Aplikasi web absensi siswa real-time dengan <strong>QR Code NIPD</strong>, <strong>Peta GPS</strong>, dan <strong>Verifikasi Wajah</strong> untuk Admin, Wali Kelas/Petugas, dan Siswa.
-          </p>
-          <button className="btn full" onClick=${() => runBusy(loginWithGoogle)}>Masuk dengan Google</button>
-          <div style=${{ marginTop: 12, textAlign: "center" }}>
-            <button className="btn outline sm" onClick=${() => { clearLocalConfig(); location.reload(); }}>Ubah Konfigurasi Firebase</button>
+        <div className="auth-card auth-rich">
+          <div className="auth-hero-wrap">
+            <img src=${loginPhoto} alt="Siswa SMK di sekolah" className="auth-hero-img" />
+            <div className="auth-hero-scrim"></div>
+            <span className="auth-hero-badge">${loginBadge}</span>
+          </div>
+          <div className="auth-body">
+            <div className="auth-brand-row">
+              <div className="brand-mark">H</div>
+              <div>
+                <h1>HadirKu Web</h1>
+                <span>Absensi Siswa Presisi, Cepat & Terverifikasi</span>
+              </div>
+            </div>
+            <p className="subtitle" style=${{ marginBottom: 14 }}>
+              Masuk untuk Admin, Wali Kelas/Petugas, dan Siswa dengan sinkronisasi real-time ke aplikasi Android.
+            </p>
+            <div className="auth-pills">
+              <div className="auth-pill">Scan QR</div>
+              <div className="auth-pill">Peta GPS</div>
+              <div className="auth-pill">Wajah</div>
+            </div>
+            <button className="btn full" onClick=${() => runBusy(loginWithGoogle)}>Masuk dengan Google</button>
+            <div style=${{ marginTop: 12, textAlign: "center" }}>
+              <button className="btn outline sm" onClick=${() => { clearLocalConfig(); location.reload(); }}>Ubah Konfigurasi Firebase</button>
+            </div>
           </div>
         </div>
       </div>

@@ -1,0 +1,457 @@
+import React, { useEffect, useMemo, useState } from "https://esm.sh/react@18.3.1";
+import { CampusMap, html } from "./components.js";
+import { TITLE_LABELS } from "./firebase-service.js";
+import { DISTINCT_CLASSES, INITIAL_STUDENTS } from "./initial-students.js";
+import {
+  downloadText,
+  exportStudentsCsv,
+  exportTeachersCsv,
+  initials,
+  parseStudentsCsv,
+  parseTeachersCsv
+} from "./qr-csv.js";
+
+export function AdminView({
+  ws,
+  userEmail,
+  settings,
+  students,
+  teachers,
+  officers,
+  locationState,
+  busy,
+  onSaveSettings,
+  onSeedStudents,
+  onImportStudents,
+  onSaveStudent,
+  onDeleteStudent,
+  onResetStudentLink,
+  onShowQr,
+  onSaveTeacher,
+  onDeleteTeacher,
+  onImportTeachers,
+  onRegenerateCode,
+  onSaveOfficer,
+  onToggleOfficer,
+  onDeleteOfficer,
+  onRequestLocation,
+  onSignOut,
+  onNotify
+}) {
+  const [tab, setTab] = useState("school");
+  const [search, setSearch] = useState("");
+  const [clsFilter, setClsFilter] = useState("Semua");
+  const [stuModal, setStuModal] = useState(null); // null | { existing }
+  const [tchModal, setTchModal] = useState(null); // null | { existing }
+  const [offModal, setOffModal] = useState(false);
+
+  const [schoolName, setSchoolName] = useState(settings.schoolName || "");
+  const [lat, setLat] = useState(settings.latitude ?? -6.2088);
+  const [lon, setLon] = useState(settings.longitude ?? 106.8456);
+  const [radius, setRadius] = useState(settings.radiusMeters ?? 150);
+  const [cutoff, setCutoff] = useState(
+    `${String(settings.lateAfterHour ?? 7).padStart(2, "0")}:${String(settings.lateAfterMinute ?? 15).padStart(2, "0")}`
+  );
+
+  useEffect(() => {
+    setSchoolName(settings.schoolName || "");
+    setLat(settings.latitude ?? -6.2088);
+    setLon(settings.longitude ?? 106.8456);
+    setRadius(settings.radiusMeters ?? 150);
+    setCutoff(
+      `${String(settings.lateAfterHour ?? 7).padStart(2, "0")}:${String(settings.lateAfterMinute ?? 15).padStart(2, "0")}`
+    );
+  }, [
+    settings.schoolName,
+    settings.latitude,
+    settings.longitude,
+    settings.radiusMeters,
+    settings.lateAfterHour,
+    settings.lateAfterMinute
+  ]);
+
+  const classes = useMemo(
+    () => ["Semua", ...Array.from(new Set([...DISTINCT_CLASSES, ...students.map((s) => s.className)])).sort()],
+    [students]
+  );
+  const filteredStudents = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return students.filter((s) => {
+      const okC = clsFilter === "Semua" || s.className === clsFilter;
+      const okQ = !q || (s.name || "").toLowerCase().includes(q) || (s.nis || "").toLowerCase().includes(q) || (s.nisn || "").toLowerCase().includes(q);
+      return okC && okQ;
+    });
+  }, [students, search, clsFilter]);
+
+  return html`
+    <div>
+      <div className="page-header">
+        <div>
+          <h2>Panel Admin</h2>
+          <p>Kelola sekolah, 78+ data siswa, data guru, petugas real-time, serta impor/ekspor CSV.</p>
+        </div>
+      </div>
+
+      <div className="chip-row">
+        <button className=${`chip ${tab === "school" ? "active" : ""}`} onClick=${() => setTab("school")}>Sekolah</button>
+        <button className=${`chip ${tab === "students" ? "active" : ""}`} onClick=${() => setTab("students")}>Siswa (${students.length})</button>
+        <button className=${`chip ${tab === "teachers" ? "active" : ""}`} onClick=${() => setTab("teachers")}>Guru (${teachers.length})</button>
+        <button className=${`chip ${tab === "officers" ? "active" : ""}`} onClick=${() => setTab("officers")}>Petugas (${officers.length})</button>
+      </div>
+
+      ${tab === "school" && html`
+        <div className="card">
+          <h3>Pengaturan Sekolah & Titik Geofence</h3>
+          <div className="field">
+            <label>Nama Sekolah</label>
+            <input value=${schoolName} onInput=${(e) => setSchoolName(e.target.value)} />
+          </div>
+          <p className="muted" style=${{ fontSize: 12, marginTop: 0 }}>Klik peta untuk memindahkan lokasi titik sekolah:</p>
+          <${CampusMap}
+            schoolLat=${Number(lat)}
+            schoolLon=${Number(lon)}
+            schoolName=${schoolName || "Sekolah"}
+            radiusMeters=${Number(radius)}
+            userLat=${locationState.lat}
+            userLon=${locationState.lon}
+            allowPick=${true}
+            onPickSchool=${(pLat, pLon) => { setLat(Number(pLat.toFixed(6))); setLon(Number(pLon.toFixed(6))); }}
+          />
+          <div className="btn-row" style=${{ justifyContent: "space-between", margin: "10px 0" }}>
+            <span className="mono muted">${Number(lat).toFixed(5)}, ${Number(lon).toFixed(5)}</span>
+            <button className="btn outline sm" onClick=${() => {
+              onRequestLocation((newLat, newLon) => { setLat(Number(newLat.toFixed(6))); setLon(Number(newLon.toFixed(6))); });
+            }}>Gunakan Lokasi Saya</button>
+          </div>
+          <div className="two-col">
+            <div className="field">
+              <label>Radius Geofence: ${radius} m</label>
+              <input type="range" min="20" max="1000" step="10" value=${radius} onInput=${(e) => setRadius(Number(e.target.value))} />
+            </div>
+            <div className="field">
+              <label>Jam Batas Terlambat</label>
+              <input type="time" value=${cutoff} onInput=${(e) => setCutoff(e.target.value)} />
+            </div>
+          </div>
+          <button
+            className="btn full"
+            disabled=${busy}
+            onClick=${() => {
+              const [hh, mm] = (cutoff || "07:15").split(":").map(Number);
+              onSaveSettings({ schoolName, latitude: lat, longitude: lon, radiusMeters: radius, lateAfterHour: hh, lateAfterMinute: mm });
+            }}
+          >Simpan Pengaturan Sekolah</button>
+        </div>
+        <div className="card">
+          <h3>Akun Google Terhubung</h3>
+          <p className="muted" style=${{ fontSize: 13 }}>${userEmail}</p>
+          <button className="btn danger" onClick=${onSignOut}>Keluar Akun Google</button>
+        </div>
+      `}
+
+      ${tab === "students" && html`
+        <div>
+          <div className="card soft-amber">
+            <div style=${{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+              <div>
+                <strong>Data Bawaan (${INITIAL_STUDENTS.length} Siswa)</strong>
+                <div className="muted" style=${{ fontSize: 12 }}>Kelas X Kesehatan, XI & XII Asisten Farmasi/Keperawatan + registrasi NIPD/NISN</div>
+              </div>
+              <button className="btn sm" disabled=${busy} onClick=${onSeedStudents}>Muat 78 Siswa</button>
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="btn-row" style=${{ marginBottom: 12 }}>
+              <button className="btn sm" onClick=${() => setStuModal({ existing: null })}>+ Tambah Siswa</button>
+              <label className="btn sm outline" style=${{ cursor: "pointer" }}>
+                Impor CSV
+                <input type="file" accept=".csv,text/csv,text/plain" hidden onChange=${async (e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f) onImportStudents(parseStudentsCsv(await f.text()));
+                }} />
+              </label>
+              <button className="btn sm soft" disabled=${!students.length} onClick=${() => { downloadText("data_siswa_hadirku.csv", exportStudentsCsv(students)); onNotify("CSV siswa diunduh."); }}>Ekspor CSV</button>
+              <input
+                style=${{ flex: 1, minWidth: 180, border: "1px solid var(--border)", borderRadius: 10, padding: "8px 12px" }}
+                value=${search}
+                onInput=${(e) => setSearch(e.target.value)}
+                placeholder="Cari nama, NIPD, atau NISN..."
+              />
+            </div>
+
+            <div className="chip-row">
+              ${classes.map((c) => html`
+                <button key=${c} className=${`chip ${clsFilter === c ? "active" : ""}`} onClick=${() => setClsFilter(c)}>${c}</button>
+              `)}
+            </div>
+
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>NIPD</th><th>NISN</th><th>Nama</th><th>Kelas</th><th>Akun</th><th>Aksi</th></tr></thead>
+                <tbody>
+                  ${filteredStudents.map((s) => html`
+                    <tr key=${s.id}>
+                      <td className="mono">${s.nis}</td>
+                      <td className="mono">${s.nisn || "-"}</td>
+                      <td>
+                        <strong>${s.name}</strong>
+                        ${s.faceEnrolled && html` <span className="pill ok">Wajah</span>`}
+                      </td>
+                      <td>${s.className}</td>
+                      <td>${s.linkedEmail ? html`<span className="pill ok">${s.linkedEmail}</span>` : html`<span className="muted">Belum</span>`}</td>
+                      <td>
+                        <div className="btn-row">
+                          <button className="btn sm soft" onClick=${() => onShowQr(s)}>QR</button>
+                          ${s.linkedEmail && html`<button className="btn sm outline" onClick=${() => onResetStudentLink(s)}>Reset Akun</button>`}
+                          <button className="btn sm outline" onClick=${() => setStuModal({ existing: s })}>Ubah</button>
+                          <button className="btn sm danger" onClick=${() => onDeleteStudent(s)}>Hapus</button>
+                        </div>
+                      </td>
+                    </tr>
+                  `)}
+                  ${!filteredStudents.length && html`<tr><td colSpan="6" className="muted">Tidak ada data siswa.</td></tr>`}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `}
+
+      ${tab === "teachers" && html`
+        <div className="card">
+          <div className="btn-row" style=${{ marginBottom: 12 }}>
+            <button className="btn sm" onClick=${() => setTchModal({ existing: null })}>+ Tambah Guru</button>
+            <label className="btn sm outline" style=${{ cursor: "pointer" }}>
+              Impor CSV
+              <input type="file" accept=".csv,text/csv,text/plain" hidden onChange=${async (e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) onImportTeachers(parseTeachersCsv(await f.text()));
+              }} />
+            </label>
+            <button className="btn sm soft" disabled=${!teachers.length} onClick=${() => { downloadText("data_guru_hadirku.csv", exportTeachersCsv(teachers)); onNotify("CSV guru diunduh."); }}>Ekspor CSV</button>
+          </div>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>NIP</th><th>Nama Guru</th><th>Peran</th><th>Kelas Binaan</th><th>Email</th><th>Aksi</th></tr></thead>
+              <tbody>
+                ${teachers.map((t) => html`
+                  <tr key=${t.id}>
+                    <td className="mono">${t.nip}</td>
+                    <td><strong>${t.name}</strong></td>
+                    <td>${t.role}</td>
+                    <td>${t.homeroomClass || "-"}</td>
+                    <td className="mono">${t.email || "-"}</td>
+                    <td>
+                      <div className="btn-row">
+                        <button className="btn sm outline" onClick=${() => setTchModal({ existing: t })}>Ubah</button>
+                        <button className="btn sm danger" onClick=${() => onDeleteTeacher(t)}>Hapus</button>
+                      </div>
+                    </td>
+                  </tr>
+                `)}
+                ${!teachers.length && html`<tr><td colSpan="6" className="muted">Belum ada data guru.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `}
+
+      ${tab === "officers" && html`
+        <div>
+          <div className="card soft-primary">
+            <h3>Kode Sekolah Real-Time</h3>
+            <p className="muted" style=${{ fontSize: 13, marginTop: 0 }}>
+              Bagikan kode ini ke Petugas (Ketua/Wakil/Sekretaris/Walas) dan Siswa. Siswa bergabung memakai tab <strong>Siswa</strong> (Kode + NIPD + NISN).
+            </p>
+            <div className="btn-row">
+              <span className="code-box">${ws.schoolCode || "BELUM ADA"}</span>
+              ${ws.isOwner && html`<button className="btn sm" disabled=${busy} onClick=${onRegenerateCode}>${ws.schoolCode ? "Buat Kode Baru" : "Buat Kode"}</button>`}
+              ${ws.schoolCode && html`
+                <button className="btn sm outline" onClick=${async () => { await navigator.clipboard.writeText(ws.schoolCode); onNotify("Kode Sekolah disalin."); }}>Salin</button>
+              `}
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="btn-row" style=${{ marginBottom: 12 }}>
+              <button className="btn sm" onClick=${() => setOffModal(true)}>+ Tambah Petugas (Ketua / Wakil / Walas)</button>
+            </div>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Petugas</th><th>Email Google</th><th>Jabatan</th><th>Kelas</th><th>Status</th><th>Aksi</th></tr></thead>
+                <tbody>
+                  ${officers.map((o) => html`
+                    <tr key=${o.id}>
+                      <td><strong>${o.name}</strong></td>
+                      <td className="mono">${o.email}</td>
+                      <td>${TITLE_LABELS[o.title] || o.title}</td>
+                      <td>${o.assignedClass || "Semua"}</td>
+                      <td>${o.active ? html`<span className="badge HADIR">Aktif</span>` : html`<span className="badge ALPA">Nonaktif</span>`}</td>
+                      <td>
+                        <div className="btn-row">
+                          <button className="btn sm outline" onClick=${() => onToggleOfficer(o)}>${o.active ? "Nonaktifkan" : "Aktifkan"}</button>
+                          <button className="btn sm danger" onClick=${() => onDeleteOfficer(o)}>Hapus</button>
+                        </div>
+                      </td>
+                    </tr>
+                  `)}
+                  ${!officers.length && html`<tr><td colSpan="6" className="muted">Belum ada petugas terdaftar.</td></tr>`}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `}
+
+      ${stuModal && html`
+        <${StudentFormModal}
+          existing=${stuModal.existing}
+          onClose=${() => setStuModal(null)}
+          onSave=${(data) => onSaveStudent(stuModal.existing, data, () => setStuModal(null))}
+        />
+      `}
+      ${tchModal && html`
+        <${TeacherFormModal}
+          existing=${tchModal.existing}
+          classes=${classes.filter((c) => c !== "Semua")}
+          onClose=${() => setTchModal(null)}
+          onSave=${(data) => onSaveTeacher(tchModal.existing, data, () => setTchModal(null))}
+        />
+      `}
+      ${offModal && html`
+        <${OfficerFormModal}
+          students=${students}
+          classes=${classes.filter((c) => c !== "Semua")}
+          onClose=${() => setOffModal(false)}
+          onSave=${(data) => onSaveOfficer(data, () => setOffModal(false))}
+        />
+      `}
+    </div>
+  `;
+}
+
+function StudentFormModal({ existing, onClose, onSave }) {
+  const [nis, setNis] = useState(existing?.nis || "");
+  const [nisn, setNisn] = useState(existing?.nisn || "");
+  const [name, setName] = useState(existing?.name || "");
+  const [className, setClassName] = useState(existing?.className || "");
+  const [err, setErr] = useState("");
+  return html`
+    <div className="modal-backdrop" onClick=${onClose}>
+      <div className="modal" onClick=${(e) => e.stopPropagation()}>
+        <h3>${existing ? "Ubah Data Siswa" : "Tambah Siswa Baru"}</h3>
+        <div className="field"><label>NIPD / NIS</label><input value=${nis} onInput=${(e) => setNis(e.target.value)} /></div>
+        <div className="field"><label>NISN</label><input value=${nisn} onInput=${(e) => setNisn(e.target.value)} /></div>
+        <div className="field"><label>Nama Lengkap</label><input value=${name} onInput=${(e) => setName(e.target.value)} /></div>
+        <div className="field"><label>Kelas</label><input value=${className} onInput=${(e) => setClassName(e.target.value)} placeholder="Mis. XII Asisten Farmasi" /></div>
+        ${err && html`<p style=${{ color: "var(--danger)", fontSize: 13 }}>${err}</p>`}
+        <div className="btn-row" style=${{ justifyContent: "flex-end" }}>
+          <button className="btn outline sm" onClick=${onClose}>Batal</button>
+          <button className="btn sm" onClick=${() => {
+            if (!nis.trim() || name.trim().length < 2 || !className.trim()) return setErr("NIPD, nama, dan kelas wajib diisi.");
+            onSave({ nis, nisn, name, className, qrCode: nis.trim() });
+          }}>Simpan</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function TeacherFormModal({ existing, classes, onClose, onSave }) {
+  const [nip, setNip] = useState(existing?.nip || "");
+  const [name, setName] = useState(existing?.name || "");
+  const [role, setRole] = useState(existing?.role || "WALAS");
+  const [homeroomClass, setHomeroomClass] = useState(existing?.homeroomClass || classes[0] || "");
+  const [email, setEmail] = useState(existing?.email || "");
+  const [err, setErr] = useState("");
+  return html`
+    <div className="modal-backdrop" onClick=${onClose}>
+      <div className="modal" onClick=${(e) => e.stopPropagation()}>
+        <h3>${existing ? "Ubah Data Guru" : "Tambah Guru Baru"}</h3>
+        <div className="field"><label>NIP / NUPTK</label><input value=${nip} onInput=${(e) => setNip(e.target.value)} /></div>
+        <div className="field"><label>Nama Lengkap</label><input value=${name} onInput=${(e) => setName(e.target.value)} /></div>
+        <div className="field"><label>Peran</label>
+          <select value=${role} onChange=${(e) => setRole(e.target.value)}>
+            <option value="WALAS">Wali Kelas</option>
+            <option value="GURU">Guru</option>
+            <option value="ADMIN">Admin</option>
+          </select>
+        </div>
+        ${role === "WALAS" && html`<div className="field"><label>Kelas Binaan</label><input value=${homeroomClass} onInput=${(e) => setHomeroomClass(e.target.value)} /></div>`}
+        <div className="field"><label>Email</label><input value=${email} onInput=${(e) => setEmail(e.target.value)} /></div>
+        ${err && html`<p style=${{ color: "var(--danger)", fontSize: 13 }}>${err}</p>`}
+        <div className="btn-row" style=${{ justifyContent: "flex-end" }}>
+          <button className="btn outline sm" onClick=${onClose}>Batal</button>
+          <button className="btn sm" onClick=${() => {
+            if (!nip.trim() || name.trim().length < 2) return setErr("NIP dan nama wajib diisi.");
+            onSave({ nip, name, role, homeroomClass: role === "WALAS" ? homeroomClass : "", email });
+          }}>Simpan</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function OfficerFormModal({ students, classes, onClose, onSave }) {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [title, setTitle] = useState("KETUA_KELAS");
+  const [assignedClass, setAssignedClass] = useState(classes[0] || "");
+  const [studentId, setStudentId] = useState("");
+  const [err, setErr] = useState("");
+
+  const isStudentRole = ["KETUA_KELAS", "WAKIL_KETUA", "SEKRETARIS", "PENGURUS"].includes(title);
+
+  return html`
+    <div className="modal-backdrop" onClick=${onClose}>
+      <div className="modal" onClick=${(e) => e.stopPropagation()}>
+        <h3>Tambah Petugas Absensi</h3>
+        <div className="field"><label>Jabatan</label>
+          <select value=${title} onChange=${(e) => setTitle(e.target.value)}>
+            <option value="KETUA_KELAS">Ketua Kelas</option>
+            <option value="WAKIL_KETUA">Wakil Ketua</option>
+            <option value="SEKRETARIS">Sekretaris</option>
+            <option value="PENGURUS">Pengurus Kelas</option>
+            <option value="WALAS">Wali Kelas</option>
+            <option value="ADMIN">Admin</option>
+          </select>
+        </div>
+        ${isStudentRole && students.length > 0 && html`
+          <div className="field">
+            <label>Pilih dari Daftar Siswa (opsional)</label>
+            <select value=${studentId} onChange=${(e) => {
+              const s = students.find((x) => x.id === e.target.value);
+              setStudentId(e.target.value);
+              if (s) { setName(s.name); setAssignedClass(s.className); }
+            }}>
+              <option value="">-- Pilih Siswa Pengurus --</option>
+              ${students.map((s) => html`<option key=${s.id} value=${s.id}>${s.name} (${s.className})</option>`)}
+            </select>
+          </div>
+        `}
+        <div className="field"><label>Nama Petugas</label><input value=${name} onInput=${(e) => setName(e.target.value)} /></div>
+        <div className="field"><label>Email Google Petugas</label><input value=${email} onInput=${(e) => setEmail(e.target.value)} placeholder="nama@gmail.com" /></div>
+        ${title !== "ADMIN" && html`
+          <div className="field">
+            <label>Kelas Tugas</label>
+            <select value=${assignedClass} onChange=${(e) => setAssignedClass(e.target.value)}>
+              ${classes.map((c) => html`<option key=${c} value=${c}>${c}</option>`)}
+            </select>
+          </div>
+        `}
+        ${err && html`<p style=${{ color: "var(--danger)", fontSize: 13 }}>${err}</p>`}
+        <div className="btn-row" style=${{ justifyContent: "flex-end" }}>
+          <button className="btn outline sm" onClick=${onClose}>Batal</button>
+          <button className="btn sm" onClick=${() => {
+            if (name.trim().length < 2 || !email.includes("@")) return setErr("Nama dan email Google valid wajib diisi.");
+            if (title !== "ADMIN" && !assignedClass) return setErr("Pilih kelas tugas.");
+            onSave({ name, email, title, assignedClass, studentId });
+          }}>Simpan</button>
+        </div>
+      </div>
+    </div>
+  `;
+}

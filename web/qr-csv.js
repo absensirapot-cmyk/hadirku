@@ -308,3 +308,154 @@ export function downloadPrintableQrCard(student, schoolName) {
   }, "image/png");
   return true;
 }
+
+export function calculateDistanceMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
+export function formatDistance(meters) {
+  if (meters == null || Number.isNaN(Number(meters))) return "-";
+  const m = Number(meters);
+  return m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`;
+}
+
+export function computeMethod(qr, location, face) {
+  if (qr && location && face) return "QR_MAP_FACE";
+  if (qr && !location && !face) return "QR";
+  if (face && !qr && !location) return "FACE";
+  if (location && !qr && !face) return "MAP";
+  if (qr || location || face) return "QR_MAP_FACE";
+  return "MANUAL";
+}
+
+export function initials(name) {
+  const parts = String(name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "S";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
+export function filterRecordsByRange(records, range) {
+  const today = todayKey();
+  if (range === "TODAY") return records.filter((r) => r.dateKey === today);
+  if (range === "WEEK") {
+    const d = new Date();
+    d.setDate(d.getDate() - 6);
+    const start = todayKey(d);
+    return records.filter((r) => (r.dateKey || "") >= start);
+  }
+  if (range === "MONTH") {
+    const prefix = today.slice(0, 7);
+    return records.filter((r) => (r.dateKey || "").startsWith(prefix));
+  }
+  return records;
+}
+
+export function exportReportHtml(settings, rangeLabel, classSummaries, rows) {
+  const totalH = rows.reduce((a, r) => a + r.hadir, 0);
+  const totalT = rows.reduce((a, r) => a + r.terlambat, 0);
+  const totalI = rows.reduce((a, r) => a + r.izin, 0);
+  const totalS = rows.reduce((a, r) => a + r.sakit, 0);
+  const totalA = rows.reduce((a, r) => a + r.alpa, 0);
+  const totalAll = totalH + totalT + totalI + totalS + totalA;
+  const overallPct = totalAll === 0 ? 0 : ((totalH + totalT) * 100) / totalAll;
+  const generated = new Date().toLocaleDateString("id-ID", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric"
+  });
+
+  const classCards = classSummaries
+    .map(
+      (c) => `<div class="cls-card">
+        <div class="cls-head"><strong>${esc(c.className)}</strong><span>${c.pct.toFixed(1)}%</span></div>
+        <div class="bar"><div class="fill" style="width:${Math.min(100, Math.max(0, c.pct))}%"></div></div>
+        <div class="cls-meta">${c.studentCount} siswa • H:${c.hadir} T:${c.terlambat} I:${c.izin} S:${c.sakit} A:${c.alpa}</div>
+      </div>`
+    )
+    .join("\n");
+
+  const tableRows = rows
+    .map(
+      (r) => `<tr>
+        <td class="mono">${esc(r.student.nis)}</td>
+        <td class="mono">${esc(r.student.nisn || "")}</td>
+        <td>${esc(r.student.name)}</td>
+        <td>${esc(r.student.className)}</td>
+        <td class="num">${r.hadir}</td>
+        <td class="num">${r.terlambat}</td>
+        <td class="num">${r.izin}</td>
+        <td class="num">${r.sakit}</td>
+        <td class="num">${r.alpa}</td>
+        <td class="num pct">${r.pct.toFixed(1)}%</td>
+      </tr>`
+    )
+    .join("\n");
+
+  return `<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Laporan Absensi — ${esc(settings.schoolName)}</title>
+<style>
+  body{font-family:system-ui,-apple-system,sans-serif;background:#f6f9fa;color:#102227;margin:0;padding:24px;}
+  .wrap{max-width:1120px;margin:0 auto;}
+  header{background:#0f5c6e;color:#fff;padding:24px 28px;border-radius:18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;}
+  header h1{margin:0;font-size:24px;}
+  header p{margin:4px 0 0;opacity:.85;font-size:14px;}
+  .badge{background:#fef3c7;color:#522d00;padding:8px 14px;border-radius:999px;font-weight:700;font-size:15px;}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:18px 0;}
+  .kpi{background:#fff;border-radius:14px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.06);}
+  .kpi .v{font-size:28px;font-weight:700;color:#0f5c6e;}
+  .kpi .l{font-size:13px;color:#41585f;}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:20px;}
+  .cls-card{background:#fff;border-radius:14px;padding:14px;box-shadow:0 1px 3px rgba(0,0,0,.06);}
+  .cls-head{display:flex;justify-content:space-between;margin-bottom:8px;font-size:14px;}
+  .bar{height:8px;background:#e2ecef;border-radius:99px;overflow:hidden;margin-bottom:8px;}
+  .fill{height:100%;background:#15803d;border-radius:99px;}
+  .cls-meta{font-size:12px;color:#41585f;}
+  table{width:100%;border-collapse:collapse;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.06);}
+  th,td{padding:10px 12px;text-align:left;border-bottom:1px solid #e7eff2;font-size:13px;}
+  th{background:#cdeff4;color:#062c35;font-weight:600;}
+  .mono{font-family:ui-monospace,monospace;font-size:12px;}
+  .num{text-align:center;}
+  .pct{font-weight:700;color:#0f5c6e;}
+  @media print{body{background:#fff;padding:0;}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>${esc(settings.schoolName)} — Laporan HadirKu</h1>
+      <p>Periode: ${esc(rangeLabel)} • Dicetak: ${esc(generated)}</p>
+    </div>
+    <div class="badge">Kehadiran ${overallPct.toFixed(1)}%</div>
+  </header>
+  <div class="kpis">
+    <div class="kpi"><div class="v">${rows.length}</div><div class="l">Total Siswa</div></div>
+    <div class="kpi"><div class="v">${totalH}</div><div class="l">Hadir</div></div>
+    <div class="kpi"><div class="v">${totalT}</div><div class="l">Terlambat</div></div>
+    <div class="kpi"><div class="v">${totalI + totalS}</div><div class="l">Izin / Sakit</div></div>
+    <div class="kpi"><div class="v">${totalA}</div><div class="l">Alpa</div></div>
+  </div>
+  <h2>Persentase per Kelas</h2>
+  <div class="grid">${classCards}</div>
+  <h2>Rekapitulasi per Siswa</h2>
+  <table>
+    <thead><tr><th>NIPD</th><th>NISN</th><th>Nama Siswa</th><th>Kelas</th><th>H</th><th>T</th><th>I</th><th>S</th><th>A</th><th>%</th></tr></thead>
+    <tbody>${tableRows}</tbody>
+  </table>
+</div>
+</body>
+</html>`;
+}

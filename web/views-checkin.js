@@ -1,0 +1,438 @@
+import React, { useEffect, useMemo, useRef, useState } from "https://esm.sh/react@18.3.1";
+import {
+  AttendanceRing,
+  CampusMap,
+  StatusBadge,
+  VerificationPills,
+  html
+} from "./components.js";
+import {
+  calculateDistanceMeters,
+  computeMethod,
+  computeStatus,
+  effectiveQr,
+  formatDistance,
+  initials,
+  normalizeQr
+} from "./qr-csv.js";
+
+export function CheckInView({
+  settings,
+  students,
+  locationState,
+  busy,
+  onRequestLocation,
+  onSaveAttendance,
+  onOpenStudents,
+  onNotify
+}) {
+  const [subTab, setSubTab] = useState("qr"); // qr | map | face
+  const [selected, setSelected] = useState(null);
+  const [qrOk, setQrOk] = useState(false);
+  const [faceOk, setFaceOk] = useState(false);
+  const [faceStatus, setFaceStatus] = useState("Kamera belum aktif.");
+  const [manualInput, setManualInput] = useState("");
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerQuery, setPickerQuery] = useState("");
+  const [izinOpen, setIzinOpen] = useState(false);
+  const [izinStatus, setIzinStatus] = useState("IZIN");
+  const [izinNotes, setIzinNotes] = useState("");
+  const [scanActive, setScanActive] = useState(false);
+  const [faceActive, setFaceActive] = useState(false);
+
+  const qrVideoRef = useRef(null);
+  const faceVideoRef = useRef(null);
+  const streamRef = useRef(null);
+  const timerRef = useRef(null);
+
+  const stopCamera = () => {
+    clearInterval(timerRef.current);
+    timerRef.current = null;
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    setScanActive(false);
+    setFaceActive(false);
+  };
+
+  useEffect(() => () => stopCamera(), []);
+  useEffect(() => { stopCamera(); }, [subTab]);
+
+  useEffect(() => {
+    if (subTab === "map" && locationState.lat == null && !locationState.locating) {
+      onRequestLocation();
+    }
+  }, [subTab]);
+
+  const locOk = !!locationState.withinRadius;
+  const computedStatus = useMemo(() => computeStatus(settings), [settings, selected, qrOk, faceOk]);
+
+  const matchStudent = (raw) => {
+    const norm = normalizeQr(raw).toLowerCase();
+    return students.find(
+      (s) =>
+        effectiveQr(s.qrCode, s.nis).toLowerCase() === norm ||
+        (s.nis || "").toLowerCase() === norm
+    );
+  };
+
+  const handleQrFound = (raw) => {
+    const stu = matchStudent(raw);
+    if (!stu) {
+      onNotify(`Kode QR "${raw}" tidak terdaftar.`);
+      return;
+    }
+    setSelected(stu);
+    setQrOk(true);
+    onNotify(`QR cocok: ${stu.name} (${stu.className})`);
+  };
+
+  const startQrCamera = async () => {
+    stopCamera();
+    if (!("BarcodeDetector" in window)) {
+      return onNotify("Browser belum mendukung scan QR otomatis. Gunakan Chrome/Edge atau ketik NIPD.");
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      streamRef.current = stream;
+      setScanActive(true);
+      setTimeout(async () => {
+        const video = qrVideoRef.current;
+        if (!video) return;
+        video.srcObject = stream;
+        await video.play();
+        const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+        let lastCode = "";
+        let lastTs = 0;
+        timerRef.current = setInterval(async () => {
+          try {
+            const codes = await detector.detect(video);
+            if (codes.length) {
+              const raw = codes[0].rawValue;
+              if (raw && (raw !== lastCode || Date.now() - lastTs > 3500)) {
+                lastCode = raw;
+                lastTs = Date.now();
+                handleQrFound(raw);
+              }
+            }
+          } catch {}
+        }, 350);
+      }, 60);
+    } catch (e) {
+      onNotify(`Kamera gagal dibuka: ${e.message}`);
+    }
+  };
+
+  const startFaceCamera = async () => {
+    stopCamera();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+      streamRef.current = stream;
+      setFaceActive(true);
+      setFaceStatus("Posisikan wajah di tengah bingkai oval...");
+      setTimeout(async () => {
+        const video = faceVideoRef.current;
+        if (!video) return;
+        video.srcObject = stream;
+        await video.play();
+        if ("FaceDetector" in window) {
+          const detector = new window.FaceDetector({ fastMode: true, maxDetectedFaces: 2 });
+          timerRef.current = setInterval(async () => {
+            try {
+              const faces = await detector.detect(video);
+              if (faces.length === 1) {
+                setFaceStatus("1 wajah terdeteksi jelas. Siap verifikasi!");
+              } else if (faces.length > 1) {
+                setFaceStatus("Terdeteksi lebih dari 1 wajah. Pastikan hanya 1 siswa.");
+              } else {
+                setFaceStatus("Wajah belum terdeteksi di dalam oval...");
+              }
+            } catch {}
+          }, 450);
+        } else {
+          setFaceStatus("Kamera aktif. Pastikan wajah terlihat jelas lalu tekan Verifikasi Wajah.");
+        }
+      }, 60);
+    } catch (e) {
+      onNotify(`Kamera depan gagal dibuka: ${e.message}`);
+    }
+  };
+
+  const savePrimary = () => {
+    if (!selected) return onNotify("Pilih siswa atau scan QR terlebih dahulu.");
+    const method = computeMethod(qrOk, locOk, faceOk);
+    onSaveAttendance(
+      selected,
+      {
+        status: computedStatus,
+        method,
+        qrVerified: qrOk,
+        locationVerified: locOk,
+        faceVerified: faceOk,
+        latitude: locationState.lat,
+        longitude: locationState.lon,
+        distanceMeters: locationState.distanceMeters
+      },
+      () => {
+        setQrOk(false);
+        setFaceOk(false);
+        setSelected(null);
+      }
+    );
+  };
+
+  const saveManualIzin = () => {
+    if (!selected) return onNotify("Pilih siswa terlebih dahulu.");
+    onSaveAttendance(
+      selected,
+      {
+        status: izinStatus,
+        method: "MANUAL",
+        qrVerified: false,
+        locationVerified: false,
+        faceVerified: false,
+        notes: izinNotes.trim()
+      },
+      () => {
+        setIzinOpen(false);
+        setIzinNotes("");
+        setSelected(null);
+      }
+    );
+  };
+
+  const filteredPicker = useMemo(() => {
+    const q = pickerQuery.trim().toLowerCase();
+    return students.filter(
+      (s) => !q || (s.name || "").toLowerCase().includes(q) || (s.nis || "").toLowerCase().includes(q) || (s.className || "").toLowerCase().includes(q)
+    );
+  }, [students, pickerQuery]);
+
+  return html`
+    <div>
+      <div className="page-header">
+        <div>
+          <h2>Absensi Siswa</h2>
+          <p>Verifikasi multi-faktor lewat QR Code NIPD, Peta GPS Geofence, dan Kamera Wajah.</p>
+        </div>
+        <button className="btn outline sm" disabled=${!students.length} onClick=${() => setIzinOpen(true)}>
+          Catat Izin / Sakit / Alpa
+        </button>
+      </div>
+
+      <div className="card" style=${{ cursor: "pointer" }} onClick=${() => (students.length ? setPickerOpen(true) : onOpenStudents())}>
+        <div style=${{ display: "flex", alignItems: "center", gap: 12 }}>
+          <div className="avatar">${selected ? initials(selected.name) : "?"}</div>
+          <div style=${{ flex: 1, minWidth: 0 }}>
+            <strong style=${{ display: "block" }}>
+              ${selected ? selected.name : students.length ? "Pilih siswa atau scan QR NIPD" : "Belum ada data siswa"}
+            </strong>
+            <span className="muted" style=${{ fontSize: 13 }}>
+              ${selected ? `${selected.className} • NIPD ${selected.nis}` : "Ketuk untuk memilih siswa secara manual"}
+            </span>
+          </div>
+          <${VerificationPills} qr=${qrOk} gps=${locOk} face=${faceOk} />
+        </div>
+      </div>
+
+      <div className="chip-row">
+        <button className=${`chip ${subTab === "qr" ? "active" : ""}`} onClick=${() => setSubTab("qr")}>QR Code (NIPD)</button>
+        <button className=${`chip ${subTab === "map" ? "active" : ""}`} onClick=${() => setSubTab("map")}>Peta GPS</button>
+        <button className=${`chip ${subTab === "face" ? "active" : ""}`} onClick=${() => setSubTab("face")}>Deteksi Wajah</button>
+      </div>
+
+      ${subTab === "qr" && html`
+        <div className="card">
+          <h3>Scan QR Code Siswa</h3>
+          <div className="btn-row">
+            <button className="btn sm" onClick=${startQrCamera}>Buka Kamera Scan</button>
+            <button className="btn outline sm" onClick=${stopCamera}>Tutup Kamera</button>
+          </div>
+          ${scanActive && html`
+            <div className="camera-stage">
+              <video ref=${qrVideoRef} playsInline muted></video>
+            </div>
+          `}
+          <p className="muted" style=${{ fontSize: 12, marginTop: 10 }}>Atau ketik / gunakan scanner USB NIPD siswa:</p>
+          <div className="btn-row">
+            <input
+              style=${{ flex: 1, minWidth: 180, border: "1px solid var(--border)", borderRadius: 12, padding: "10px 12px", minHeight: 44 }}
+              value=${manualInput}
+              onInput=${(e) => setManualInput(e.target.value)}
+              placeholder="Contoh: 24.25.10.001"
+              onKeyDown=${(e) => { if (e.key === "Enter" && manualInput.trim()) { handleQrFound(manualInput); setManualInput(""); } }}
+            />
+            <button className="btn" onClick=${() => { if (manualInput.trim()) { handleQrFound(manualInput); setManualInput(""); } }}>Cocokkan NIPD</button>
+          </div>
+        </div>
+      `}
+
+      ${subTab === "map" && html`
+        <div className="card">
+          <div style=${{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+            <div>
+              <h3 style=${{ margin: 0 }}>Peta Geofence Sekolah</h3>
+              <span className="muted" style=${{ fontSize: 12 }}>Radius izin absen: ${settings.radiusMeters} m</span>
+            </div>
+            <button className="btn outline sm" disabled=${locationState.locating} onClick=${onRequestLocation}>
+              ${locationState.locating ? "Mencari GPS..." : "Perbarui Lokasi GPS"}
+            </button>
+          </div>
+          <${CampusMap}
+            schoolLat=${settings.latitude}
+            schoolLon=${settings.longitude}
+            schoolName=${settings.schoolName}
+            radiusMeters=${settings.radiusMeters}
+            userLat=${locationState.lat}
+            userLon=${locationState.lon}
+          />
+          <div className="btn-row" style=${{ marginTop: 12 }}>
+            <span className=${`pill ${locOk ? "ok" : ""}`}>
+              ${locationState.distanceMeters != null
+                ? `Jarak ke sekolah: ${formatDistance(locationState.distanceMeters)} (${locOk ? "Di dalam radius" : "Di luar radius"})`
+                : locationState.error || "Belum ada pembacaan GPS"}
+            </span>
+          </div>
+        </div>
+      `}
+
+      ${subTab === "face" && html`
+        <div className="card">
+          <h3>Verifikasi Wajah</h3>
+          <p className="muted" style=${{ fontSize: 13, marginTop: 0 }}>${faceStatus}</p>
+          <div className="btn-row">
+            <button className="btn sm" onClick=${startFaceCamera}>Buka Kamera Depan</button>
+            <button className="btn outline sm" onClick=${stopCamera}>Tutup Kamera</button>
+            ${faceActive && html`
+              <button className="btn success sm" onClick=${() => { setFaceOk(true); setFaceStatus("Wajah terverifikasi!"); stopCamera(); }}>
+                ✓ Konfirmasi Verifikasi Wajah
+              </button>
+            `}
+          </div>
+          ${faceActive && html`
+            <div className="camera-stage mirror">
+              <video ref=${faceVideoRef} playsInline muted></video>
+              <div className=${`face-oval ${faceOk ? "ok" : ""}`}></div>
+            </div>
+          `}
+        </div>
+      `}
+
+      <div className="card soft-primary">
+        <div style=${{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+          <div>
+            <strong>Status Otomatis: <${StatusBadge} status=${computedStatus} /></strong>
+            <div className="muted" style=${{ fontSize: 12, marginTop: 4 }}>
+              Batas tepat waktu: ${String(settings.lateAfterHour).padStart(2, "0")}:${String(settings.lateAfterMinute).padStart(2, "0")} •
+              Metode: ${computeMethod(qrOk, locOk, faceOk)}
+            </div>
+          </div>
+          <button className="btn" disabled=${busy || !selected} onClick=${savePrimary}>
+            ${busy ? "Menyimpan..." : "Simpan Absensi"}
+          </button>
+        </div>
+      </div>
+
+      ${pickerOpen && html`
+        <div className="modal-backdrop" onClick=${() => setPickerOpen(false)}>
+          <div className="modal" onClick=${(e) => e.stopPropagation()}>
+            <h3>Pilih Siswa</h3>
+            <div className="field">
+              <input value=${pickerQuery} onInput=${(e) => setPickerQuery(e.target.value)} placeholder="Cari nama, NIPD, atau kelas..." />
+            </div>
+            <div style=${{ maxHeight: 340, overflowY: "auto" }}>
+              ${filteredPicker.map((s) => html`
+                <div
+                  key=${s.id}
+                  onClick=${() => { setSelected(s); setPickerOpen(false); }}
+                  style=${{ display: "flex", alignItems: "center", gap: 10, padding: "10px 8px", borderBottom: "1px solid var(--border)", cursor: "pointer" }}
+                >
+                  <div className="avatar">${initials(s.name)}</div>
+                  <div>
+                    <strong style=${{ display: "block", fontSize: 14 }}>${s.name}</strong>
+                    <span className="mono muted">${s.className} • NIPD ${s.nis}</span>
+                  </div>
+                </div>
+              `)}
+            </div>
+            <div className="btn-row" style=${{ justifyContent: "flex-end", marginTop: 12 }}>
+              <button className="btn outline sm" onClick=${() => setPickerOpen(false)}>Tutup</button>
+            </div>
+          </div>
+        </div>
+      `}
+
+      ${izinOpen && html`
+        <div className="modal-backdrop" onClick=${() => setIzinOpen(false)}>
+          <div className="modal" onClick=${(e) => e.stopPropagation()}>
+            <h3>Catat Izin / Sakit / Alpa</h3>
+            <div className="field">
+              <label>Siswa</label>
+              <select value=${selected?.id || ""} onChange=${(e) => setSelected(students.find((x) => x.id === e.target.value) || null)}>
+                <option value="">-- Pilih Siswa --</option>
+                ${students.map((s) => html`<option key=${s.id} value=${s.id}>${s.name} (${s.className})</option>`)}
+              </select>
+            </div>
+            <div className="chip-row">
+              ${["IZIN", "SAKIT", "ALPA", "HADIR", "TERLAMBAT"].map((st) => html`
+                <button key=${st} className=${`chip ${izinStatus === st ? "active" : ""}`} onClick=${() => setIzinStatus(st)}>${st}</button>
+              `)}
+            </div>
+            <div className="field">
+              <label>Catatan (opsional)</label>
+              <textarea rows="2" value=${izinNotes} onInput=${(e) => setIzinNotes(e.target.value)} placeholder="Mis. Surat keterangan dokter / izin keluarga"></textarea>
+            </div>
+            <div className="btn-row" style=${{ justifyContent: "flex-end" }}>
+              <button className="btn outline sm" onClick=${() => setIzinOpen(false)}>Batal</button>
+              <button className="btn sm" disabled=${busy || !selected} onClick=${saveManualIzin}>Simpan</button>
+            </div>
+          </div>
+        </div>
+      `}
+    </div>
+  `;
+}
+
+export function buildReportData(students, records) {
+  const rows = students.map((student) => {
+    const recs = records.filter((r) => r.studentId === student.id);
+    const hadir = recs.filter((r) => r.status === "HADIR").length;
+    const terlambat = recs.filter((r) => r.status === "TERLAMBAT").length;
+    const izin = recs.filter((r) => r.status === "IZIN").length;
+    const sakit = recs.filter((r) => r.status === "SAKIT").length;
+    const alpa = recs.filter((r) => r.status === "ALPA").length;
+    const total = recs.length;
+    return {
+      student,
+      hadir,
+      terlambat,
+      izin,
+      sakit,
+      alpa,
+      total,
+      pct: total ? ((hadir + terlambat) / total) * 100 : 0
+    };
+  });
+  const classNames = Array.from(new Set([...students.map((s) => s.className), ...records.map((r) => r.className)])).sort();
+  const classSummaries = classNames.map((className) => {
+    const clsRecs = records.filter((r) => r.className === className);
+    const hadir = clsRecs.filter((r) => r.status === "HADIR").length;
+    const terlambat = clsRecs.filter((r) => r.status === "TERLAMBAT").length;
+    const izin = clsRecs.filter((r) => r.status === "IZIN").length;
+    const sakit = clsRecs.filter((r) => r.status === "SAKIT").length;
+    const alpa = clsRecs.filter((r) => r.status === "ALPA").length;
+    const tot = clsRecs.length;
+    return {
+      className,
+      studentCount: students.filter((s) => s.className === className).length,
+      hadir,
+      terlambat,
+      izin,
+      sakit,
+      alpa,
+      pct: tot ? ((hadir + terlambat) / tot) * 100 : 0
+    };
+  });
+  return { rows, classSummaries };
+}

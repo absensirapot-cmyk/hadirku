@@ -1,0 +1,217 @@
+import React, { useEffect, useState } from "https://esm.sh/react@18.3.1";
+import {
+  AttendanceRing,
+  QrCanvas,
+  StatusBadge,
+  VerificationPills,
+  html
+} from "./components.js";
+import { downloadPrintableQrCard, effectiveQr, initials } from "./qr-csv.js";
+
+export function StudentPortal({
+  tab,
+  ws,
+  student,
+  userEmail,
+  schoolName,
+  records,
+  busy,
+  onChangeTab,
+  onSaveProfile,
+  onLeaveSchool,
+  onSignOut,
+  onNotify
+}) {
+  if (!student) {
+    return html`
+      <div className="card">
+        <h3>Memuat profil siswa...</h3>
+        <p className="muted">Jika tautan akun direset oleh Admin atau data siswa dihapus, silakan keluar lalu gabung ulang.</p>
+        <button className="btn outline" onClick=${onLeaveSchool}>Keluar dari Sekolah</button>
+      </div>
+    `;
+  }
+
+  const h = records.filter((r) => r.status === "HADIR").length;
+  const t = records.filter((r) => r.status === "TERLAMBAT").length;
+  const i = records.filter((r) => r.status === "IZIN").length;
+  const s = records.filter((r) => r.status === "SAKIT").length;
+  const a = records.filter((r) => r.status === "ALPA").length;
+  const pct = records.length ? ((h + t) / records.length) * 100 : 0;
+
+  if (tab === "qr") {
+    const qrValue = effectiveQr(student.qrCode, student.nis);
+    return html`
+      <div>
+        <div className="page-header">
+          <div>
+            <h2>Kartu QR Saya</h2>
+            <p>Download ulang kartu QR PNG ini atau tunjukkan langsung saat presensi di sekolah.</p>
+          </div>
+        </div>
+        <div className="qr-card">
+          <div className="qr-card-head">
+            <strong>${schoolName}</strong>
+            <span>KARTU ABSENSI SISWA • HADIRKU</span>
+          </div>
+          <div className="qr-box">
+            <${QrCanvas} value=${qrValue} size=${220} />
+          </div>
+          <div className="qr-card-body">
+            <h3 style=${{ margin: "6px 0 2px" }}>${student.name}</h3>
+            <div style=${{ color: "var(--primary)", fontWeight: 700, marginBottom: 8 }}>${student.className}</div>
+            <div className="mono muted">
+              NIPD: ${student.nis}${student.nisn ? html`<br />NISN: ${student.nisn}` : null}
+            </div>
+          </div>
+        </div>
+        <div className="btn-row" style=${{ justifyContent: "center" }}>
+          <button
+            className="btn"
+            onClick=${() => {
+              downloadPrintableQrCard(student, schoolName);
+              onNotify("Kartu QR PNG berhasil diunduh.");
+            }}
+          >Download Kartu QR (PNG)</button>
+          <button
+            className="btn outline"
+            onClick=${async () => {
+              const txt = `Kartu Absensi HadirKu\nSekolah: ${schoolName}\nNama: ${student.name}\nKelas: ${student.className}\nNIPD: ${student.nis}\nNISN: ${student.nisn || "-"}\nKode QR: ${qrValue}`;
+              try {
+                await navigator.clipboard.writeText(txt);
+                onNotify("Data kartu QR disalin.");
+              } catch {
+                onNotify("Gagal menyalin data.");
+              }
+            }}
+          >Salin Data Kartu</button>
+        </div>
+      </div>
+    `;
+  }
+
+  if (tab === "profile") {
+    return html`
+      <${StudentProfileForm}
+        student=${student}
+        userEmail=${userEmail}
+        schoolName=${schoolName}
+        busy=${busy}
+        onSaveProfile=${onSaveProfile}
+        onLeaveSchool=${onLeaveSchool}
+        onSignOut=${onSignOut}
+      />
+    `;
+  }
+
+  return html`
+    <div>
+      <div className="hero">
+        <div>
+          <span className="hero-badge">AKUN SISWA • ${ws.schoolCode || "AKTIF"}</span>
+          <h1>${student.name}</h1>
+          <p>${student.className} • NIPD ${student.nis} • ${schoolName}</p>
+        </div>
+        <${AttendanceRing} percent=${pct} label="Hadir" />
+      </div>
+
+      <div className="btn-row" style=${{ marginBottom: 14 }}>
+        <button className="btn" onClick=${() => onChangeTab("qr")}>Buka & Download Kartu QR</button>
+        <button className="btn outline" onClick=${() => onChangeTab("profile")}>Ubah Profil Saya</button>
+      </div>
+
+      <div className="kpi-grid">
+        <div className="kpi green"><div className="val">${h}</div><div className="lbl">Hadir</div></div>
+        <div className="kpi amber"><div className="val">${t}</div><div className="lbl">Terlambat</div></div>
+        <div className="kpi"><div className="val">${i}</div><div className="lbl">Izin</div></div>
+        <div className="kpi"><div className="val">${s}</div><div className="lbl">Sakit</div></div>
+        <div className="kpi red"><div className="val">${a}</div><div className="lbl">Alpa</div></div>
+      </div>
+
+      <div className="card">
+        <h3>Riwayat Kehadiran Pribadi (${records.length})</h3>
+        ${!records.length && html`<p className="muted">Belum ada catatan absensi. Tunjukkan Kartu QR kamu saat presensi di sekolah.</p>`}
+        ${records.map((r) => html`
+          <div key=${r.id} style=${{ padding: "12px 0", borderBottom: "1px solid var(--border)" }}>
+            <div style=${{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+              <div>
+                <strong className="mono">${r.dateKey}</strong>
+                <span className="muted" style=${{ fontSize: 12 }}> • ${r.timeText} • ${r.method}</span>
+              </div>
+              <${StatusBadge} status=${r.status} />
+            </div>
+            <div style=${{ marginTop: 6 }}>
+              <${VerificationPills} qr=${r.qrVerified} gps=${r.locationVerified} face=${r.faceVerified} />
+            </div>
+            ${r.notes && html`<p className="muted" style=${{ fontSize: 12, margin: "6px 0 0" }}>${r.notes}</p>`}
+          </div>
+        `)}
+      </div>
+    </div>
+  `;
+}
+
+function StudentProfileForm({ student, userEmail, schoolName, busy, onSaveProfile, onLeaveSchool, onSignOut }) {
+  const [name, setName] = useState(student.name || "");
+  const [phone, setPhone] = useState(student.phone || "");
+  const [parentPhone, setParentPhone] = useState(student.parentPhone || "");
+  const [address, setAddress] = useState(student.address || "");
+  const [bio, setBio] = useState(student.bio || "");
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    setName(student.name || "");
+    setPhone(student.phone || "");
+    setParentPhone(student.parentPhone || "");
+    setAddress(student.address || "");
+    setBio(student.bio || "");
+  }, [student.id, student.name, student.phone, student.parentPhone, student.address, student.bio]);
+
+  return html`
+    <div>
+      <div className="page-header">
+        <div>
+          <h2>Profil Siswa</h2>
+          <p>Perbarui data kontak & biodata kamu. NIPD, NISN, dan kelas dikelola Admin.</p>
+        </div>
+      </div>
+
+      <div className="card soft-primary" style=${{ maxWidth: 620 }}>
+        <div style=${{ display: "flex", alignItems: "center", gap: 14 }}>
+          <div className="avatar" style=${{ width: 52, height: 52, fontSize: 18, background: "var(--primary)", color: "#fff" }}>
+            ${initials(student.name)}
+          </div>
+          <div>
+            <strong style=${{ fontSize: 16 }}>${student.name}</strong>
+            <div className="muted" style=${{ fontSize: 13 }}>${student.className} • ${schoolName}</div>
+            <div className="mono" style=${{ fontSize: 12 }}>NIPD ${student.nis}${student.nisn ? ` • NISN ${student.nisn}` : ""}</div>
+            <div className="mono muted" style=${{ fontSize: 11 }}>Google: ${userEmail || student.linkedEmail || ""}</div>
+          </div>
+        </div>
+      </div>
+
+      <div className="card" style=${{ maxWidth: 620 }}>
+        <div className="field"><label>Nama Lengkap</label><input value=${name} onInput=${(e) => setName(e.target.value)} /></div>
+        <div className="field"><label>No. HP / WhatsApp Siswa</label><input value=${phone} onInput=${(e) => setPhone(e.target.value)} /></div>
+        <div className="field"><label>No. HP Orang Tua / Wali</label><input value=${parentPhone} onInput=${(e) => setParentPhone(e.target.value)} /></div>
+        <div className="field"><label>Alamat Rumah</label><textarea rows="2" value=${address} onInput=${(e) => setAddress(e.target.value)}></textarea></div>
+        <div className="field"><label>Bio / Catatan Pribadi</label><textarea rows="2" value=${bio} onInput=${(e) => setBio(e.target.value)}></textarea></div>
+        ${err && html`<p style=${{ color: "var(--danger)", fontSize: 13 }}>${err}</p>`}
+        <button
+          className="btn full"
+          disabled=${busy}
+          onClick=${() => {
+            if (name.trim().length < 2) return setErr("Nama lengkap minimal 2 karakter.");
+            setErr("");
+            onSaveProfile({ name, phone, parentPhone, address, bio });
+          }}
+        >${busy ? "Menyimpan..." : "Simpan Profil"}</button>
+
+        <div className="btn-row" style=${{ marginTop: 14 }}>
+          <button className="btn outline" onClick=${onLeaveSchool}>Keluar dari Sekolah</button>
+          <button className="btn danger" onClick=${onSignOut}>Keluar Akun Google</button>
+        </div>
+      </div>
+    </div>
+  `;
+}

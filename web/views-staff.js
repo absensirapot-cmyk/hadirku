@@ -84,8 +84,8 @@ export function HomeView({ ws, settings, students, records, locationState, onNav
         <div className="hero-left">
           ${(settings.foundationLogoDataUrl || settings.logoDataUrl) && html`
             <div className="hero-logos">
-              ${settings.foundationLogoDataUrl && html`<${SchoolLogo} logoDataUrl=${settings.foundationLogoDataUrl} schoolName="Yayasan" size=${54} rounded=${14} />`}
               ${settings.logoDataUrl && html`<${SchoolLogo} logoDataUrl=${settings.logoDataUrl} schoolName=${settings.schoolName} size=${54} rounded=${14} />`}
+              ${settings.foundationLogoDataUrl && html`<${SchoolLogo} logoDataUrl=${settings.foundationLogoDataUrl} schoolName="Yayasan" size=${54} rounded=${14} />`}
             </div>
           `}
           <div style=${{ minWidth: 0 }}>

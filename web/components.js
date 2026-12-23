@@ -47,9 +47,9 @@ export function SchoolLetterhead({ settings }) {
   const deptText = parseDepartments(settings?.departments).join(" • ");
   const address = settings?.letterheadAddress || "";
   const contact = settings?.letterheadContact || "";
-  const leftLogo = foundationLogo || (!foundationLogo && schoolLogo ? schoolLogo : "");
-  const leftAlt = foundationLogo ? "Yayasan" : schoolName;
-  const rightLogo = foundationLogo && schoolLogo ? schoolLogo : "";
+  const leftLogo = schoolLogo || (!schoolLogo && foundationLogo ? foundationLogo : "");
+  const leftAlt = schoolLogo ? schoolName : "Yayasan";
+  const rightLogo = schoolLogo && foundationLogo ? foundationLogo : "";
   const needSpacer = Boolean(leftLogo && !rightLogo);
 
   return html`
@@ -63,7 +63,7 @@ export function SchoolLetterhead({ settings }) {
         ${contact && html`<p className="kop-meta">${contact}</p>`}
       </div>
       ${rightLogo
-        ? html`<${SchoolLogo} logoDataUrl=${rightLogo} schoolName=${schoolName} size=${68} rounded=${14} />`
+        ? html`<${SchoolLogo} logoDataUrl=${rightLogo} schoolName="Yayasan" size=${68} rounded=${14} />`
         : needSpacer
         ? html`<div className="kop-spacer"></div>`
         : null}
@@ -175,7 +175,7 @@ export function QrCardModal({ student, settings, schoolName, onClose, onNotify }
               ${hasBoth
                 ? html`
                     <div className="qr-head-row" style=${{ width: "100%", justifyContent: "space-between", textAlign: "center" }}>
-                      <${SchoolLogo} logoDataUrl=${safeFoundation} schoolName="Yayasan" size=${42} rounded=${10} />
+                      <${SchoolLogo} logoDataUrl=${safeLogo} schoolName=${sName} size=${42} rounded=${10} />
                       <div style=${{ flex: 1, minWidth: 0 }}>
                         ${cfg.letterheadHeader && html`<div style=${{ fontSize: 9, opacity: 0.9, letterSpacing: "0.4px" }}>${cfg.letterheadHeader}</div>`}
                         <strong style=${{ fontSize: 14 }}>${sName}</strong>
@@ -183,7 +183,7 @@ export function QrCardModal({ student, settings, schoolName, onClose, onNotify }
                         ${cfg.letterheadAddress && html`<div style=${{ fontSize: 9, opacity: 0.85 }}>${cfg.letterheadAddress}</div>`}
                         <span>KARTU ABSENSI SISWA • HADIRKU</span>
                       </div>
-                      <${SchoolLogo} logoDataUrl=${safeLogo} schoolName=${sName} size=${42} rounded=${10} />
+                      <${SchoolLogo} logoDataUrl=${safeFoundation} schoolName="Yayasan" size=${42} rounded=${10} />
                     </div>
                   `
                 : html`

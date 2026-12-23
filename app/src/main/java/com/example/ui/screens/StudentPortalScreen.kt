@@ -573,10 +573,10 @@ fun StudentQrTab(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        if (foundationLogoDataUrl.isNotBlank()) {
+                        if (logoDataUrl.isNotBlank()) {
                             SchoolLogoView(
-                                logoDataUrl = foundationLogoDataUrl,
-                                schoolName = "Yayasan",
+                                logoDataUrl = logoDataUrl,
+                                schoolName = effectiveSchoolName,
                                 sizeDp = 42.dp
                             )
                         }
@@ -625,10 +625,10 @@ fun StudentQrTab(
                                 color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
                             )
                         }
-                        if (logoDataUrl.isNotBlank()) {
+                        if (foundationLogoDataUrl.isNotBlank()) {
                             SchoolLogoView(
-                                logoDataUrl = logoDataUrl,
-                                schoolName = effectiveSchoolName,
+                                logoDataUrl = foundationLogoDataUrl,
+                                schoolName = "Yayasan",
                                 sizeDp = 42.dp
                             )
                         }

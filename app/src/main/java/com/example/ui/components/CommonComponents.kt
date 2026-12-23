@@ -366,10 +366,10 @@ fun SchoolLetterheadCard(
             .filter { it.isNotEmpty() }
             .joinToString(" • ")
     }
-    val hasLeftLogo = foundationLogoDataUrl.isNotBlank() || logoDataUrl.isNotBlank()
-    val hasRightLogo = foundationLogoDataUrl.isNotBlank() && logoDataUrl.isNotBlank()
-    val leftLogoUrl = if (foundationLogoDataUrl.isNotBlank()) foundationLogoDataUrl else logoDataUrl
-    val leftAlt = if (foundationLogoDataUrl.isNotBlank()) "Yayasan" else schoolName
+    val hasLeftLogo = logoDataUrl.isNotBlank() || foundationLogoDataUrl.isNotBlank()
+    val hasRightLogo = logoDataUrl.isNotBlank() && foundationLogoDataUrl.isNotBlank()
+    val leftLogoUrl = if (logoDataUrl.isNotBlank()) logoDataUrl else foundationLogoDataUrl
+    val leftAlt = if (logoDataUrl.isNotBlank()) schoolName else "Yayasan"
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -445,8 +445,8 @@ fun SchoolLetterheadCard(
                 }
                 when {
                     hasRightLogo -> SchoolLogoView(
-                        logoDataUrl = logoDataUrl,
-                        schoolName = schoolName,
+                        logoDataUrl = foundationLogoDataUrl,
+                        schoolName = "Yayasan",
                         sizeDp = 50.dp
                     )
                     hasLeftLogo -> Spacer(Modifier.size(50.dp))
@@ -546,8 +546,8 @@ fun QrCardDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (foundationLogoDataUrl.isNotBlank()) {
-                        SchoolLogoView(logoDataUrl = foundationLogoDataUrl, schoolName = "Yayasan", sizeDp = 32.dp)
+                    if (logoDataUrl.isNotBlank()) {
+                        SchoolLogoView(logoDataUrl = logoDataUrl, schoolName = effectiveSchoolName, sizeDp = 32.dp)
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f, fill = false)) {
                         if (letterheadHeader.isNotBlank()) {
@@ -576,8 +576,8 @@ fun QrCardDialog(
                             )
                         }
                     }
-                    if (logoDataUrl.isNotBlank()) {
-                        SchoolLogoView(logoDataUrl = logoDataUrl, schoolName = effectiveSchoolName, sizeDp = 32.dp)
+                    if (foundationLogoDataUrl.isNotBlank()) {
+                        SchoolLogoView(logoDataUrl = foundationLogoDataUrl, schoolName = "Yayasan", sizeDp = 32.dp)
                     }
                 }
                 Spacer(Modifier.height(16.dp))

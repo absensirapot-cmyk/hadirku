@@ -178,8 +178,8 @@ object QrAndGeoUtils {
             canvas.drawRect(36f, 180f, (width - 36).toFloat(), 264f, paint)
 
             if (foundationBmp != null && logoBmp != null) {
-                drawLogoBox(foundationBmp, 64f, 86f, 114f)
-                drawLogoBox(logoBmp, 722f, 86f, 114f)
+                drawLogoBox(logoBmp, 64f, 86f, 114f)
+                drawLogoBox(foundationBmp, 722f, 86f, 114f)
 
                 paint.textAlign = android.graphics.Paint.Align.CENTER
                 if (cleanHeader.isNotEmpty()) {

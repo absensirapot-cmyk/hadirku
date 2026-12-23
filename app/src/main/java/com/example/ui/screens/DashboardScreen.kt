@@ -284,17 +284,17 @@ fun DashboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
                     ) {
-                        if (settings.foundationLogoDataUrl.isNotBlank()) {
-                            SchoolLogoView(
-                                logoDataUrl = settings.foundationLogoDataUrl,
-                                schoolName = "Yayasan",
-                                sizeDp = 24.dp
-                            )
-                        }
                         if (settings.logoDataUrl.isNotBlank()) {
                             SchoolLogoView(
                                 logoDataUrl = settings.logoDataUrl,
                                 schoolName = settings.schoolName,
+                                sizeDp = 24.dp
+                            )
+                        }
+                        if (settings.foundationLogoDataUrl.isNotBlank()) {
+                            SchoolLogoView(
+                                logoDataUrl = settings.foundationLogoDataUrl,
+                                schoolName = "Yayasan",
                                 sizeDp = 24.dp
                             )
                         }

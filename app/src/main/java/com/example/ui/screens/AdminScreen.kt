@@ -508,9 +508,9 @@ private fun AdminSchoolSection(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(14.dp)
             ) {
-                Text("Logo Yayasan, Logo Sekolah, Kop & Jurusan", style = MaterialTheme.typography.titleSmall)
+                Text("Logo Sekolah, Logo Yayasan, Kop & Jurusan", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    text = "Logo Yayasan di kiri dan Logo Sekolah di kanan pada Kop Surat, Kartu QR Siswa, Laporan HTML/PDF, serta tersinkron ke web.",
+                    text = "Logo Sekolah di kiri dan Logo Yayasan di kanan pada Kop Surat, Kartu QR Siswa, Laporan HTML/PDF, serta tersinkron ke web.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -523,48 +523,7 @@ private fun AdminSchoolSection(
                     letterheadContact = letterheadContact,
                     departments = departments
                 )
-                Text("Logo Yayasan (Kiri)", style = MaterialTheme.typography.labelLarge)
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Button(
-                        onClick = {
-                            foundationLogoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("admin_pick_foundation_logo_button")
-                    ) {
-                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Logo Yayasan", maxLines = 1)
-                    }
-                    if (foundationLogoDataUrl.isNotBlank()) {
-                        OutlinedButton(
-                            onClick = { foundationLogoDataUrl = "" },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.height(48.dp).testTag("admin_remove_foundation_logo_button")
-                        ) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Hapus logo yayasan", modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Hapus")
-                        }
-                    }
-                }
-                OutlinedTextField(
-                    value = if (foundationLogoDataUrl.startsWith("data:")) "" else foundationLogoDataUrl,
-                    onValueChange = { foundationLogoDataUrl = it.trim().take(200) },
-                    label = { Text("URL Logo Yayasan (opsional, https://)") },
-                    placeholder = {
-                        Text(if (foundationLogoDataUrl.startsWith("data:")) "Logo yayasan terpasang" else "https://yayasan.sch.id/logo.png")
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text("Logo Sekolah (Kanan)", style = MaterialTheme.typography.labelLarge)
+                Text("Logo Sekolah (Kiri)", style = MaterialTheme.typography.labelLarge)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -600,6 +559,47 @@ private fun AdminSchoolSection(
                     label = { Text("URL Logo Sekolah (opsional, https://)") },
                     placeholder = {
                         Text(if (logoDataUrl.startsWith("data:")) "Logo sekolah terpasang" else "https://sekolah.sch.id/logo.png")
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("Logo Yayasan (Kanan)", style = MaterialTheme.typography.labelLarge)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Button(
+                        onClick = {
+                            foundationLogoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("admin_pick_foundation_logo_button")
+                    ) {
+                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Logo Yayasan", maxLines = 1)
+                    }
+                    if (foundationLogoDataUrl.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = { foundationLogoDataUrl = "" },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.height(48.dp).testTag("admin_remove_foundation_logo_button")
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Hapus logo yayasan", modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Hapus")
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = if (foundationLogoDataUrl.startsWith("data:")) "" else foundationLogoDataUrl,
+                    onValueChange = { foundationLogoDataUrl = it.trim().take(200) },
+                    label = { Text("URL Logo Yayasan (opsional, https://)") },
+                    placeholder = {
+                        Text(if (foundationLogoDataUrl.startsWith("data:")) "Logo yayasan terpasang" else "https://yayasan.sch.id/logo.png")
                     },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),

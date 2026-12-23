@@ -65,7 +65,7 @@ export function StudentPortal({
               ${hasBoth
                 ? html`
                     <div className="qr-head-row" style=${{ width: "100%", justifyContent: "space-between", textAlign: "center" }}>
-                      <${SchoolLogo} logoDataUrl=${safeFoundation} schoolName="Yayasan" size=${42} rounded=${10} />
+                      <${SchoolLogo} logoDataUrl=${safeLogo} schoolName=${sName} size=${42} rounded=${10} />
                       <div style=${{ flex: 1, minWidth: 0 }}>
                         ${cfg.letterheadHeader && html`<div style=${{ fontSize: 9, opacity: 0.9, letterSpacing: "0.4px" }}>${cfg.letterheadHeader}</div>`}
                         <strong style=${{ fontSize: 14 }}>${sName}</strong>
@@ -73,7 +73,7 @@ export function StudentPortal({
                         ${cfg.letterheadAddress && html`<div style=${{ fontSize: 9, opacity: 0.85 }}>${cfg.letterheadAddress}</div>`}
                         <span>KARTU ABSENSI SISWA • HADIRKU</span>
                       </div>
-                      <${SchoolLogo} logoDataUrl=${safeLogo} schoolName=${sName} size=${42} rounded=${10} />
+                      <${SchoolLogo} logoDataUrl=${safeFoundation} schoolName="Yayasan" size=${42} rounded=${10} />
                     </div>
                   `
                 : html`
@@ -144,8 +144,8 @@ export function StudentPortal({
         <div className="hero-left">
           ${(safeFoundation || safeLogo) && html`
             <div className="hero-logos">
-              ${safeFoundation && html`<${SchoolLogo} logoDataUrl=${safeFoundation} schoolName="Yayasan" size=${52} rounded=${13} />`}
               ${safeLogo && html`<${SchoolLogo} logoDataUrl=${safeLogo} schoolName=${sName} size=${52} rounded=${13} />`}
+              ${safeFoundation && html`<${SchoolLogo} logoDataUrl=${safeFoundation} schoolName="Yayasan" size=${52} rounded=${13} />`}
             </div>
           `}
           <div style=${{ minWidth: 0 }}>

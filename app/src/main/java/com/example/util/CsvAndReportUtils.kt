@@ -311,9 +311,9 @@ object CsvAndReportUtils {
         val logoSrc = QrAndGeoUtils.safeLogoUrl(settings.logoDataUrl)
         val foundationSrc = QrAndGeoUtils.safeLogoUrl(settings.foundationLogoDataUrl)
         val deptText = settings.departmentList().joinToString(" • ")
-        val leftLogo = foundationSrc.ifEmpty { logoSrc }
-        val leftAlt = if (foundationSrc.isNotEmpty()) "Yayasan" else settings.schoolName
-        val rightLogo = if (foundationSrc.isNotEmpty() && logoSrc.isNotEmpty()) logoSrc else ""
+        val leftLogo = logoSrc.ifEmpty { foundationSrc }
+        val leftAlt = if (logoSrc.isNotEmpty()) settings.schoolName else "Yayasan"
+        val rightLogo = if (logoSrc.isNotEmpty() && foundationSrc.isNotEmpty()) foundationSrc else ""
         val needSpacer = leftLogo.isNotEmpty() && rightLogo.isEmpty()
         val fontStack = when (settings.fontFamily.trim().uppercase()) {
             "SERIF" -> """Georgia,"Times New Roman",Times,serif"""
@@ -349,7 +349,7 @@ object CsvAndReportUtils {
             }
             append("""</div>""")
             when {
-                rightLogo.isNotEmpty() -> append("""<img src="${htmlEscape(rightLogo)}" alt="Logo ${htmlEscape(settings.schoolName)}">""")
+                rightLogo.isNotEmpty() -> append("""<img src="${htmlEscape(rightLogo)}" alt="Logo Yayasan">""")
                 needSpacer -> append("""<div style="width:84px;flex-shrink:0;"></div>""")
             }
             append("""</div>""")

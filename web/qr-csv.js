@@ -369,8 +369,8 @@ export async function downloadPrintableQrCard(student, schoolOrSettings) {
   ctx.fillRect(36, 178, 828, 86);
 
   if (foundationImg && logoImg) {
-    drawLogoBox(foundationImg, 64, 86, 114);
-    drawLogoBox(logoImg, 722, 86, 114);
+    drawLogoBox(logoImg, 64, 86, 114);
+    drawLogoBox(foundationImg, 722, 86, 114);
     ctx.textAlign = "center";
     if (headerLine) {
       ctx.fillStyle = "#d9f1f6";
@@ -595,8 +595,8 @@ export function exportReportHtml(settings, rangeLabel, classSummaries, rows) {
   const hasKop = Boolean(
     logoSrc || foundationSrc || settings.letterheadHeader || deptText || settings.letterheadAddress || settings.letterheadContact
   );
-  const leftLogo = foundationSrc || (!foundationSrc && logoSrc ? logoSrc : "");
-  const rightLogo = foundationSrc && logoSrc ? logoSrc : "";
+  const leftLogo = logoSrc || (!logoSrc && foundationSrc ? foundationSrc : "");
+  const rightLogo = logoSrc && foundationSrc ? foundationSrc : "";
   const needSpacer = Boolean(leftLogo && !rightLogo);
 
   return `<!DOCTYPE html>
@@ -641,7 +641,7 @@ export function exportReportHtml(settings, rangeLabel, classSummaries, rows) {
 <body>
 <div class="wrap">
   ${hasKop ? `<div class="kop">
-    ${leftLogo ? `<img src="${esc(leftLogo)}" alt="Logo ${foundationSrc ? "Yayasan" : esc(settings.schoolName)}">` : ""}
+    ${leftLogo ? `<img src="${esc(leftLogo)}" alt="Logo ${logoSrc ? esc(settings.schoolName) : "Yayasan"}">` : ""}
     <div class="kop-body">
       ${settings.letterheadHeader ? `<div class="kop-header">${esc(settings.letterheadHeader)}</div>` : ""}
       <div class="kop-name">${esc(settings.schoolName)}</div>
@@ -649,7 +649,7 @@ export function exportReportHtml(settings, rangeLabel, classSummaries, rows) {
       ${settings.letterheadAddress ? `<p class="kop-meta">${esc(settings.letterheadAddress)}</p>` : ""}
       ${settings.letterheadContact ? `<p class="kop-meta">${esc(settings.letterheadContact)}</p>` : ""}
     </div>
-    ${rightLogo ? `<img src="${esc(rightLogo)}" alt="Logo ${esc(settings.schoolName)}">` : needSpacer ? `<div style="width:84px;flex-shrink:0;"></div>` : ""}
+    ${rightLogo ? `<img src="${esc(rightLogo)}" alt="Logo Yayasan">` : needSpacer ? `<div style="width:84px;flex-shrink:0;"></div>` : ""}
   </div>` : ""}
   <header>
     <div>

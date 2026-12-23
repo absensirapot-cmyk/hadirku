@@ -199,9 +199,9 @@ export function AdminView({
           >Simpan Pengaturan Sekolah</button>
         </div>
         <div className="card">
-          <h3>Logo Yayasan, Logo Sekolah, Kop & Jurusan</h3>
+          <h3>Logo Sekolah, Logo Yayasan, Kop & Jurusan</h3>
           <p className="muted" style=${{ fontSize: 12, marginTop: 0 }}>
-            Logo Yayasan tampil di kiri dan Logo Sekolah di kanan pada Kop Surat, Kartu QR Siswa, beranda, serta laporan HTML/cetak PDF.
+            Logo Sekolah tampil di kiri dan Logo Yayasan di kanan pada Kop Surat, Kartu QR Siswa, beranda, serta laporan HTML/cetak PDF.
           </p>
           <${SchoolLetterhead}
             settings=${{
@@ -216,43 +216,7 @@ export function AdminView({
           />
           <div className="two-col" style=${{ marginBottom: 10 }}>
             <div>
-              <strong style=${{ display: "block", fontSize: 13, marginBottom: 6 }}>Logo Yayasan (Kiri)</strong>
-              <div className="btn-row" style=${{ marginBottom: 8 }}>
-                <label className="btn sm" style=${{ cursor: "pointer" }}>
-                  Upload Logo Yayasan
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    hidden
-                    onChange=${async (e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = "";
-                      if (!file) return;
-                      try {
-                        const dataUrl = await compressLogoFile(file, 192);
-                        setFoundationLogoDataUrl(dataUrl);
-                        onNotify("Logo yayasan siap disimpan.");
-                      } catch (err) {
-                        onNotify(err?.message || "Gagal memuat logo yayasan.");
-                      }
-                    }}
-                  />
-                </label>
-                ${foundationLogoDataUrl && html`
-                  <button className="btn sm danger" onClick=${() => setFoundationLogoDataUrl("")}>Hapus</button>
-                `}
-              </div>
-              <div className="field">
-                <label>URL Logo Yayasan (opsional, https://)</label>
-                <input
-                  value=${foundationLogoDataUrl.startsWith("data:") ? "" : foundationLogoDataUrl}
-                  onInput=${(e) => setFoundationLogoDataUrl(e.target.value.trim())}
-                  placeholder=${foundationLogoDataUrl.startsWith("data:") ? "Logo terunggah dari file" : "https://yayasan.sch.id/logo.png"}
-                />
-              </div>
-            </div>
-            <div>
-              <strong style=${{ display: "block", fontSize: 13, marginBottom: 6 }}>Logo Sekolah (Kanan)</strong>
+              <strong style=${{ display: "block", fontSize: 13, marginBottom: 6 }}>Logo Sekolah (Kiri)</strong>
               <div className="btn-row" style=${{ marginBottom: 8 }}>
                 <label className="btn sm" style=${{ cursor: "pointer" }}>
                   Upload Logo Sekolah
@@ -284,6 +248,42 @@ export function AdminView({
                   value=${logoDataUrl.startsWith("data:") ? "" : logoDataUrl}
                   onInput=${(e) => setLogoDataUrl(e.target.value.trim())}
                   placeholder=${logoDataUrl.startsWith("data:") ? "Logo terunggah dari file" : "https://sekolah.sch.id/logo.png"}
+                />
+              </div>
+            </div>
+            <div>
+              <strong style=${{ display: "block", fontSize: 13, marginBottom: 6 }}>Logo Yayasan (Kanan)</strong>
+              <div className="btn-row" style=${{ marginBottom: 8 }}>
+                <label className="btn sm" style=${{ cursor: "pointer" }}>
+                  Upload Logo Yayasan
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    hidden
+                    onChange=${async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      try {
+                        const dataUrl = await compressLogoFile(file, 192);
+                        setFoundationLogoDataUrl(dataUrl);
+                        onNotify("Logo yayasan siap disimpan.");
+                      } catch (err) {
+                        onNotify(err?.message || "Gagal memuat logo yayasan.");
+                      }
+                    }}
+                  />
+                </label>
+                ${foundationLogoDataUrl && html`
+                  <button className="btn sm danger" onClick=${() => setFoundationLogoDataUrl("")}>Hapus</button>
+                `}
+              </div>
+              <div className="field">
+                <label>URL Logo Yayasan (opsional, https://)</label>
+                <input
+                  value=${foundationLogoDataUrl.startsWith("data:") ? "" : foundationLogoDataUrl}
+                  onInput=${(e) => setFoundationLogoDataUrl(e.target.value.trim())}
+                  placeholder=${foundationLogoDataUrl.startsWith("data:") ? "Logo terunggah dari file" : "https://yayasan.sch.id/logo.png"}
                 />
               </div>
             </div>

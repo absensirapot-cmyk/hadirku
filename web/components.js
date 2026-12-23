@@ -19,6 +19,50 @@ export function AttendanceRing({ percent, label = "Hadir" }) {
   `;
 }
 
+export function NavIcon({ name, active = false, size = 22 }) {
+  const stroke = active ? "currentColor" : "currentColor";
+  const sw = active ? 2.2 : 1.85;
+  const props = {
+    width: size,
+    height: size,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke,
+    strokeWidth: sw,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    "aria-hidden": "true"
+  };
+  switch (name) {
+    case "home":
+      return html`<svg ...${props}><path d="M3 10.5 12 3l9 7.5" /><path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5" /></svg>`;
+    case "checkin":
+      return html`<svg ...${props}><path d="M4 8V6a2 2 0 0 1 2-2h2" /><path d="M20 8V6a2 2 0 0 0-2-2h-2" /><path d="M4 16v2a2 2 0 0 0 2 2h2" /><path d="M20 16v2a2 2 0 0 1-2 2h-2" /><path d="M7 12h10" /><rect x="8.5" y="8.5" width="7" height="7" rx="1" strokeDasharray="2 2" /></svg>`;
+    case "panel":
+      return html`<svg ...${props}><path d="M12 3l7 3v5c0 4.8-3 8.2-7 10-4-1.8-7-5.2-7-10V6l7-3Z" /><path d="m9 12 2 2 4-4" /></svg>`;
+    case "reports":
+      return html`<svg ...${props}><path d="M4 20V10" /><path d="M10 20V4" /><path d="M16 20v-7" /><path d="M22 20H2" /></svg>`;
+    case "history":
+      return html`<svg ...${props}><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3 2" /></svg>`;
+    case "qr":
+      return html`<svg ...${props}><rect x="3" y="3" width="7" height="7" rx="1.2" /><rect x="14" y="3" width="7" height="7" rx="1.2" /><rect x="3" y="14" width="7" height="7" rx="1.2" /><path d="M14 14h3v3h-3z" /><path d="M20 14v1" /><path d="M14 20h1" /><path d="M18 18h3v3h-3z" /></svg>`;
+    case "exam":
+      return html`<svg ...${props}><rect x="3" y="4" width="18" height="17" rx="2.2" /><path d="M8 2v4M16 2v4M3 9h18" /><path d="M8 13h8M8 17h5" /></svg>`;
+    case "profile":
+      return html`<svg ...${props}><circle cx="12" cy="8" r="4" /><path d="M4 20c1.6-3.8 4.4-6 8-6s6.4 2.2 8 6" /></svg>`;
+    case "logout":
+      return html`<svg ...${props}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="m16 17 5-5-5-5" /><path d="M21 12H9" /></svg>`;
+    case "printer":
+      return html`<svg ...${props}><path d="M6 9V3h12v6" /><rect x="3" y="9" width="18" height="9" rx="2" /><path d="M6 15h12v6H6z" /></svg>`;
+    case "filter":
+      return html`<svg ...${props}><path d="M3 5h18l-7 8v6l-4-2v-4L3 5Z" /></svg>`;
+    case "menu":
+      return html`<svg ...${props}><circle cx="12" cy="5" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="12" cy="19" r="1.5" /></svg>`;
+    default:
+      return html`<svg ...${props}><circle cx="12" cy="12" r="9" /></svg>`;
+  }
+}
+
 export function SchoolLogo({ logoDataUrl, schoolName = "HadirKu", size = 38, rounded = 11, fallbackText = "H" }) {
   const safe = safeLogoSrc(logoDataUrl);
   if (safe) {

@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Html
@@ -64,6 +65,8 @@ import com.example.ui.components.QrCardDialog
 import com.example.ui.components.StatusBadge
 import com.example.util.CsvAndReportUtils
 import com.example.util.QrAndGeoUtils
+import com.example.util.firstDayOfMonthKey
+import com.example.util.showDateKeyPicker
 import java.util.Locale
 
 @Composable
@@ -112,19 +115,42 @@ fun WalasScreen(
     val alpa = todayClassRecords.count { it.parsedStatus == AttendanceStatus.ALPA }
     val presentPct = if (classStudents.isEmpty()) 0f else ((hadir + terlambat).toFloat() / classStudents.size.toFloat())
 
-    val monthRecords = remember(records, activeClass) {
-        CsvAndReportUtils.filterRecordsByRange(
+    var exportRange by remember { mutableStateOf(ReportRange.MONTH) }
+    var customStart by remember { mutableStateOf(firstDayOfMonthKey()) }
+    var customEnd by remember { mutableStateOf(QrAndGeoUtils.todayDateKey()) }
+    var exportStatus by remember { mutableStateOf<AttendanceStatus?>(null) }
+
+    val rangeLabel = remember(exportRange, customStart, customEnd) {
+        CsvAndReportUtils.buildRangeLabel(exportRange, customStart, customEnd)
+    }
+    val filterSummary = remember(activeClass, exportStatus) {
+        buildList {
+            add("Kelas: $activeClass")
+            exportStatus?.let { add("Status: ${it.label}") }
+        }.joinToString(" • ")
+    }
+
+    val filteredExportRecords = remember(records, activeClass, exportRange, customStart, customEnd, exportStatus) {
+        val byRange = CsvAndReportUtils.filterRecordsByRange(
             records.filter { it.className == activeClass },
-            ReportRange.MONTH
+            exportRange,
+            customStart,
+            customEnd
         )
+        CsvAndReportUtils.filterRecordsByStatus(byRange, exportStatus)
     }
     val exportCsvLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/csv")
     ) { uri ->
         if (uri != null) {
             try {
-                val rows = CsvAndReportUtils.buildStudentReportRows(classStudents, monthRecords)
-                val csv = CsvAndReportUtils.exportReportCsv(ReportRange.MONTH, rows)
+                val rows = CsvAndReportUtils.buildStudentReportRows(classStudents, filteredExportRecords)
+                val csv = CsvAndReportUtils.exportReportCsv(
+                    range = exportRange,
+                    rows = rows,
+                    rangeLabelOverride = rangeLabel,
+                    filterSummary = filterSummary
+                )
                 context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(csv) }
                 onNotify("Laporan kelas $activeClass diekspor ke CSV.")
             } catch (e: Exception) {
@@ -137,9 +163,16 @@ fun WalasScreen(
     ) { uri ->
         if (uri != null) {
             try {
-                val rows = CsvAndReportUtils.buildStudentReportRows(classStudents, monthRecords)
-                val summary = CsvAndReportUtils.buildClassSummaries(classStudents, monthRecords)
-                val html = CsvAndReportUtils.exportReportHtml(settings, ReportRange.MONTH, summary, rows)
+                val rows = CsvAndReportUtils.buildStudentReportRows(classStudents, filteredExportRecords)
+                val summary = CsvAndReportUtils.buildClassSummaries(classStudents, filteredExportRecords)
+                val html = CsvAndReportUtils.exportReportHtml(
+                    settings = settings,
+                    range = exportRange,
+                    classSummaries = summary,
+                    rows = rows,
+                    rangeLabelOverride = rangeLabel,
+                    filterSummary = filterSummary
+                )
                 context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(html) }
                 onNotify("Laporan Web kelas $activeClass diekspor ke HTML.")
             } catch (e: Exception) {
@@ -222,6 +255,69 @@ fun WalasScreen(
         }
 
         Spacer(Modifier.height(10.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(ReportRange.entries) { r ->
+                FilterChip(
+                    selected = exportRange == r,
+                    onClick = { exportRange = r },
+                    label = { Text(r.label, maxLines = 1, softWrap = false) }
+                )
+            }
+        }
+        if (exportRange == ReportRange.CUSTOM) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedButton(
+                    onClick = { showDateKeyPicker(context, customStart) { customStart = it } },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Icon(Icons.Rounded.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "Dari: ${CsvAndReportUtils.formatShortDateId(customStart)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                OutlinedButton(
+                    onClick = { showDateKeyPicker(context, customEnd) { customEnd = it } },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Icon(Icons.Rounded.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "Sampai: ${CsvAndReportUtils.formatShortDateId(customEnd)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            item {
+                FilterChip(
+                    selected = exportStatus == null,
+                    onClick = { exportStatus = null },
+                    label = { Text("Semua Status", maxLines = 1, softWrap = false) }
+                )
+            }
+            items(AttendanceStatus.entries) { st ->
+                FilterChip(
+                    selected = exportStatus == st,
+                    onClick = { exportStatus = st },
+                    label = { Text(st.label, maxLines = 1, softWrap = false) }
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()

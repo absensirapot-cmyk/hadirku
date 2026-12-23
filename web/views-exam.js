@@ -138,28 +138,64 @@ export function ExamSchedulesManager({
 }) {
   const [titleFilter, setTitleFilter] = useState("Semua");
   const [clsFilter, setClsFilter] = useState("Semua");
+  const [roomFilter, setRoomFilter] = useState("Semua");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [studentQuery, setStudentQuery] = useState("");
   const [modal, setModal] = useState(null);
 
   const examTitles = useMemo(
     () => ["Semua", ...Array.from(new Set((examSchedules || []).map((e) => e.examTitle).filter(Boolean))).sort()],
     [examSchedules]
   );
+  const rooms = useMemo(
+    () => [
+      "Semua",
+      ...Array.from(
+        new Set([
+          ...(examSchedules || []).map((e) => e.room),
+          ...(students || []).map((s) => s.examRoom)
+        ].filter(Boolean))
+      ).sort()
+    ],
+    [examSchedules, students]
+  );
   const filtered = useMemo(() => {
     return (examSchedules || []).filter((e) => {
       const okT = titleFilter === "Semua" || e.examTitle === titleFilter;
       const okC = clsFilter === "Semua" || e.className === clsFilter || e.className === "Semua Kelas";
-      return okT && okC;
+      const okR = roomFilter === "Semua" || e.room === roomFilter;
+      const okD = (!dateFrom || (e.dateKey || "") >= dateFrom) && (!dateTo || (e.dateKey || "") <= dateTo);
+      return okT && okC && okR && okD;
     });
-  }, [examSchedules, titleFilter, clsFilter]);
+  }, [examSchedules, titleFilter, clsFilter, roomFilter, dateFrom, dateTo]);
 
-  const studentsInFilter = useMemo(
-    () => (clsFilter === "Semua" ? students : students.filter((s) => s.className === clsFilter)),
-    [students, clsFilter]
-  );
+  const studentsInFilter = useMemo(() => {
+    const q = studentQuery.trim().toLowerCase();
+    return (students || []).filter((s) => {
+      const okC = clsFilter === "Semua" || s.className === clsFilter;
+      const okR =
+        roomFilter === "Semua" ||
+        (s.examRoom || "").trim().toLowerCase() === roomFilter.toLowerCase() ||
+        (!s.examRoom && filtered.some((sc) => sc.className === "Semua Kelas" || sc.className === s.className));
+      const okQ =
+        !q ||
+        (s.name || "").toLowerCase().includes(q) ||
+        (s.nis || "").toLowerCase().includes(q) ||
+        (s.examNumber || "").toLowerCase().includes(q);
+      return okC && okR && okQ;
+    });
+  }, [students, clsFilter, roomFilter, studentQuery, filtered]);
+
+  const hasFilter = titleFilter !== "Semua" || clsFilter !== "Semua" || roomFilter !== "Semua" || Boolean(dateFrom) || Boolean(dateTo) || Boolean(studentQuery.trim());
 
   const exportBatch = () => {
     if (!studentsInFilter.length) return onNotify("Tidak ada siswa untuk dicetak.");
-    const htmlStr = exportExamCardsHtml(studentsInFilter, examSchedules, settings, titleFilter);
+    const htmlStr = exportExamCardsHtml(studentsInFilter, examSchedules, settings, titleFilter, {
+      dateFrom,
+      dateTo,
+      roomFilter
+    });
     const label = clsFilter === "Semua" ? "semua_kelas" : clsFilter.replace(/\s+/g, "_");
     downloadText(`kartu_ujian_${label}.html`, htmlStr, "text/html;charset=utf-8");
     onNotify(`Kartu ujian HTML untuk ${studentsInFilter.length} siswa diunduh.`);
@@ -171,7 +207,7 @@ export function ExamSchedulesManager({
         <div style=${{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
           <div>
             <strong>Cetak Kartu Ujian Massal (${studentsInFilter.length} Siswa)</strong>
-            <div className="muted" style=${{ fontSize: 12 }}>Berisi Kop (Logo Sekolah kiri, Yayasan kanan), Identitas Siswa, Ruang, QR & Jadwal Ujian sesuai kelas.</div>
+            <div className="muted" style=${{ fontSize: 12 }}>Berisi Kop (Logo Sekolah kiri, Yayasan kanan), Identitas Siswa, Ruang, QR & Jadwal Ujian sesuai filter.</div>
           </div>
           <div className="btn-row">
             <button className="btn sm" disabled=${!studentsInFilter.length} onClick=${exportBatch}>Unduh Kartu Ujian (HTML/PDF)</button>
@@ -183,15 +219,53 @@ export function ExamSchedulesManager({
       </div>
 
       <div className="card">
-        <div className="btn-row" style=${{ marginBottom: 12 }}>
+        <div className="btn-row" style=${{ justifyContent: "space-between", marginBottom: 10 }}>
           <button className="btn sm" onClick=${() => setModal({ existing: null })}>+ Tambah Jadwal Ujian</button>
-          <select value=${titleFilter} onChange=${(e) => setTitleFilter(e.target.value)} style=${{ minHeight: 36, borderRadius: 10, border: "1px solid var(--border)", padding: "6px 10px" }}>
-            ${examTitles.map((t) => html`<option key=${t} value=${t}>${t === "Semua" ? "Semua Jenis Ujian" : t}</option>`)}
-          </select>
-          <select value=${clsFilter} onChange=${(e) => setClsFilter(e.target.value)} style=${{ minHeight: 36, borderRadius: 10, border: "1px solid var(--border)", padding: "6px 10px" }}>
-            <option value="Semua">Semua Kelas</option>
-            ${classes.map((c) => html`<option key=${c} value=${c}>${c}</option>`)}
-          </select>
+          ${hasFilter && html`
+            <button className="btn sm outline" onClick=${() => {
+              setTitleFilter("Semua");
+              setClsFilter("Semua");
+              setRoomFilter("Semua");
+              setDateFrom("");
+              setDateTo("");
+              setStudentQuery("");
+            }}>Reset Filter</button>
+          `}
+        </div>
+
+        <div className="filter-panel-title">Filter & Rentang Cetak Ujian</div>
+        <div className="filter-grid" style=${{ marginBottom: 14 }}>
+          <div className="field" style=${{ marginBottom: 0 }}>
+            <label>Jenis Ujian</label>
+            <select value=${titleFilter} onChange=${(e) => setTitleFilter(e.target.value)}>
+              ${examTitles.map((t) => html`<option key=${t} value=${t}>${t === "Semua" ? "Semua Jenis Ujian" : t}</option>`)}
+            </select>
+          </div>
+          <div className="field" style=${{ marginBottom: 0 }}>
+            <label>Kelas</label>
+            <select value=${clsFilter} onChange=${(e) => setClsFilter(e.target.value)}>
+              <option value="Semua">Semua Kelas</option>
+              ${classes.map((c) => html`<option key=${c} value=${c}>${c}</option>`)}
+            </select>
+          </div>
+          <div className="field" style=${{ marginBottom: 0 }}>
+            <label>Ruang Ujian</label>
+            <select value=${roomFilter} onChange=${(e) => setRoomFilter(e.target.value)}>
+              ${rooms.map((rm) => html`<option key=${rm} value=${rm}>${rm === "Semua" ? "Semua Ruang" : rm}</option>`)}
+            </select>
+          </div>
+          <div className="field" style=${{ marginBottom: 0 }}>
+            <label>Dari Tanggal</label>
+            <input type="date" value=${dateFrom} onInput=${(e) => setDateFrom(e.target.value)} />
+          </div>
+          <div className="field" style=${{ marginBottom: 0 }}>
+            <label>Sampai Tanggal</label>
+            <input type="date" value=${dateTo} onInput=${(e) => setDateTo(e.target.value)} />
+          </div>
+          <div className="field" style=${{ marginBottom: 0 }}>
+            <label>Cari Siswa (Cetak)</label>
+            <input value=${studentQuery} onInput=${(e) => setStudentQuery(e.target.value)} placeholder="Nama, NIPD, No. Peserta..." />
+          </div>
         </div>
 
         <div className="table-wrap">
@@ -322,13 +396,22 @@ function ExamScheduleFormModal({ existing, subjects, teachers, classes, busy, on
 
 export function ExamCardContent({ student, settings, examSchedules, examTitleFilter = "Semua", onNotify }) {
   const [selectedTitle, setSelectedTitle] = useState(examTitleFilter || "Semua");
+  const [roomFilter, setRoomFilter] = useState("Semua");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [showFilters, setShowFilters] = useState(false);
+
   const titles = useMemo(
     () => ["Semua", ...Array.from(new Set((examSchedules || []).map((e) => e.examTitle).filter(Boolean))).sort()],
     [examSchedules]
   );
+  const rooms = useMemo(
+    () => ["Semua", ...Array.from(new Set((examSchedules || []).map((e) => e.room).filter(Boolean))).sort()],
+    [examSchedules]
+  );
   const stuSchedules = useMemo(
-    () => getSchedulesForStudent(examSchedules, student, selectedTitle),
-    [examSchedules, student, selectedTitle]
+    () => getSchedulesForStudent(examSchedules, student, selectedTitle, { dateFrom, dateTo, roomFilter }),
+    [examSchedules, student, selectedTitle, dateFrom, dateTo, roomFilter]
   );
   const room = deriveStudentExamRoom(student, stuSchedules);
   const examNo = deriveStudentExamNumber(student);
@@ -337,15 +420,41 @@ export function ExamCardContent({ student, settings, examSchedules, examTitleFil
 
   return html`
     <div>
-      ${titles.length > 1 && html`
-        <div className="chip-row no-print">
-          ${titles.map((t) => html`
-            <button key=${t} className=${`chip ${selectedTitle === t ? "active" : ""}`} onClick=${() => setSelectedTitle(t)}>
-              ${t === "Semua" ? "Semua Jadwal" : t}
-            </button>
-          `)}
+      <div className="no-print" style=${{ marginBottom: 10 }}>
+        <div style=${{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+          ${titles.length > 1
+            ? html`<div className="chip-row" style=${{ marginBottom: 0 }}>
+                ${titles.map((t) => html`
+                  <button key=${t} className=${`chip ${selectedTitle === t ? "active" : ""}`} onClick=${() => setSelectedTitle(t)}>
+                    ${t === "Semua" ? "Semua Jadwal" : t}
+                  </button>
+                `)}
+              </div>`
+            : html`<span className="muted" style=${{ fontSize: 12 }}>Filter jadwal cetak</span>`}
+          <button className="btn sm outline" onClick=${() => setShowFilters((v) => !v)}>
+            ${showFilters ? "Tutup Filter" : "Filter Tanggal & Ruang"}
+          </button>
         </div>
-      `}
+
+        ${showFilters && html`
+          <div className="filter-grid" style=${{ background: "var(--surface-alt)", padding: 12, borderRadius: 12 }}>
+            <div className="field" style=${{ marginBottom: 0 }}>
+              <label>Dari Tanggal</label>
+              <input type="date" value=${dateFrom} onInput=${(e) => setDateFrom(e.target.value)} />
+            </div>
+            <div className="field" style=${{ marginBottom: 0 }}>
+              <label>Sampai Tanggal</label>
+              <input type="date" value=${dateTo} onInput=${(e) => setDateTo(e.target.value)} />
+            </div>
+            <div className="field" style=${{ marginBottom: 0 }}>
+              <label>Ruang Ujian</label>
+              <select value=${roomFilter} onChange=${(e) => setRoomFilter(e.target.value)}>
+                ${rooms.map((rm) => html`<option key=${rm} value=${rm}>${rm === "Semua" ? "Semua Ruang" : rm}</option>`)}
+              </select>
+            </div>
+          </div>
+        `}
+      </div>
 
       <div className="exam-preview">
         <${SchoolLetterhead} settings=${settings} />
@@ -381,7 +490,7 @@ export function ExamCardContent({ student, settings, examSchedules, examTitleFil
                   <td>${sc.proctorName || "-"}</td>
                 </tr>
               `)}
-              ${!stuSchedules.length && html`<tr><td colSpan="5" className="muted">Belum ada jadwal ujian untuk kelas ${student.className}.</td></tr>`}
+              ${!stuSchedules.length && html`<tr><td colSpan="5" className="muted">Belum ada jadwal ujian yang cocok untuk kelas ${student.className}.</td></tr>`}
             </tbody>
           </table>
         </div>
@@ -391,7 +500,11 @@ export function ExamCardContent({ student, settings, examSchedules, examTitleFil
         <button
           className="btn"
           onClick=${() => {
-            const htmlStr = exportExamCardsHtml([student], examSchedules, settings, selectedTitle);
+            const htmlStr = exportExamCardsHtml([student], examSchedules, settings, selectedTitle, {
+              dateFrom,
+              dateTo,
+              roomFilter
+            });
             const safeName = String(student.nis || "siswa").replace(/[^A-Za-z0-9_-]/g, "_");
             downloadText(`kartu_ujian_${safeName}.html`, htmlStr, "text/html;charset=utf-8");
             if (onNotify) onNotify("Kartu Ujian HTML diunduh. Buka file lalu pilih Cetak / Simpan PDF.");

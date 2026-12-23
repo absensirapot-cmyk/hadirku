@@ -22,11 +22,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Book
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EventNote
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AlertDialog
@@ -64,8 +66,10 @@ import com.example.data.Subject
 import com.example.data.Teacher
 import com.example.ui.components.ExamCardDialog
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.util.CsvAndReportUtils
 import com.example.util.ExamCardHtmlUtils
 import com.example.util.QrAndGeoUtils
+import com.example.util.showDateKeyPicker
 
 @Composable
 fun AdminSubjectsSection(
@@ -417,6 +421,10 @@ fun AdminExamSchedulesSection(
     val context = LocalContext.current
     var titleFilter by remember { mutableStateOf("Semua") }
     var classFilter by remember { mutableStateOf("Semua") }
+    var roomFilter by remember { mutableStateOf("Semua") }
+    var dateFrom by remember { mutableStateOf("") }
+    var dateTo by remember { mutableStateOf("") }
+    var studentQuery by remember { mutableStateOf("") }
     var showForm by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ExamSchedule?>(null) }
     var deleteTarget by remember { mutableStateOf<ExamSchedule?>(null) }
@@ -426,16 +434,39 @@ fun AdminExamSchedulesSection(
         listOf("Semua") + examSchedules.map { it.examTitle }.filter { it.isNotBlank() }.distinct().sorted()
     }
     val classes = remember(availableClasses) { listOf("Semua") + availableClasses }
+    val rooms = remember(examSchedules, students) {
+        val fromSchedules = examSchedules.map { it.room.trim() }.filter { it.isNotEmpty() }
+        val fromStudents = students.mapNotNull { it.examRoom?.trim() }.filter { it.isNotEmpty() }
+        listOf("Semua") + (fromSchedules + fromStudents).distinct().sorted()
+    }
 
-    val filtered = remember(examSchedules, titleFilter, classFilter) {
+    val hasFilter = titleFilter != "Semua" ||
+        classFilter != "Semua" ||
+        roomFilter != "Semua" ||
+        dateFrom.isNotBlank() ||
+        dateTo.isNotBlank() ||
+        studentQuery.isNotBlank()
+
+    val filtered = remember(examSchedules, titleFilter, classFilter, roomFilter, dateFrom, dateTo) {
+        val rawFrom = dateFrom.trim()
+        val rawTo = dateTo.trim()
+        val (fromKey, toKey) = if (rawFrom.isNotEmpty() && rawTo.isNotEmpty() && rawFrom > rawTo) rawTo to rawFrom else rawFrom to rawTo
         examSchedules.filter { sc ->
             val okT = titleFilter == "Semua" || sc.examTitle == titleFilter
             val okC = classFilter == "Semua" || sc.className == classFilter || sc.className == "Semua Kelas"
-            okT && okC
+            val okR = roomFilter == "Semua" || sc.room.equals(roomFilter, ignoreCase = true)
+            val okD = (fromKey.isEmpty() || sc.dateKey >= fromKey) && (toKey.isEmpty() || sc.dateKey <= toKey)
+            okT && okC && okR && okD
         }
     }
-    val studentsInFilter = remember(students, classFilter) {
-        if (classFilter == "Semua") students else students.filter { it.className == classFilter }
+    val studentsInFilter = remember(students, classFilter, roomFilter, studentQuery) {
+        val q = studentQuery.trim().lowercase()
+        students.filter { st ->
+            val okC = classFilter == "Semua" || st.className == classFilter
+            val okR = roomFilter == "Semua" || st.examRoom.isNullOrBlank() || st.examRoom.equals(roomFilter, ignoreCase = true)
+            val okQ = q.isEmpty() || st.name.lowercase().contains(q) || st.nis.lowercase().contains(q) || st.nisn.orEmpty().lowercase().contains(q)
+            okC && okR && okQ
+        }
     }
 
     val batchFileName = remember(classFilter) {
@@ -451,7 +482,10 @@ fun AdminExamSchedulesSection(
                     students = studentsInFilter,
                     schedules = examSchedules,
                     settings = settings,
-                    examTitleFilter = titleFilter
+                    examTitleFilter = titleFilter,
+                    dateFrom = dateFrom,
+                    dateTo = dateTo,
+                    roomFilter = roomFilter
                 )
                 context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(html) }
                 onNotify("Kartu Ujian HTML untuk ${studentsInFilter.size} siswa disimpan ($batchFileName).")
@@ -542,6 +576,89 @@ fun AdminExamSchedulesSection(
                         onClick = { classFilter = cls },
                         label = { Text(cls, maxLines = 1, softWrap = false) }
                     )
+                }
+            }
+        }
+        if (rooms.size > 1) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(rooms) { rm ->
+                    FilterChip(
+                        selected = roomFilter == rm,
+                        onClick = { roomFilter = rm },
+                        label = { Text(if (rm == "Semua") "Semua Ruang" else rm, maxLines = 1, softWrap = false) }
+                    )
+                }
+            }
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            OutlinedButton(
+                onClick = { showDateKeyPicker(context, dateFrom.ifBlank { QrAndGeoUtils.todayDateKey() }) { dateFrom = it } },
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f).height(48.dp).testTag("exam_date_from_button")
+            ) {
+                Icon(Icons.Rounded.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = if (dateFrom.isBlank()) "Dari Tgl" else CsvAndReportUtils.formatShortDateId(dateFrom),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            OutlinedButton(
+                onClick = { showDateKeyPicker(context, dateTo.ifBlank { QrAndGeoUtils.todayDateKey() }) { dateTo = it } },
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f).height(48.dp).testTag("exam_date_to_button")
+            ) {
+                Icon(Icons.Rounded.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = if (dateTo.isBlank()) "Sampai Tgl" else CsvAndReportUtils.formatShortDateId(dateTo),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            OutlinedTextField(
+                value = studentQuery,
+                onValueChange = { studentQuery = it },
+                placeholder = { Text("Cari siswa (cetak massal)...") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                trailingIcon = {
+                    if (studentQuery.isNotEmpty()) {
+                        IconButton(onClick = { studentQuery = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Hapus pencarian")
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f).testTag("exam_student_search_input")
+            )
+            if (hasFilter) {
+                IconButton(
+                    onClick = {
+                        titleFilter = "Semua"
+                        classFilter = "Semua"
+                        roomFilter = "Semua"
+                        dateFrom = ""
+                        dateTo = ""
+                        studentQuery = ""
+                    },
+                    modifier = Modifier.testTag("exam_reset_filter_button")
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Reset filter")
                 }
             }
         }

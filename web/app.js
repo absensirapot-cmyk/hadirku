@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "https://esm.sh/react@18.3.1";
 import { createRoot } from "https://esm.sh/react-dom@18.3.1/client";
-import { JoinSchoolModal, QrCardModal, SchoolLogo, html } from "./components.js";
+import { JoinSchoolModal, NavIcon, QrCardModal, SchoolLogo, html } from "./components.js";
 import {
   DEFAULT_META,
   DEFAULT_SETTINGS,
@@ -61,6 +61,7 @@ function App() {
   const [selectedClass, setSelectedClass] = useState(DISTINCT_CLASSES[0]);
   const [busy, setBusy] = useState(false);
   const [showJoin, setShowJoin] = useState(false);
+  const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [qrStudent, setQrStudent] = useState(null);
   const [examCardTarget, setExamCardTarget] = useState(null);
   const [toastMsg, setToastMsg] = useState("");
@@ -238,23 +239,23 @@ function App() {
 
   const navItems = ws.isStudentPortal
     ? [
-        { id: "home", label: "Beranda" },
-        { id: "qr", label: "Kartu QR" },
-        { id: "exam", label: "Ujian" },
-        { id: "profile", label: "Profil" }
+        { id: "home", label: "Beranda", icon: "home" },
+        { id: "qr", label: "Kartu QR", icon: "qr" },
+        { id: "exam", label: "Ujian", icon: "exam" },
+        { id: "profile", label: "Profil", icon: "profile" }
       ]
     : ws.canViewReports
     ? [
-        { id: "home", label: "Beranda" },
-        { id: "checkin", label: "Absen" },
-        { id: "panel", label: effectiveMode === "ADMIN" ? "Admin" : "Walas" },
-        { id: "reports", label: "Laporan" },
-        { id: "history", label: "Riwayat" }
+        { id: "home", label: "Beranda", icon: "home" },
+        { id: "checkin", label: "Absen", icon: "checkin" },
+        { id: "panel", label: effectiveMode === "ADMIN" ? "Admin" : "Walas", icon: "panel" },
+        { id: "reports", label: "Laporan", icon: "reports" },
+        { id: "history", label: "Riwayat", icon: "history" }
       ]
     : [
-        { id: "home", label: "Beranda" },
-        { id: "checkin", label: "Absen" },
-        { id: "history", label: "Riwayat" }
+        { id: "home", label: "Beranda", icon: "home" },
+        { id: "checkin", label: "Absen", icon: "checkin" },
+        { id: "history", label: "Riwayat", icon: "history" }
       ];
 
   const activeTab = navItems.some((n) => n.id === tab) ? tab : "home";
@@ -279,7 +280,8 @@ function App() {
 
         ${navItems.map((n) => html`
           <button key=${n.id} className=${`nav-btn ${activeTab === n.id ? "active" : ""}`} onClick=${() => setTab(n.id)}>
-            ${n.label}
+            <${NavIcon} name=${n.icon} active=${activeTab === n.id} size=${20} />
+            <span>${n.label}</span>
           </button>
         `)}
 
@@ -294,6 +296,31 @@ function App() {
           <button className="btn danger sm" onClick=${logoutGoogle}>Keluar Akun</button>
         </div>
       </aside>
+
+      <header className="mobile-topbar no-print">
+        <div className="mobile-topbar-brand">
+          <${SchoolLogo} logoDataUrl=${settings.logoDataUrl} schoolName=${settings.schoolName} size=${34} rounded=${10} />
+          <div style=${{ minWidth: 0 }}>
+            <strong>HadirKu</strong>
+            <span>${TITLE_LABELS[ws.title] || ws.title} • ${settings.schoolName || "Sekolah"}</span>
+          </div>
+        </div>
+        <div className="mobile-topbar-actions">
+          ${ws.canManageSchool && !ws.isStudentPortal && html`
+            <div className="mobile-mode-pill" role="group" aria-label="Pilih mode panel">
+              <button className=${effectiveMode === "ADMIN" ? "active" : ""} onClick=${() => { setAppMode("ADMIN"); setTab("panel"); }}>Admin</button>
+              <button className=${effectiveMode === "WALAS" ? "active" : ""} onClick=${() => { setAppMode("WALAS"); setTab("panel"); }}>Walas</button>
+            </div>
+          `}
+          <button
+            className="mobile-icon-btn"
+            aria-label="Menu akun"
+            onClick=${() => setShowMobileMenu(true)}
+          >
+            <${NavIcon} name="menu" size=${20} />
+          </button>
+        </div>
+      </header>
 
       <main className="main-area">
         ${ws.isStudentPortal && html`
@@ -427,13 +454,42 @@ function App() {
         `}
       </main>
 
-      <nav className="bottom-nav">
+      <nav className="bottom-nav" aria-label="Navigasi utama">
         ${navItems.map((n) => html`
           <button key=${n.id} className=${`nav-btn ${activeTab === n.id ? "active" : ""}`} onClick=${() => setTab(n.id)}>
-            ${n.label}
+            <span className="nav-icon-pill">
+              <${NavIcon} name=${n.icon} active=${activeTab === n.id} size=${21} />
+            </span>
+            <span className="nav-label">${n.label}</span>
           </button>
         `)}
       </nav>
+
+      ${showMobileMenu && html`
+        <div className="modal-backdrop" onClick=${() => setShowMobileMenu(false)}>
+          <div className="modal" onClick=${(e) => e.stopPropagation()}>
+            <div className="sheet-handle"></div>
+            <h3>Akun & Sekolah</h3>
+            <div className="card soft-primary" style=${{ marginBottom: 14 }}>
+              <strong style=${{ display: "block", fontSize: 15 }}>${ws.officerName}</strong>
+              <span className="muted" style=${{ fontSize: 13 }}>${user.email || ""}</span>
+              <div style=${{ marginTop: 6 }}>
+                <span className="badge IZIN">${TITLE_LABELS[ws.title] || ws.title}</span>
+              </div>
+            </div>
+            <div style=${{ display: "flex", flexDirection: "column", gap: 8 }}>
+              ${ws.isOwner
+                ? html`<button className="btn soft full" onClick=${() => { setShowMobileMenu(false); setShowJoin(true); }}>Gabung Sekolah Lain</button>`
+                : html`<button className="btn outline full" onClick=${() => { setShowMobileMenu(false); runBusy(() => leaveSchool(user, ws), "Keluar dari sekolah."); }}>Keluar dari Sekolah</button>`}
+              <button className="btn danger full" onClick=${() => { setShowMobileMenu(false); logoutGoogle(); }}>
+                <${NavIcon} name="logout" size=${18} />
+                <span>Keluar Akun</span>
+              </button>
+              <button className="btn outline full" onClick=${() => setShowMobileMenu(false)}>Tutup</button>
+            </div>
+          </div>
+        </div>
+      `}
 
       ${showJoin && html`
         <${JoinSchoolModal}

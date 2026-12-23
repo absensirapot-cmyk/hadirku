@@ -16,15 +16,20 @@ export function formatExamDateId(dateKey) {
   }
 }
 
-export function getSchedulesForStudent(schedules, student, examTitleFilter = "") {
+export function getSchedulesForStudent(schedules, student, examTitleFilter = "", opts = {}) {
   const stuClass = String(student?.className || "").trim().toLowerCase();
   const titleFilter = String(examTitleFilter || "").trim().toLowerCase();
+  const dateFrom = String(opts?.dateFrom || "").trim();
+  const dateTo = String(opts?.dateTo || "").trim();
+  const roomFilter = String(opts?.roomFilter || "").trim().toLowerCase();
   return (schedules || [])
     .filter((sc) => {
       const scClass = String(sc.className || "").trim().toLowerCase();
       const classMatch = !scClass || scClass === "semua kelas" || scClass === "semua" || scClass === stuClass;
       const titleMatch = !titleFilter || titleFilter === "semua" || String(sc.examTitle || "").trim().toLowerCase() === titleFilter;
-      return classMatch && titleMatch;
+      const dateMatch = (!dateFrom || (sc.dateKey || "") >= dateFrom) && (!dateTo || (sc.dateKey || "") <= dateTo);
+      const roomMatch = !roomFilter || roomFilter === "semua" || String(sc.room || "").trim().toLowerCase() === roomFilter;
+      return classMatch && titleMatch && dateMatch && roomMatch;
     })
     .sort((a, b) => `${a.dateKey} ${a.startTime}`.localeCompare(`${b.dateKey} ${b.startTime}`));
 }
@@ -157,17 +162,22 @@ function buildSingleCardHtml(student, settings, studentSchedules, examTitle) {
   </section>`;
 }
 
-export function exportExamCardsHtml(studentsList, schedules, settings, examTitleFilter = "") {
+export function exportExamCardsHtml(studentsList, schedules, settings, examTitleFilter = "", opts = {}) {
   const fontStack = resolveFontStack(settings?.fontFamily);
   const fontPct = Math.min(125, Math.max(85, Number(settings?.fontScalePercent) || 100));
   const titleLabel =
     studentsList.length === 1
       ? `Kartu Ujian — ${studentsList[0].name}`
       : `Kartu Ujian (${studentsList.length} Siswa) — ${settings?.schoolName || "Sekolah"}`;
+  const filterParts = [];
+  if (examTitleFilter && examTitleFilter !== "Semua") filterParts.push(`Ujian: ${examTitleFilter}`);
+  if (opts?.dateFrom || opts?.dateTo) filterParts.push(`Tanggal: ${opts.dateFrom || "Awal"} s.d. ${opts.dateTo || "Akhir"}`);
+  if (opts?.roomFilter && opts.roomFilter !== "Semua") filterParts.push(`Ruang: ${opts.roomFilter}`);
+  const filterLine = filterParts.join(" • ");
 
   const cardsHtml = studentsList
     .map((stu) => {
-      const stuScheds = getSchedulesForStudent(schedules, stu, examTitleFilter);
+      const stuScheds = getSchedulesForStudent(schedules, stu, examTitleFilter, opts);
       const effectiveTitle = examTitleFilter && examTitleFilter !== "Semua" ? examTitleFilter : "";
       return buildSingleCardHtml(stu, settings, stuScheds, effectiveTitle);
     })
@@ -224,7 +234,10 @@ export function exportExamCardsHtml(studentsList, schedules, settings, examTitle
 </style>
 </head>
 <body>
-  <div class="toolbar"><button onclick="window.print()">Cetak / Simpan PDF</button></div>
+  <div class="toolbar" style="justify-content:space-between;align-items:center;flex-wrap:wrap;">
+    <div style="font-size:0.84em;color:#41585f;"><strong>${esc(titleLabel)}</strong>${filterLine ? ` • ${esc(filterLine)}` : ""}</div>
+    <button onclick="window.print()">Cetak / Simpan PDF</button>
+  </div>
   ${cardsHtml}
 </body>
 </html>`;

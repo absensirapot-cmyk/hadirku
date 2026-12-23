@@ -4,10 +4,12 @@ import { buildReportData } from "./views-checkin.js";
 import { TITLE_LABELS } from "./firebase-service.js";
 import { DISTINCT_CLASSES } from "./initial-students.js";
 import {
+  buildRangeLabel,
   downloadText,
   exportReportCsv,
   exportReportHtml,
   filterRecordsByRange,
+  filterRecordsByStatus,
   formatDistance,
   initials,
   parseDepartments,
@@ -139,6 +141,11 @@ export function HomeView({ ws, settings, students, records, locationState, onNav
 
 export function WalasView({ settings, students, teachers, records, selectedClass, onSelectClass, onQuickMark, onShowQr, onShowExamCard, onNotify }) {
   const today = todayKey();
+  const [exportRange, setExportRange] = useState("MONTH");
+  const [customStart, setCustomStart] = useState(today.slice(0, 7) + "-01");
+  const [customEnd, setCustomEnd] = useState(today);
+  const [statusFilter, setStatusFilter] = useState("Semua");
+
   const classes = useMemo(
     () => Array.from(new Set([...DISTINCT_CLASSES, ...students.map((s) => s.className)])).sort(),
     [students]
@@ -157,14 +164,25 @@ export function WalasView({ settings, students, teachers, records, selectedClass
   const pct = classStudents.length ? ((hadir + terlambat) / classStudents.length) * 100 : 0;
 
   const exportClass = (type) => {
-    const monthRecs = filterRecordsByRange(records.filter((r) => r.className === activeClass), "MONTH");
-    const { rows, classSummaries } = buildReportData(classStudents, monthRecs);
+    const ranged = filterRecordsByRange(
+      records.filter((r) => r.className === activeClass),
+      exportRange,
+      customStart,
+      customEnd
+    );
+    const filtered = filterRecordsByStatus(ranged, statusFilter);
+    const { rows, classSummaries } = buildReportData(classStudents, filtered);
+    const rLabel = buildRangeLabel(exportRange, customStart, customEnd);
+    const fSum = [
+      `Kelas: ${activeClass}`,
+      statusFilter !== "Semua" ? `Status: ${statusFilter}` : ""
+    ].filter(Boolean).join(" • ");
     if (type === "csv") {
-      downloadText(`rekap_${activeClass.replace(/\s+/g, "_")}.csv`, exportReportCsv("Bulan Ini", rows));
-      onNotify(`CSV kelas ${activeClass} diunduh.`);
+      downloadText(`rekap_${activeClass.replace(/\s+/g, "_")}.csv`, exportReportCsv(rLabel, rows, fSum));
+      onNotify(`CSV kelas ${activeClass} (${rLabel}) diunduh.`);
     } else {
-      downloadText(`laporan_${activeClass.replace(/\s+/g, "_")}.html`, exportReportHtml(settings, `Bulan Ini — ${activeClass}`, classSummaries, rows), "text/html;charset=utf-8");
-      onNotify(`Laporan HTML kelas ${activeClass} diunduh.`);
+      downloadText(`laporan_${activeClass.replace(/\s+/g, "_")}.html`, exportReportHtml(settings, rLabel, classSummaries, rows, fSum), "text/html;charset=utf-8");
+      onNotify(`Laporan HTML kelas ${activeClass} (${rLabel}) diunduh.`);
     }
   };
 
@@ -175,9 +193,36 @@ export function WalasView({ settings, students, teachers, records, selectedClass
           <h2>Panel Wali Kelas</h2>
           <p>${walas ? `Wali Kelas: ${walas.name}` : "Pilih kelas binaan untuk absen cepat & rekap"}</p>
         </div>
-        <div className="btn-row">
+        <div className="btn-row no-print">
           <button className="btn sm soft" onClick=${() => exportClass("csv")}>CSV Kelas</button>
           <button className="btn sm outline" onClick=${() => exportClass("html")}>HTML Kelas</button>
+        </div>
+      </div>
+
+      <div className="card no-print" style=${{ padding: "12px 14px" }}>
+        <div className="filter-panel-title">Filter & Rentang Cetak Kelas</div>
+        <div className="chip-row" style=${{ marginBottom: 8 }}>
+          ${[["TODAY", "Hari Ini"], ["WEEK", "7 Hari"], ["MONTH", "Bulan Ini"], ["ALL", "Semua"], ["CUSTOM", "Rentang"]].map(([id, label]) => html`
+            <button key=${id} className=${`chip ${exportRange === id ? "active" : ""}`} onClick=${() => setExportRange(id)}>${label}</button>
+          `)}
+        </div>
+        <div className="filter-grid">
+          ${exportRange === "CUSTOM" && html`
+            <div className="field" style=${{ marginBottom: 0 }}>
+              <label>Dari Tanggal</label>
+              <input type="date" value=${customStart} onInput=${(e) => setCustomStart(e.target.value)} />
+            </div>
+            <div className="field" style=${{ marginBottom: 0 }}>
+              <label>Sampai Tanggal</label>
+              <input type="date" value=${customEnd} onInput=${(e) => setCustomEnd(e.target.value)} />
+            </div>
+          `}
+          <div className="field" style=${{ marginBottom: 0 }}>
+            <label>Filter Status</label>
+            <select value=${statusFilter} onChange=${(e) => setStatusFilter(e.target.value)}>
+              ${["Semua", "HADIR", "TERLAMBAT", "IZIN", "SAKIT", "ALPA"].map((st) => html`<option key=${st} value=${st}>${st === "Semua" ? "Semua Status" : st}</option>`)}
+            </select>
+          </div>
         </div>
       </div>
 
@@ -229,17 +274,54 @@ export function WalasView({ settings, students, teachers, records, selectedClass
 }
 
 export function ReportsView({ settings, students, records, onNotify }) {
+  const today = todayKey();
   const [range, setRange] = useState("MONTH");
+  const [customStart, setCustomStart] = useState(today.slice(0, 7) + "-01");
+  const [customEnd, setCustomEnd] = useState(today);
   const [clsFilter, setClsFilter] = useState("Semua");
+  const [statusFilter, setStatusFilter] = useState("Semua");
+  const [search, setSearch] = useState("");
+  const [sortBy, setSortBy] = useState("TOTAL_DESC");
 
   const classes = useMemo(() => ["Semua", ...Array.from(new Set(students.map((s) => s.className))).sort()], [students]);
-  const scopedStudents = useMemo(() => (clsFilter === "Semua" ? students : students.filter((s) => s.className === clsFilter)), [students, clsFilter]);
-  const filteredRecs = useMemo(
-    () => filterRecordsByRange(clsFilter === "Semua" ? records : records.filter((r) => r.className === clsFilter), range),
-    [records, range, clsFilter]
-  );
-  const { rows, classSummaries } = useMemo(() => buildReportData(scopedStudents, filteredRecs), [scopedStudents, filteredRecs]);
-  const rangeLabel = { TODAY: "Hari Ini", WEEK: "7 Hari Terakhir", MONTH: "Bulan Ini", ALL: "Semua Periode" }[range];
+  const scopedStudents = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return students.filter((s) => {
+      const okC = clsFilter === "Semua" || s.className === clsFilter;
+      const okQ =
+        !q ||
+        (s.name || "").toLowerCase().includes(q) ||
+        (s.nis || "").toLowerCase().includes(q) ||
+        (s.nisn || "").toLowerCase().includes(q);
+      return okC && okQ;
+    });
+  }, [students, clsFilter, search]);
+
+  const filteredRecs = useMemo(() => {
+    const byClass = clsFilter === "Semua" ? records : records.filter((r) => r.className === clsFilter);
+    const byRange = filterRecordsByRange(byClass, range, customStart, customEnd);
+    return filterRecordsByStatus(byRange, statusFilter);
+  }, [records, range, customStart, customEnd, clsFilter, statusFilter]);
+
+  const { rows: rawRows, classSummaries } = useMemo(() => buildReportData(scopedStudents, filteredRecs), [scopedStudents, filteredRecs]);
+  const rows = useMemo(() => {
+    const arr = [...rawRows];
+    if (sortBy === "PCT_DESC") arr.sort((a, b) => b.pct - a.pct || a.student.name.localeCompare(b.student.name));
+    else if (sortBy === "PCT_ASC") arr.sort((a, b) => a.pct - b.pct || a.student.name.localeCompare(b.student.name));
+    else if (sortBy === "ALPA_DESC") arr.sort((a, b) => b.alpa - a.alpa || a.student.name.localeCompare(b.student.name));
+    else if (sortBy === "NAME_ASC") arr.sort((a, b) => a.student.name.localeCompare(b.student.name));
+    else arr.sort((a, b) => b.total - a.total || a.student.name.localeCompare(b.student.name));
+    return arr;
+  }, [rawRows, sortBy]);
+
+  const rangeLabel = buildRangeLabel(range, customStart, customEnd);
+  const filterSummary = [
+    clsFilter !== "Semua" ? `Kelas: ${clsFilter}` : "Semua Kelas",
+    statusFilter !== "Semua" ? `Status: ${statusFilter}` : "",
+    search.trim() ? `Cari: "${search.trim()}"` : ""
+  ].filter(Boolean).join(" • ");
+
+  const hasCustomFilter = clsFilter !== "Semua" || statusFilter !== "Semua" || search.trim() !== "" || range === "CUSTOM";
 
   const totalH = rows.reduce((a, r) => a + r.hadir, 0);
   const totalT = rows.reduce((a, r) => a + r.terlambat, 0);
@@ -253,26 +335,82 @@ export function ReportsView({ settings, students, records, onNotify }) {
       <div className="page-header">
         <div>
           <h2>Laporan & Persentase</h2>
-          <p>Rekap kehadiran real-time per kelas dan per siswa.</p>
+          <p>Rekap kehadiran real-time dengan filter & rentang tanggal cetak.</p>
         </div>
         <div className="btn-row no-print">
-          <button className="btn sm soft" onClick=${() => { downloadText("laporan_absensi_hadirku.csv", exportReportCsv(rangeLabel, rows)); onNotify("CSV laporan diunduh."); }}>Ekspor CSV</button>
-          <button className="btn sm outline" onClick=${() => { downloadText("laporan_hadirku.html", exportReportHtml(settings, rangeLabel, classSummaries, rows), "text/html;charset=utf-8"); onNotify("Laporan HTML mandiri diunduh."); }}>Web (HTML)</button>
+          <button className="btn sm soft" onClick=${() => { downloadText("laporan_absensi_hadirku.csv", exportReportCsv(rangeLabel, rows, filterSummary)); onNotify("CSV laporan diunduh."); }}>Ekspor CSV</button>
+          <button className="btn sm outline" onClick=${() => { downloadText("laporan_hadirku.html", exportReportHtml(settings, rangeLabel, classSummaries, rows, filterSummary), "text/html;charset=utf-8"); onNotify("Laporan HTML mandiri diunduh."); }}>Web (HTML)</button>
           <button className="btn sm" onClick=${() => window.print()}>Cetak / PDF</button>
         </div>
       </div>
 
       <${SchoolLetterhead} settings=${settings} />
 
-      <div className="chip-row no-print">
-        ${[["TODAY", "Hari Ini"], ["WEEK", "7 Hari"], ["MONTH", "Bulan Ini"], ["ALL", "Semua"]].map(([id, label]) => html`
-          <button key=${id} className=${`chip ${range === id ? "active" : ""}`} onClick=${() => setRange(id)}>${label}</button>
-        `)}
+      <div className="print-only-meta">
+        <strong>Laporan Absensi Siswa</strong> • Periode: ${rangeLabel} • ${filterSummary}
       </div>
-      <div className="chip-row no-print">
-        ${classes.map((c) => html`
-          <button key=${c} className=${`chip ${clsFilter === c ? "active" : ""}`} onClick=${() => setClsFilter(c)}>${c}</button>
-        `)}
+
+      <div className="card no-print">
+        <div style=${{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 10 }}>
+          <div className="filter-panel-title" style=${{ margin: 0 }}>Filter & Rentang Cetak</div>
+          ${hasCustomFilter && html`
+            <button className="btn sm outline" style=${{ minHeight: 32, padding: "4px 10px", fontSize: 12 }} onClick=${() => {
+              setRange("MONTH");
+              setClsFilter("Semua");
+              setStatusFilter("Semua");
+              setSearch("");
+              setSortBy("TOTAL_DESC");
+            }}>Reset Filter</button>
+          `}
+        </div>
+
+        <div className="chip-row" style=${{ marginBottom: 10 }}>
+          ${[["TODAY", "Hari Ini"], ["WEEK", "7 Hari"], ["MONTH", "Bulan Ini"], ["ALL", "Semua"], ["CUSTOM", "Rentang Tanggal"]].map(([id, label]) => html`
+            <button key=${id} className=${`chip ${range === id ? "active" : ""}`} onClick=${() => setRange(id)}>${label}</button>
+          `)}
+        </div>
+
+        <div className="filter-grid">
+          ${range === "CUSTOM" && html`
+            <div className="field" style=${{ marginBottom: 0 }}>
+              <label>Dari Tanggal</label>
+              <input type="date" value=${customStart} onInput=${(e) => setCustomStart(e.target.value)} />
+            </div>
+            <div className="field" style=${{ marginBottom: 0 }}>
+              <label>Sampai Tanggal</label>
+              <input type="date" value=${customEnd} onInput=${(e) => setCustomEnd(e.target.value)} />
+            </div>
+          `}
+          <div className="field" style=${{ marginBottom: 0 }}>
+            <label>Filter Kelas</label>
+            <select value=${clsFilter} onChange=${(e) => setClsFilter(e.target.value)}>
+              ${classes.map((c) => html`<option key=${c} value=${c}>${c === "Semua" ? "Semua Kelas" : c}</option>`)}
+            </select>
+          </div>
+          <div className="field" style=${{ marginBottom: 0 }}>
+            <label>Filter Status</label>
+            <select value=${statusFilter} onChange=${(e) => setStatusFilter(e.target.value)}>
+              ${["Semua", "HADIR", "TERLAMBAT", "IZIN", "SAKIT", "ALPA"].map((st) => html`<option key=${st} value=${st}>${st === "Semua" ? "Semua Status" : st}</option>`)}
+            </select>
+          </div>
+          <div className="field" style=${{ marginBottom: 0 }}>
+            <label>Urutkan</label>
+            <select value=${sortBy} onChange=${(e) => setSortBy(e.target.value)}>
+              <option value="TOTAL_DESC">Catatan Terbanyak</option>
+              <option value="PCT_DESC">Persentase Tertinggi</option>
+              <option value="PCT_ASC">Persentase Terendah</option>
+              <option value="ALPA_DESC">Alpa Terbanyak</option>
+              <option value="NAME_ASC">Nama A–Z</option>
+            </select>
+          </div>
+          <div className="field" style=${{ marginBottom: 0 }}>
+            <label>Cari Siswa</label>
+            <input value=${search} onInput=${(e) => setSearch(e.target.value)} placeholder="Nama, NIPD, atau NISN..." />
+          </div>
+        </div>
+        <div className="muted" style=${{ fontSize: 12, marginTop: 10 }}>
+          Menampilkan <strong>${rows.length}</strong> siswa • Periode: <strong>${rangeLabel}</strong> • ${filterSummary}
+        </div>
       </div>
 
       <div className="kpi-grid">

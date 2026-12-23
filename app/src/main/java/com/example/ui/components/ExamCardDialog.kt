@@ -22,10 +22,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.EventNote
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -38,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,8 +66,10 @@ import com.example.data.ExamSchedule
 import com.example.data.SchoolSettings
 import com.example.data.Student
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.util.CsvAndReportUtils
 import com.example.util.ExamCardHtmlUtils
 import com.example.util.QrAndGeoUtils
+import com.example.util.showDateKeyPicker
 
 @Composable
 fun ExamCardDialog(
@@ -139,11 +145,27 @@ fun ExamCardBody(
     val titles = remember(examSchedules) {
         listOf("Semua") + examSchedules.map { it.examTitle }.filter { it.isNotBlank() }.distinct().sorted()
     }
+    val rooms = remember(examSchedules) {
+        listOf("Semua") + examSchedules.map { it.room.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
+    }
     var selectedTitle by remember(initialTitleFilter, titles) {
         mutableStateOf(if (titles.contains(initialTitleFilter)) initialTitleFilter else "Semua")
     }
-    val stuSchedules = remember(examSchedules, student, selectedTitle) {
-        ExamCardHtmlUtils.getSchedulesForStudent(examSchedules, student, selectedTitle)
+    var showFilter by remember { mutableStateOf(false) }
+    var dateFrom by remember { mutableStateOf("") }
+    var dateTo by remember { mutableStateOf("") }
+    var roomFilter by remember { mutableStateOf("Semua") }
+    val hasExtraFilter = dateFrom.isNotBlank() || dateTo.isNotBlank() || roomFilter != "Semua"
+
+    val stuSchedules = remember(examSchedules, student, selectedTitle, dateFrom, dateTo, roomFilter) {
+        ExamCardHtmlUtils.getSchedulesForStudent(
+            schedules = examSchedules,
+            student = student,
+            examTitleFilter = selectedTitle,
+            dateFrom = dateFrom,
+            dateTo = dateTo,
+            roomFilter = roomFilter
+        )
     }
     val room = remember(student, stuSchedules) {
         ExamCardHtmlUtils.deriveStudentExamRoom(student, stuSchedules)
@@ -175,7 +197,10 @@ fun ExamCardBody(
                     students = listOf(student),
                     schedules = examSchedules,
                     settings = settings,
-                    examTitleFilter = selectedTitle
+                    examTitleFilter = selectedTitle,
+                    dateFrom = dateFrom,
+                    dateTo = dateTo,
+                    roomFilter = roomFilter
                 )
                 context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(html) }
                 onNotify("Kartu Ujian HTML disimpan ($safeFileName). Buka file lalu pilih Cetak / Simpan PDF.")
@@ -203,6 +228,96 @@ fun ExamCardBody(
                             )
                         }
                     )
+                }
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            FilterChip(
+                selected = showFilter || hasExtraFilter,
+                onClick = { showFilter = !showFilter },
+                leadingIcon = { Icon(Icons.Rounded.FilterList, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                label = {
+                    Text(
+                        text = if (hasExtraFilter) "Filter Tanggal & Ruang (Aktif)" else "Filter Tanggal & Ruang",
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            )
+            if (hasExtraFilter) {
+                TextButton(
+                    onClick = {
+                        dateFrom = ""
+                        dateTo = ""
+                        roomFilter = "Semua"
+                    }
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Reset")
+                }
+            }
+        }
+
+        if (showFilter) {
+            Card(
+                shape = MaterialTheme.shapes.medium,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(10.dp)
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedButton(
+                            onClick = { showDateKeyPicker(context, dateFrom.ifBlank { QrAndGeoUtils.todayDateKey() }) { dateFrom = it } },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f).height(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (dateFrom.isBlank()) "Dari Tgl" else CsvAndReportUtils.formatShortDateId(dateFrom),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { showDateKeyPicker(context, dateTo.ifBlank { QrAndGeoUtils.todayDateKey() }) { dateTo = it } },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f).height(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (dateTo.isBlank()) "Sampai Tgl" else CsvAndReportUtils.formatShortDateId(dateTo),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (rooms.size > 1) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(rooms) { rm ->
+                                FilterChip(
+                                    selected = roomFilter == rm,
+                                    onClick = { roomFilter = rm },
+                                    label = { Text(if (rm == "Semua") "Semua Ruang" else rm, maxLines = 1, softWrap = false) }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -182,8 +182,10 @@ export function exportTeachersCsv(teachers) {
   return rows.join("\n");
 }
 
-export function exportReportCsv(rangeLabel, reportRows) {
-  const rows = [`Periode: ${rangeLabel}`, "NIPD,NISN,Nama Siswa,Kelas,Hadir,Terlambat,Izin,Sakit,Alpa,Total,Persentase (%)"];
+export function exportReportCsv(rangeLabel, reportRows, filterSummary = "") {
+  const rows = [`Periode: ${rangeLabel}`];
+  if (filterSummary) rows.push(`Filter: ${filterSummary}`);
+  rows.push("NIPD,NISN,Nama Siswa,Kelas,Hadir,Terlambat,Izin,Sakit,Alpa,Total,Persentase (%)");
   reportRows.forEach((r) => {
     rows.push([
       csvEscape(r.student.nis),
@@ -529,7 +531,34 @@ export function initials(name) {
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
-export function filterRecordsByRange(records, range) {
+export function formatShortDateId(dateKey) {
+  if (!dateKey || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return dateKey || "";
+  const [y, m, d] = dateKey.split("-").map(Number);
+  try {
+    return new Date(y, m - 1, d).toLocaleDateString("id-ID", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric"
+    });
+  } catch {
+    return dateKey;
+  }
+}
+
+export function buildRangeLabel(range, customStart = "", customEnd = "") {
+  if (range === "TODAY") return "Hari Ini";
+  if (range === "WEEK") return "7 Hari Terakhir";
+  if (range === "MONTH") return "Bulan Ini";
+  if (range === "CUSTOM") {
+    if (customStart && customEnd) return `${formatShortDateId(customStart)} – ${formatShortDateId(customEnd)}`;
+    if (customStart) return `Mulai ${formatShortDateId(customStart)}`;
+    if (customEnd) return `Sampai ${formatShortDateId(customEnd)}`;
+    return "Rentang Tanggal";
+  }
+  return "Semua Periode";
+}
+
+export function filterRecordsByRange(records, range, customStart = "", customEnd = "") {
   const today = todayKey();
   if (range === "TODAY") return records.filter((r) => r.dateKey === today);
   if (range === "WEEK") {
@@ -542,10 +571,26 @@ export function filterRecordsByRange(records, range) {
     const prefix = today.slice(0, 7);
     return records.filter((r) => (r.dateKey || "").startsWith(prefix));
   }
+  if (range === "CUSTOM") {
+    const start = String(customStart || "").trim();
+    const end = String(customEnd || "").trim();
+    return records.filter((r) => {
+      const k = r.dateKey || "";
+      if (!k) return false;
+      if (start && k < start) return false;
+      if (end && k > end) return false;
+      return true;
+    });
+  }
   return records;
 }
 
-export function exportReportHtml(settings, rangeLabel, classSummaries, rows) {
+export function filterRecordsByStatus(records, statusFilter = "Semua") {
+  if (!statusFilter || statusFilter === "Semua") return records;
+  return records.filter((r) => r.status === statusFilter);
+}
+
+export function exportReportHtml(settings, rangeLabel, classSummaries, rows, filterSummary = "") {
   const totalH = rows.reduce((a, r) => a + r.hadir, 0);
   const totalT = rows.reduce((a, r) => a + r.terlambat, 0);
   const totalI = rows.reduce((a, r) => a + r.izin, 0);
@@ -635,11 +680,14 @@ export function exportReportHtml(settings, rangeLabel, classSummaries, rows) {
   .mono{font-family:ui-monospace,monospace;font-size:0.92em;}
   .num{text-align:center;}
   .pct{font-weight:700;color:#0f5c6e;}
-  @media print{body{background:#fff;padding:0;}.kop{box-shadow:none;border-radius:0;}}
+  @media print{body{background:#fff;padding:0;}.kop{box-shadow:none;border-radius:0;}.print-bar{display:none;}}
+  .print-bar{display:flex;justify-content:flex-end;margin-bottom:12px;}
+  .print-bar button{background:#0f5c6e;color:#fff;border:0;border-radius:10px;padding:10px 18px;font-weight:700;cursor:pointer;}
 </style>
 </head>
 <body>
 <div class="wrap">
+  <div class="print-bar"><button onclick="window.print()">Cetak / Simpan PDF</button></div>
   ${hasKop ? `<div class="kop">
     ${leftLogo ? `<img src="${esc(leftLogo)}" alt="Logo ${logoSrc ? esc(settings.schoolName) : "Yayasan"}">` : ""}
     <div class="kop-body">
@@ -654,7 +702,7 @@ export function exportReportHtml(settings, rangeLabel, classSummaries, rows) {
   <header>
     <div>
       <h1>Laporan Absensi Siswa — HadirKu</h1>
-      <p>${esc(settings.schoolName)} • Periode: ${esc(rangeLabel)} • Dicetak: ${esc(generated)}</p>
+      <p>${esc(settings.schoolName)} • Periode: ${esc(rangeLabel)}${filterSummary ? ` • Filter: ${esc(filterSummary)}` : ""} • Dicetak: ${esc(generated)}</p>
     </div>
     <div class="badge">Kehadiran ${overallPct.toFixed(1)}%</div>
   </header>

@@ -168,9 +168,38 @@ object CsvAndReportUtils {
         }
     }
 
+    fun formatShortDateId(dateKey: String): String {
+        if (!dateKey.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$"))) return dateKey
+        return try {
+            val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            val date = parser.parse(dateKey) ?: return dateKey
+            SimpleDateFormat("dd MMM yyyy", Locale.forLanguageTag("id-ID")).format(date)
+        } catch (_: Exception) {
+            dateKey
+        }
+    }
+
+    fun buildRangeLabel(
+        range: ReportRange,
+        customStart: String = "",
+        customEnd: String = ""
+    ): String {
+        if (range != ReportRange.CUSTOM) return range.label
+        val s = customStart.trim()
+        val e = customEnd.trim()
+        return when {
+            s.isNotEmpty() && e.isNotEmpty() -> "${formatShortDateId(s)} – ${formatShortDateId(e)}"
+            s.isNotEmpty() -> "Mulai ${formatShortDateId(s)}"
+            e.isNotEmpty() -> "Sampai ${formatShortDateId(e)}"
+            else -> "Rentang Tanggal"
+        }
+    }
+
     fun filterRecordsByRange(
         records: List<AttendanceRecord>,
-        range: ReportRange
+        range: ReportRange,
+        customStart: String = "",
+        customEnd: String = ""
     ): List<AttendanceRecord> {
         val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val cal = Calendar.getInstance()
@@ -188,9 +217,29 @@ object CsvAndReportUtils {
                 val monthPrefix = SimpleDateFormat("yyyy-MM", Locale.US).format(cal.time)
                 records.filter { it.dateKey.startsWith(monthPrefix) }
             }
+            ReportRange.CUSTOM -> {
+                val rawStart = customStart.trim()
+                val rawEnd = customEnd.trim()
+                val (start, end) = if (rawStart.isNotEmpty() && rawEnd.isNotEmpty() && rawStart > rawEnd) {
+                    rawEnd to rawStart
+                } else {
+                    rawStart to rawEnd
+                }
+                records.filter { r ->
+                    val okStart = start.isEmpty() || r.dateKey >= start
+                    val okEnd = end.isEmpty() || r.dateKey <= end
+                    okStart && okEnd
+                }
+            }
             ReportRange.ALL -> records
         }
     }
+
+    fun filterRecordsByStatus(
+        records: List<AttendanceRecord>,
+        statusFilter: AttendanceStatus?
+    ): List<AttendanceRecord> =
+        if (statusFilter == null) records else records.filter { it.parsedStatus == statusFilter }
 
     fun buildStudentReportRows(
         students: List<Student>,
@@ -234,10 +283,16 @@ object CsvAndReportUtils {
 
     fun exportReportCsv(
         range: ReportRange,
-        rows: List<StudentReportRow>
+        rows: List<StudentReportRow>,
+        rangeLabelOverride: String? = null,
+        filterSummary: String? = null
     ): String {
+        val label = rangeLabelOverride?.takeIf { it.isNotBlank() } ?: range.label
         val sb = StringBuilder()
-        sb.appendLine("Periode: ${range.label}")
+        sb.appendLine("Periode: $label")
+        if (!filterSummary.isNullOrBlank()) {
+            sb.appendLine("Filter: $filterSummary")
+        }
         sb.appendLine("NIPD,NISN,Nama Siswa,Kelas,Hadir,Terlambat,Izin,Sakit,Alpa,Total Catatan,Persentase Hadir (%)")
         rows.forEach { r ->
             sb.appendLine(
@@ -274,8 +329,11 @@ object CsvAndReportUtils {
         settings: SchoolSettings,
         range: ReportRange,
         classSummaries: List<ClassReportSummary>,
-        rows: List<StudentReportRow>
+        rows: List<StudentReportRow>,
+        rangeLabelOverride: String? = null,
+        filterSummary: String? = null
     ): String {
+        val label = rangeLabelOverride?.takeIf { it.isNotBlank() } ?: range.label
         val totalH = rows.sumOf { it.hadir }
         val totalT = rows.sumOf { it.terlambat }
         val totalI = rows.sumOf { it.izin }
@@ -391,16 +449,23 @@ object CsvAndReportUtils {
   .mono{font-family:ui-monospace,monospace;font-size:0.92em;}
   .num{text-align:center;}
   .pct{font-weight:700;color:#0f5c6e;}
-  @media print{body{background:#fff;padding:0;}button{display:none;}.kop{box-shadow:none;border-radius:0;}}
+  .print-bar{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-bottom:12px;}
+  .btn-print{background:#0f5c6e;color:#fff;border:0;padding:10px 18px;border-radius:10px;font-weight:700;cursor:pointer;}
+  .filter-note{font-size:0.78em;opacity:.92;margin-top:4px;}
+  @media print{body{background:#fff;padding:0;}button,.print-bar{display:none;}.kop{box-shadow:none;border-radius:0;}}
 </style>
 </head>
 <body>
 <div class="wrap">
+  <div class="print-bar">
+    <button class="btn-print" onclick="window.print()">Cetak / Simpan PDF</button>
+  </div>
   $kopHtml
   <header>
     <div>
       <h1>Laporan Absensi Siswa — HadirKu</h1>
-      <p>${htmlEscape(settings.schoolName)} • Periode: ${htmlEscape(range.label)} • Dicetak: ${htmlEscape(generated)}</p>
+      <p>${htmlEscape(settings.schoolName)} • Periode: ${htmlEscape(label)} • Dicetak: ${htmlEscape(generated)}</p>
+      ${if (!filterSummary.isNullOrBlank()) """<p class="filter-note">Filter: ${htmlEscape(filterSummary)}</p>""" else ""}
     </div>
     <div class="badge">Kehadiran ${String.format(Locale.US, "%.1f%%", overallPct)}</div>
   </header>

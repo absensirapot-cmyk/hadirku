@@ -74,7 +74,8 @@ enum class ReportRange(val label: String) {
     TODAY("Hari Ini"),
     WEEK("7 Hari"),
     MONTH("Bulan Ini"),
-    ALL("Semua")
+    ALL("Semua"),
+    CUSTOM("Rentang")
 }
 
 @Keep

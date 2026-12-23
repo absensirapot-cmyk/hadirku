@@ -34,14 +34,27 @@ object ExamCardHtmlUtils {
     fun getSchedulesForStudent(
         schedules: List<ExamSchedule>,
         student: Student,
-        examTitleFilter: String = "Semua"
+        examTitleFilter: String = "Semua",
+        dateFrom: String = "",
+        dateTo: String = "",
+        roomFilter: String = "Semua"
     ): List<ExamSchedule> {
         val stuClass = student.className.trim().lowercase()
+        val rawFrom = dateFrom.trim()
+        val rawTo = dateTo.trim()
+        val (fromKey, toKey) = if (rawFrom.isNotEmpty() && rawTo.isNotEmpty() && rawFrom > rawTo) {
+            rawTo to rawFrom
+        } else {
+            rawFrom to rawTo
+        }
+        val cleanRoom = roomFilter.trim()
         return schedules.filter { sc ->
             val scClass = sc.className.trim().lowercase()
             val classMatches = scClass.isEmpty() || scClass == "semua kelas" || scClass == stuClass
             val titleMatches = examTitleFilter == "Semua" || examTitleFilter.isBlank() || sc.examTitle == examTitleFilter
-            classMatches && titleMatches
+            val dateMatches = (fromKey.isEmpty() || sc.dateKey >= fromKey) && (toKey.isEmpty() || sc.dateKey <= toKey)
+            val roomMatches = cleanRoom.isEmpty() || cleanRoom == "Semua" || sc.room.equals(cleanRoom, ignoreCase = true)
+            classMatches && titleMatches && dateMatches && roomMatches
         }.sortedWith(compareBy({ it.dateKey }, { it.startTime }, { it.subjectName.lowercase() }))
     }
 
@@ -74,7 +87,10 @@ object ExamCardHtmlUtils {
         students: List<Student>,
         schedules: List<ExamSchedule>,
         settings: SchoolSettings,
-        examTitleFilter: String = "Semua"
+        examTitleFilter: String = "Semua",
+        dateFrom: String = "",
+        dateTo: String = "",
+        roomFilter: String = "Semua"
     ): String {
         val logoSrc = QrAndGeoUtils.safeLogoUrl(settings.logoDataUrl)
         val foundationSrc = QrAndGeoUtils.safeLogoUrl(settings.foundationLogoDataUrl)
@@ -121,8 +137,31 @@ object ExamCardHtmlUtils {
             append("""</div>""")
         }
 
+        val filterParts = buildList {
+            if (examTitleFilter != "Semua" && examTitleFilter.isNotBlank()) add("Ujian: $examTitleFilter")
+            if (roomFilter != "Semua" && roomFilter.isNotBlank()) add("Ruang: $roomFilter")
+            val rf = dateFrom.trim()
+            val rt = dateTo.trim()
+            if (rf.isNotEmpty() || rt.isNotEmpty()) {
+                val rangeText = when {
+                    rf.isNotEmpty() && rt.isNotEmpty() -> "${formatExamDateId(rf)} – ${formatExamDateId(rt)}"
+                    rf.isNotEmpty() -> "Mulai ${formatExamDateId(rf)}"
+                    else -> "Sampai ${formatExamDateId(rt)}"
+                }
+                add("Tanggal: $rangeText")
+            }
+        }
+        val filterInfoText = if (filterParts.isEmpty()) "" else filterParts.joinToString(" • ")
+
         val cardsHtml = students.joinToString("\n") { student ->
-            val stuSchedules = getSchedulesForStudent(schedules, student, examTitleFilter)
+            val stuSchedules = getSchedulesForStudent(
+                schedules = schedules,
+                student = student,
+                examTitleFilter = examTitleFilter,
+                dateFrom = dateFrom,
+                dateTo = dateTo,
+                roomFilter = roomFilter
+            )
             val room = deriveStudentExamRoom(student, stuSchedules)
             val examNo = deriveStudentExamNumber(student)
             val qrValue = QrAndGeoUtils.effectiveQrCode(student.qrCode, student.nis)
@@ -244,7 +283,10 @@ object ExamCardHtmlUtils {
 </head>
 <body>
   <div class="toolbar">
-    <strong>Kartu Peserta Ujian (${students.size} Siswa)</strong>
+    <div>
+      <strong>Kartu Peserta Ujian (${students.size} Siswa)</strong>
+      ${if (filterInfoText.isNotEmpty()) """<div style="font-size:12px;color:#526a71;margin-top:2px;">Filter: ${htmlEscape(filterInfoText)}</div>""" else ""}
+    </div>
     <button class="btn-print" onclick="window.print()">Cetak / Simpan PDF</button>
   </div>
   $cardsHtml

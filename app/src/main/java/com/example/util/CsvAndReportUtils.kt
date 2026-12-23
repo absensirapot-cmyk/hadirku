@@ -309,20 +309,38 @@ object CsvAndReportUtils {
         }
 
         val logoSrc = QrAndGeoUtils.safeLogoUrl(settings.logoDataUrl)
+        val foundationSrc = QrAndGeoUtils.safeLogoUrl(settings.foundationLogoDataUrl)
+        val deptText = settings.departmentList().joinToString(" • ")
+        val leftLogo = foundationSrc.ifEmpty { logoSrc }
+        val leftAlt = if (foundationSrc.isNotEmpty()) "Yayasan" else settings.schoolName
+        val rightLogo = if (foundationSrc.isNotEmpty() && logoSrc.isNotEmpty()) logoSrc else ""
+        val needSpacer = leftLogo.isNotEmpty() && rightLogo.isEmpty()
+        val fontStack = when (settings.fontFamily.trim().uppercase()) {
+            "SERIF" -> """Georgia,"Times New Roman",Times,serif"""
+            "MONO" -> """ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace"""
+            "ROUNDED" -> """"Nunito","Quicksand",ui-rounded,system-ui,sans-serif"""
+            else -> """system-ui,-apple-system,"Segoe UI",Roboto,sans-serif"""
+        }
+        val fontPct = settings.fontScaleInt()
         val hasKop = logoSrc.isNotEmpty() ||
+            foundationSrc.isNotEmpty() ||
             settings.letterheadHeader.isNotBlank() ||
+            deptText.isNotEmpty() ||
             settings.letterheadAddress.isNotBlank() ||
             settings.letterheadContact.isNotBlank()
         val kopHtml = if (!hasKop) "" else buildString {
             append("""<div class="kop">""")
-            if (logoSrc.isNotEmpty()) {
-                append("""<img src="${htmlEscape(logoSrc)}" alt="Logo ${htmlEscape(settings.schoolName)}">""")
+            if (leftLogo.isNotEmpty()) {
+                append("""<img src="${htmlEscape(leftLogo)}" alt="Logo ${htmlEscape(leftAlt)}">""")
             }
             append("""<div class="kop-body">""")
             if (settings.letterheadHeader.isNotBlank()) {
                 append("""<div class="kop-header">${htmlEscape(settings.letterheadHeader)}</div>""")
             }
             append("""<div class="kop-name">${htmlEscape(settings.schoolName)}</div>""")
+            if (deptText.isNotEmpty()) {
+                append("""<div class="kop-dept">${htmlEscape(deptText)}</div>""")
+            }
             if (settings.letterheadAddress.isNotBlank()) {
                 append("""<p class="kop-meta">${htmlEscape(settings.letterheadAddress)}</p>""")
             }
@@ -330,7 +348,10 @@ object CsvAndReportUtils {
                 append("""<p class="kop-meta">${htmlEscape(settings.letterheadContact)}</p>""")
             }
             append("""</div>""")
-            if (logoSrc.isNotEmpty()) append("""<div style="width:84px;flex-shrink:0;"></div>""")
+            when {
+                rightLogo.isNotEmpty() -> append("""<img src="${htmlEscape(rightLogo)}" alt="Logo ${htmlEscape(settings.schoolName)}">""")
+                needSpacer -> append("""<div style="width:84px;flex-shrink:0;"></div>""")
+            }
             append("""</div>""")
         }
 
@@ -341,32 +362,33 @@ object CsvAndReportUtils {
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>Laporan Absensi — ${htmlEscape(settings.schoolName)}</title>
 <style>
-  body{font-family:system-ui,-apple-system,sans-serif;background:#f6f9fa;color:#102227;margin:0;padding:24px;}
+  body{font-family:$fontStack;font-size:${fontPct}%;background:#f6f9fa;color:#102227;margin:0;padding:24px;}
   .wrap{max-width:1120px;margin:0 auto;}
   .kop{background:#fff;border-radius:16px;padding:20px 26px;margin-bottom:16px;display:flex;align-items:center;gap:20px;border-bottom:4px double #102227;box-shadow:0 1px 3px rgba(0,0,0,.05);}
   .kop img{width:84px;height:84px;object-fit:contain;flex-shrink:0;}
   .kop-body{flex:1;text-align:center;}
-  .kop-header{font-size:13px;font-weight:700;letter-spacing:.6px;color:#0f5c6e;text-transform:uppercase;}
-  .kop-name{font-size:24px;font-weight:800;color:#102227;margin:2px 0;}
-  .kop-meta{font-size:12px;color:#41585f;margin:2px 0 0;}
+  .kop-header{font-size:0.82em;font-weight:700;letter-spacing:.6px;color:#0f5c6e;text-transform:uppercase;}
+  .kop-name{font-size:1.5em;font-weight:800;color:#102227;margin:2px 0;}
+  .kop-dept{font-size:0.8em;font-weight:700;color:#b45309;margin:2px 0;}
+  .kop-meta{font-size:0.75em;color:#41585f;margin:2px 0 0;}
   header{background:#0f5c6e;color:#fff;padding:18px 24px;border-radius:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;}
-  header h1{margin:0;font-size:20px;}
-  header p{margin:4px 0 0;opacity:.88;font-size:13px;}
-  .badge{background:#fef3c7;color:#522d00;padding:8px 14px;border-radius:999px;font-weight:700;font-size:15px;}
+  header h1{margin:0;font-size:1.25em;}
+  header p{margin:4px 0 0;opacity:.88;font-size:0.82em;}
+  .badge{background:#fef3c7;color:#522d00;padding:8px 14px;border-radius:999px;font-weight:700;font-size:0.94em;}
   .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:18px 0;}
   .kpi{background:#fff;border-radius:14px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.06);}
-  .kpi .v{font-size:28px;font-weight:700;color:#0f5c6e;}
-  .kpi .l{font-size:13px;color:#41585f;}
+  .kpi .v{font-size:1.75em;font-weight:700;color:#0f5c6e;}
+  .kpi .l{font-size:0.82em;color:#41585f;}
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:20px;}
   .cls-card{background:#fff;border-radius:14px;padding:14px;box-shadow:0 1px 3px rgba(0,0,0,.06);}
-  .cls-head{display:flex;justify-content:space-between;margin-bottom:8px;font-size:14px;}
+  .cls-head{display:flex;justify-content:space-between;margin-bottom:8px;font-size:0.88em;}
   .bar{height:8px;background:#e2ecef;border-radius:99px;overflow:hidden;margin-bottom:8px;}
   .fill{height:100%;background:#15803d;border-radius:99px;}
-  .cls-meta{font-size:12px;color:#41585f;}
+  .cls-meta{font-size:0.75em;color:#41585f;}
   table{width:100%;border-collapse:collapse;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.06);}
-  th,td{padding:10px 12px;text-align:left;border-bottom:1px solid #e7eff2;font-size:13px;}
+  th,td{padding:10px 12px;text-align:left;border-bottom:1px solid #e7eff2;font-size:0.82em;}
   th{background:#cdeff4;color:#062c35;font-weight:600;}
-  .mono{font-family:ui-monospace,monospace;font-size:12px;}
+  .mono{font-family:ui-monospace,monospace;font-size:0.92em;}
   .num{text-align:center;}
   .pct{font-weight:700;color:#0f5c6e;}
   @media print{body{background:#fff;padding:0;}button{display:none;}.kop{box-shadow:none;border-radius:0;}}

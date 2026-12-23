@@ -32,7 +32,7 @@ import {
   watchAuth
 } from "./firebase-service.js";
 import { DISTINCT_CLASSES, INITIAL_STUDENTS } from "./initial-students.js";
-import { calculateDistanceMeters } from "./qr-csv.js";
+import { calculateDistanceMeters, resolveFontStack } from "./qr-csv.js";
 import { AdminView } from "./views-admin.js";
 import { CheckInView } from "./views-checkin.js";
 import { HistoryView, HomeView, ReportsView, WalasView } from "./views-staff.js";
@@ -126,6 +126,17 @@ function App() {
       onOwnAttendance: setOwnAttendance
     });
   }, [configReady, user?.uid, ws.ownerId, ws.isStudentPortal, ws.studentId]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const scale = Math.min(125, Math.max(85, Number(settings.fontScalePercent) || 100)) / 100;
+    root.style.setProperty("--app-font", resolveFontStack(settings.fontFamily));
+    root.style.setProperty("--font-scale", String(scale));
+    return () => {
+      root.style.removeProperty("--app-font");
+      root.style.removeProperty("--font-scale");
+    };
+  }, [settings.fontFamily, settings.fontScalePercent]);
 
   const requestLocation = (onPicked) => {
     if (!navigator.geolocation) {

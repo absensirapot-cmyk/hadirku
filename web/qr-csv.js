@@ -237,6 +237,25 @@ export function drawQrOnCanvas(canvas, text, sizePx = 220) {
   }
 }
 
+export const FONT_STACKS = {
+  SANS: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+  SERIF: 'Georgia, "Times New Roman", Times, serif',
+  MONO: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+  ROUNDED: '"Nunito", "Quicksand", "Varela Round", ui-rounded, system-ui, sans-serif'
+};
+
+export function resolveFontStack(key) {
+  return FONT_STACKS[String(key || "SANS").toUpperCase()] || FONT_STACKS.SANS;
+}
+
+export function parseDepartments(raw) {
+  return String(raw || "")
+    .split(/[,\n;|]+/)
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .slice(0, 12);
+}
+
 export function safeLogoSrc(raw) {
   const s = String(raw || "").trim();
   if (!s || s.length > 150000) return "";
@@ -303,7 +322,12 @@ export async function downloadPrintableQrCard(student, schoolOrSettings) {
   const schoolName = String(settings.schoolName || "Sekolah");
   const headerLine = String(settings.letterheadHeader || "").trim();
   const addressLine = String(settings.letterheadAddress || "").trim();
-  const logoImg = await loadImageOptional(settings.logoDataUrl);
+  const deptLine = parseDepartments(settings.departments).join(" • ");
+  const fontStack = resolveFontStack(settings.fontFamily);
+  const [foundationImg, logoImg] = await Promise.all([
+    loadImageOptional(settings.foundationLogoDataUrl),
+    loadImageOptional(settings.logoDataUrl)
+  ]);
 
   const qrValue = effectiveQr(student.qrCode, student.nis);
   const card = document.createElement("canvas");
@@ -316,6 +340,22 @@ export async function downloadPrintableQrCard(student, schoolOrSettings) {
     ctx.roundRect(x, y, w, h, r);
   };
 
+  const drawLogoBox = (img, x, y, boxSize = 116) => {
+    ctx.save();
+    ctx.fillStyle = "#ffffff";
+    roundRect(x, y, boxSize, boxSize, 22);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.roundRect(x + 6, y + 6, boxSize - 12, boxSize - 12, 16);
+    ctx.clip();
+    const inner = boxSize - 12;
+    const scale = Math.min(inner / img.width, inner / img.height);
+    const dw = img.width * scale;
+    const dh = img.height * scale;
+    ctx.drawImage(img, x + 6 + (inner - dw) / 2, y + 6 + (inner - dh) / 2, dw, dh);
+    ctx.restore();
+  };
+
   ctx.fillStyle = "#f5f9fa";
   ctx.fillRect(0, 0, card.width, card.height);
 
@@ -324,67 +364,95 @@ export async function downloadPrintableQrCard(student, schoolOrSettings) {
   ctx.fill();
 
   ctx.fillStyle = "#0f5c6e";
-  roundRect(36, 36, 828, 224, 44);
+  roundRect(36, 36, 828, 228, 44);
   ctx.fill();
-  ctx.fillRect(36, 178, 828, 82);
+  ctx.fillRect(36, 178, 828, 86);
 
-  if (logoImg) {
-    ctx.save();
-    ctx.fillStyle = "#ffffff";
-    roundRect(68, 78, 132, 132, 24);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.roundRect(76, 86, 116, 116, 18);
-    ctx.clip();
-    const scale = Math.min(116 / logoImg.width, 116 / logoImg.height);
-    const dw = logoImg.width * scale;
-    const dh = logoImg.height * scale;
-    ctx.drawImage(logoImg, 76 + (116 - dw) / 2, 86 + (116 - dh) / 2, dw, dh);
-    ctx.restore();
-
-    ctx.textAlign = "left";
-    const tx = 224;
+  if (foundationImg && logoImg) {
+    drawLogoBox(foundationImg, 64, 86, 114);
+    drawLogoBox(logoImg, 722, 86, 114);
+    ctx.textAlign = "center";
     if (headerLine) {
       ctx.fillStyle = "#d9f1f6";
-      ctx.font = "600 22px system-ui, sans-serif";
-      ctx.fillText(headerLine.slice(0, 42), tx, 108);
+      ctx.font = `600 20px ${fontStack}`;
+      ctx.fillText(headerLine.slice(0, 38), 450, 96);
     }
     ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 34px system-ui, sans-serif";
-    ctx.fillText(schoolName.slice(0, 30), tx, headerLine ? 150 : 132);
+    ctx.font = `bold 32px ${fontStack}`;
+    ctx.fillText(schoolName.slice(0, 26), 450, headerLine ? 138 : 122);
+    if (deptLine) {
+      ctx.fillStyle = "#fef3c7";
+      ctx.font = `600 18px ${fontStack}`;
+      ctx.fillText(deptLine.slice(0, 44), 450, headerLine ? 172 : 160);
+    }
     ctx.fillStyle = "#d9f1f6";
-    ctx.font = "21px system-ui, sans-serif";
+    ctx.font = `18px ${fontStack}`;
     ctx.fillText(
-      addressLine ? addressLine.slice(0, 50) : "KARTU ABSENSI SISWA • HADIRKU",
-      tx,
-      headerLine ? 186 : 174
+      addressLine ? addressLine.slice(0, 46) : "KARTU ABSENSI SISWA • HADIRKU",
+      450,
+      deptLine ? 204 : 186
     );
     if (addressLine) {
       ctx.fillStyle = "#fef3c7";
-      ctx.font = "bold 20px system-ui, sans-serif";
-      ctx.fillText("KARTU ABSENSI SISWA • HADIRKU", tx, 218);
+      ctx.font = `bold 18px ${fontStack}`;
+      ctx.fillText("KARTU ABSENSI SISWA • HADIRKU", 450, 234);
+    }
+  } else if (logoImg || foundationImg) {
+    const soloImg = logoImg || foundationImg;
+    drawLogoBox(soloImg, 68, 82, 128);
+    ctx.textAlign = "left";
+    const tx = 220;
+    if (headerLine) {
+      ctx.fillStyle = "#d9f1f6";
+      ctx.font = `600 21px ${fontStack}`;
+      ctx.fillText(headerLine.slice(0, 42), tx, 102);
+    }
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `bold 33px ${fontStack}`;
+    ctx.fillText(schoolName.slice(0, 29), tx, headerLine ? 142 : 124);
+    if (deptLine) {
+      ctx.fillStyle = "#fef3c7";
+      ctx.font = `600 19px ${fontStack}`;
+      ctx.fillText(deptLine.slice(0, 48), tx, headerLine ? 174 : 160);
+    }
+    ctx.fillStyle = "#d9f1f6";
+    ctx.font = `20px ${fontStack}`;
+    ctx.fillText(
+      addressLine ? addressLine.slice(0, 50) : "KARTU ABSENSI SISWA • HADIRKU",
+      tx,
+      deptLine ? 204 : 186
+    );
+    if (addressLine) {
+      ctx.fillStyle = "#fef3c7";
+      ctx.font = `bold 19px ${fontStack}`;
+      ctx.fillText("KARTU ABSENSI SISWA • HADIRKU", tx, 234);
     }
   } else {
     ctx.textAlign = "center";
     if (headerLine) {
       ctx.fillStyle = "#d9f1f6";
-      ctx.font = "600 23px system-ui, sans-serif";
-      ctx.fillText(headerLine.slice(0, 48), 450, 96);
+      ctx.font = `600 22px ${fontStack}`;
+      ctx.fillText(headerLine.slice(0, 48), 450, 94);
     }
     ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 40px system-ui, sans-serif";
-    ctx.fillText(schoolName.slice(0, 34), 450, headerLine ? 146 : 128);
+    ctx.font = `bold 38px ${fontStack}`;
+    ctx.fillText(schoolName.slice(0, 34), 450, headerLine ? 138 : 120);
+    if (deptLine) {
+      ctx.fillStyle = "#fef3c7";
+      ctx.font = `600 20px ${fontStack}`;
+      ctx.fillText(deptLine.slice(0, 54), 450, headerLine ? 172 : 158);
+    }
     ctx.fillStyle = "#d9f1f6";
-    ctx.font = "23px system-ui, sans-serif";
+    ctx.font = `21px ${fontStack}`;
     ctx.fillText(
-      addressLine ? addressLine.slice(0, 62) : "KARTU ABSENSI SISWA • HADIRKU",
+      addressLine ? addressLine.slice(0, 60) : "KARTU ABSENSI SISWA • HADIRKU",
       450,
-      headerLine ? 184 : 176
+      deptLine ? 204 : 184
     );
     if (addressLine) {
       ctx.fillStyle = "#fef3c7";
-      ctx.font = "bold 22px system-ui, sans-serif";
-      ctx.fillText("KARTU ABSENSI SISWA • HADIRKU", 450, 222);
+      ctx.font = `bold 20px ${fontStack}`;
+      ctx.fillText("KARTU ABSENSI SISWA • HADIRKU", 450, 236);
     }
   }
 
@@ -398,11 +466,11 @@ export async function downloadPrintableQrCard(student, schoolOrSettings) {
   ctx.drawImage(qrCanvas, 190, 330);
 
   ctx.fillStyle = "#0f272e";
-  ctx.font = "bold 44px system-ui, sans-serif";
+  ctx.font = `bold 44px ${fontStack}`;
   ctx.fillText(String(student.name || "").slice(0, 28), 450, 955);
 
   ctx.fillStyle = "#0f5c6e";
-  ctx.font = "bold 32px system-ui, sans-serif";
+  ctx.font = `bold 32px ${fontStack}`;
   ctx.fillText(String(student.className || "").slice(0, 34), 450, 1008);
 
   ctx.fillStyle = "#4a6268";
@@ -411,7 +479,7 @@ export async function downloadPrintableQrCard(student, schoolOrSettings) {
   if (student.nisn) ctx.fillText(`NISN: ${student.nisn}`, 450, 1110);
 
   ctx.fillStyle = "#82969b";
-  ctx.font = "22px system-ui, sans-serif";
+  ctx.font = `22px ${fontStack}`;
   ctx.fillText("Tunjukkan kode QR ini saat presensi di sekolah", 450, 1158);
 
   card.toBlob((blob) => {
@@ -520,7 +588,16 @@ export function exportReportHtml(settings, rangeLabel, classSummaries, rows) {
     .join("\n");
 
   const logoSrc = safeLogoSrc(settings.logoDataUrl);
-  const hasKop = Boolean(logoSrc || settings.letterheadHeader || settings.letterheadAddress || settings.letterheadContact);
+  const foundationSrc = safeLogoSrc(settings.foundationLogoDataUrl);
+  const deptText = parseDepartments(settings.departments).join(" • ");
+  const fontStack = resolveFontStack(settings.fontFamily);
+  const fontPct = Math.min(125, Math.max(85, Number(settings.fontScalePercent) || 100));
+  const hasKop = Boolean(
+    logoSrc || foundationSrc || settings.letterheadHeader || deptText || settings.letterheadAddress || settings.letterheadContact
+  );
+  const leftLogo = foundationSrc || (!foundationSrc && logoSrc ? logoSrc : "");
+  const rightLogo = foundationSrc && logoSrc ? logoSrc : "";
+  const needSpacer = Boolean(leftLogo && !rightLogo);
 
   return `<!DOCTYPE html>
 <html lang="id">
@@ -529,32 +606,33 @@ export function exportReportHtml(settings, rangeLabel, classSummaries, rows) {
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>Laporan Absensi — ${esc(settings.schoolName)}</title>
 <style>
-  body{font-family:system-ui,-apple-system,sans-serif;background:#f6f9fa;color:#102227;margin:0;padding:24px;}
+  body{font-family:${fontStack};font-size:${fontPct}%;background:#f6f9fa;color:#102227;margin:0;padding:24px;}
   .wrap{max-width:1120px;margin:0 auto;}
   .kop{background:#fff;border-radius:16px;padding:20px 26px;margin-bottom:16px;display:flex;align-items:center;gap:20px;border-bottom:4px double #102227;box-shadow:0 1px 3px rgba(0,0,0,.05);}
   .kop img{width:84px;height:84px;object-fit:contain;flex-shrink:0;}
   .kop-body{flex:1;text-align:center;}
-  .kop-header{font-size:13px;font-weight:700;letter-spacing:.6px;color:#0f5c6e;text-transform:uppercase;}
-  .kop-name{font-size:24px;font-weight:800;color:#102227;margin:2px 0;}
-  .kop-meta{font-size:12px;color:#41585f;margin:2px 0 0;}
+  .kop-header{font-size:0.82em;font-weight:700;letter-spacing:.6px;color:#0f5c6e;text-transform:uppercase;}
+  .kop-name{font-size:1.5em;font-weight:800;color:#102227;margin:2px 0;}
+  .kop-dept{font-size:0.8em;font-weight:600;color:#b45309;margin:2px 0;}
+  .kop-meta{font-size:0.75em;color:#41585f;margin:2px 0 0;}
   header{background:#0f5c6e;color:#fff;padding:18px 24px;border-radius:16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;}
-  header h1{margin:0;font-size:20px;}
-  header p{margin:4px 0 0;opacity:.88;font-size:13px;}
-  .badge{background:#fef3c7;color:#522d00;padding:8px 14px;border-radius:999px;font-weight:700;font-size:15px;}
+  header h1{margin:0;font-size:1.25em;}
+  header p{margin:4px 0 0;opacity:.88;font-size:0.82em;}
+  .badge{background:#fef3c7;color:#522d00;padding:8px 14px;border-radius:999px;font-weight:700;font-size:0.94em;}
   .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:18px 0;}
   .kpi{background:#fff;border-radius:14px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.06);}
-  .kpi .v{font-size:28px;font-weight:700;color:#0f5c6e;}
-  .kpi .l{font-size:13px;color:#41585f;}
+  .kpi .v{font-size:1.75em;font-weight:700;color:#0f5c6e;}
+  .kpi .l{font-size:0.82em;color:#41585f;}
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:20px;}
   .cls-card{background:#fff;border-radius:14px;padding:14px;box-shadow:0 1px 3px rgba(0,0,0,.06);}
-  .cls-head{display:flex;justify-content:space-between;margin-bottom:8px;font-size:14px;}
+  .cls-head{display:flex;justify-content:space-between;margin-bottom:8px;font-size:0.88em;}
   .bar{height:8px;background:#e2ecef;border-radius:99px;overflow:hidden;margin-bottom:8px;}
   .fill{height:100%;background:#15803d;border-radius:99px;}
-  .cls-meta{font-size:12px;color:#41585f;}
+  .cls-meta{font-size:0.75em;color:#41585f;}
   table{width:100%;border-collapse:collapse;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.06);}
-  th,td{padding:10px 12px;text-align:left;border-bottom:1px solid #e7eff2;font-size:13px;}
+  th,td{padding:10px 12px;text-align:left;border-bottom:1px solid #e7eff2;font-size:0.82em;}
   th{background:#cdeff4;color:#062c35;font-weight:600;}
-  .mono{font-family:ui-monospace,monospace;font-size:12px;}
+  .mono{font-family:ui-monospace,monospace;font-size:0.92em;}
   .num{text-align:center;}
   .pct{font-weight:700;color:#0f5c6e;}
   @media print{body{background:#fff;padding:0;}.kop{box-shadow:none;border-radius:0;}}
@@ -563,14 +641,15 @@ export function exportReportHtml(settings, rangeLabel, classSummaries, rows) {
 <body>
 <div class="wrap">
   ${hasKop ? `<div class="kop">
-    ${logoSrc ? `<img src="${esc(logoSrc)}" alt="Logo ${esc(settings.schoolName)}">` : ""}
+    ${leftLogo ? `<img src="${esc(leftLogo)}" alt="Logo ${foundationSrc ? "Yayasan" : esc(settings.schoolName)}">` : ""}
     <div class="kop-body">
       ${settings.letterheadHeader ? `<div class="kop-header">${esc(settings.letterheadHeader)}</div>` : ""}
       <div class="kop-name">${esc(settings.schoolName)}</div>
+      ${deptText ? `<div class="kop-dept">${esc(deptText)}</div>` : ""}
       ${settings.letterheadAddress ? `<p class="kop-meta">${esc(settings.letterheadAddress)}</p>` : ""}
       ${settings.letterheadContact ? `<p class="kop-meta">${esc(settings.letterheadContact)}</p>` : ""}
     </div>
-    ${logoSrc ? `<div style="width:84px;flex-shrink:0;"></div>` : ""}
+    ${rightLogo ? `<img src="${esc(rightLogo)}" alt="Logo ${esc(settings.schoolName)}">` : needSpacer ? `<div style="width:84px;flex-shrink:0;"></div>` : ""}
   </div>` : ""}
   <header>
     <div>

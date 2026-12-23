@@ -10,6 +10,7 @@ import {
   filterRecordsByRange,
   formatDistance,
   initials,
+  parseDepartments,
   todayKey
 } from "./qr-csv.js";
 
@@ -72,26 +73,43 @@ export function HomeView({ ws, settings, students, records, locationState, onNav
   const alpa = todayRecs.filter((r) => r.status === "ALPA").length;
   const pct = students.length ? ((hadir + terlambat) / students.length) * 100 : 0;
 
+  const deptList = useMemo(() => parseDepartments(settings.departments), [settings.departments]);
+  const headline = (settings.homeHeadline || "").trim() || settings.schoolName;
+  const subtitleText = (settings.homeSubtitle || "").trim();
+  const bannerNote = (settings.homeBannerNote || "").trim();
+
   return html`
     <div>
       <div className="hero">
         <div className="hero-left">
-          ${settings.logoDataUrl && html`<${SchoolLogo} logoDataUrl=${settings.logoDataUrl} schoolName=${settings.schoolName} size=${60} rounded=${16} />`}
-          <div>
+          ${(settings.foundationLogoDataUrl || settings.logoDataUrl) && html`
+            <div className="hero-logos">
+              ${settings.foundationLogoDataUrl && html`<${SchoolLogo} logoDataUrl=${settings.foundationLogoDataUrl} schoolName="Yayasan" size=${54} rounded=${14} />`}
+              ${settings.logoDataUrl && html`<${SchoolLogo} logoDataUrl=${settings.logoDataUrl} schoolName=${settings.schoolName} size=${54} rounded=${14} />`}
+            </div>
+          `}
+          <div style=${{ minWidth: 0 }}>
             <span className="hero-badge">
               ${TITLE_LABELS[ws.title] || ws.title}
               ${ws.assignedClass ? ` • ${ws.assignedClass}` : ""}
               ${ws.schoolCode ? ` • KODE: ${ws.schoolCode}` : ""}
             </span>
-            ${settings.letterheadHeader && html`<div style=${{ fontSize: 11, opacity: 0.85, fontWeight: 700, letterSpacing: "0.4px" }}>${settings.letterheadHeader}</div>`}
-            <h1>${settings.schoolName}</h1>
+            ${settings.letterheadHeader && html`<div style=${{ fontSize: "0.72em", opacity: 0.88, fontWeight: 700, letterSpacing: "0.4px" }}>${settings.letterheadHeader}</div>`}
+            <h1>${headline}</h1>
             <p>
-              ${settings.letterheadAddress ? `${settings.letterheadAddress} • ` : ""}${today} • ${todayRecs.length} tercatat dari ${students.length} siswa
+              ${subtitleText ? `${subtitleText} • ` : settings.letterheadAddress ? `${settings.letterheadAddress} • ` : ""}${today} • ${todayRecs.length} tercatat dari ${students.length} siswa
             </p>
+            ${deptList.length > 0 && html`
+              <div className="dept-row">
+                ${deptList.map((d) => html`<span key=${d} className="dept-chip">${d}</span>`)}
+              </div>
+            `}
           </div>
         </div>
         <${AttendanceRing} percent=${pct} label="Hadir" />
       </div>
+
+      ${bannerNote && html`<div className="home-banner">📢 ${bannerNote}</div>`}
 
       <div className="kpi-grid">
         <div className="kpi"><div className="val">${students.length}</div><div className="lbl">Total Siswa</div><div className="sub">Terdaftar</div></div>

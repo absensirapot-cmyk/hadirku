@@ -537,9 +537,16 @@ test("Admin can save valid school logo and kop sekolah; invalid logos and unauth
       lateAfterHour: 7,
       lateAfterMinute: 15,
       logoDataUrl: "data:image/png;base64,iVBORw0KGgo=",
+      foundationLogoDataUrl: "data:image/png;base64,iVBORw0KGgo=",
       letterheadHeader: "YAYASAN PENDIDIKAN NUSANTARA",
       letterheadAddress: "Jl. Raya Kesehatan No. 12, Jakarta",
       letterheadContact: "Telp. (021) 123456 • info@sekolah.sch.id",
+      departments: "Asisten Keperawatan, Asisten Farmasi",
+      fontFamily: "SERIF",
+      fontScalePercent: 105,
+      homeHeadline: "Selamat Datang di HadirKu",
+      homeSubtitle: "Sistem Absensi Digital Terpadu",
+      homeBannerNote: "Harap hadir sebelum pukul 07.15 WIB.",
       createdAt: now,
       updatedAt: now,
     })
@@ -549,6 +556,7 @@ test("Admin can save valid school logo and kop sekolah; invalid logos and unauth
   await assertSucceeds(
     settingsRef.update({
       logoDataUrl: "https://sekolah.sch.id/logo.png",
+      foundationLogoDataUrl: "https://yayasan.sch.id/logo.png",
       updatedAt: new Date(Date.now() - 1000),
     })
   );
@@ -558,6 +566,20 @@ test("Admin can save valid school logo and kop sekolah; invalid logos and unauth
     settingsRef.update({
       logoDataUrl: "javascript:alert(1)",
       updatedAt: new Date(Date.now() - 900),
+    })
+  );
+
+  // Reject invalid fontFamily / fontScalePercent
+  await assertFails(
+    settingsRef.update({
+      fontFamily: "COMIC_SANS",
+      updatedAt: new Date(Date.now() - 850),
+    })
+  );
+  await assertFails(
+    settingsRef.update({
+      fontScalePercent: 250,
+      updatedAt: new Date(Date.now() - 840),
     })
   );
 

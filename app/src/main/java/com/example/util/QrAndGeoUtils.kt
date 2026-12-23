@@ -132,19 +132,38 @@ object QrAndGeoUtils {
         schoolName: String,
         logoDataUrl: String = "",
         letterheadHeader: String = "",
-        letterheadAddress: String = ""
+        letterheadAddress: String = "",
+        foundationLogoDataUrl: String = "",
+        departments: String = ""
     ): Bitmap? {
         val qrValue = effectiveQrCode(qrPayload, nipd)
         val qrBmp = generateQrBitmap(qrValue, 520) ?: return null
         val logoBmp = decodeLogoBitmap(logoDataUrl)
+        val foundationBmp = decodeLogoBitmap(foundationLogoDataUrl)
         val cleanHeader = letterheadHeader.trim()
         val cleanAddress = letterheadAddress.trim()
+        val deptText = departments.split(",", ";", "\n")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString(" • ")
         return try {
             val width = 900
             val height = 1220
             val card = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = android.graphics.Canvas(card)
             val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+
+            fun drawLogoBox(bmp: Bitmap, x: Float, y: Float, boxSize: Float) {
+                paint.color = Color.WHITE
+                canvas.drawRoundRect(x, y, x + boxSize, y + boxSize, 22f, 22f, paint)
+                val inner = boxSize - 12f
+                val scale = minOf(inner / bmp.width.coerceAtLeast(1), inner / bmp.height.coerceAtLeast(1))
+                val dw = bmp.width * scale
+                val dh = bmp.height * scale
+                val left = x + 6f + (inner - dw) / 2f
+                val top = y + 6f + (inner - dh) / 2f
+                canvas.drawBitmap(bmp, null, RectF(left, top, left + dw, top + dh), paint)
+            }
 
             // Background
             canvas.drawColor(Color.parseColor("#F5F9FA"))
@@ -155,72 +174,114 @@ object QrAndGeoUtils {
 
             // Top teal header band
             paint.color = Color.rgb(15, 92, 110)
-            canvas.drawRoundRect(36f, 36f, (width - 36).toFloat(), 260f, 48f, 48f, paint)
-            canvas.drawRect(36f, 180f, (width - 36).toFloat(), 260f, paint)
+            canvas.drawRoundRect(36f, 36f, (width - 36).toFloat(), 264f, 48f, 48f, paint)
+            canvas.drawRect(36f, 180f, (width - 36).toFloat(), 264f, paint)
 
-            if (logoBmp != null) {
-                paint.color = Color.WHITE
-                canvas.drawRoundRect(68f, 78f, 200f, 210f, 24f, 24f, paint)
-                val scale = minOf(116f / logoBmp.width.coerceAtLeast(1), 116f / logoBmp.height.coerceAtLeast(1))
-                val dw = logoBmp.width * scale
-                val dh = logoBmp.height * scale
-                val left = 76f + (116f - dw) / 2f
-                val top = 86f + (116f - dh) / 2f
-                canvas.drawBitmap(logoBmp, null, RectF(left, top, left + dw, top + dh), paint)
+            if (foundationBmp != null && logoBmp != null) {
+                drawLogoBox(foundationBmp, 64f, 86f, 114f)
+                drawLogoBox(logoBmp, 722f, 86f, 114f)
 
-                paint.textAlign = android.graphics.Paint.Align.LEFT
-                val tx = 224f
+                paint.textAlign = android.graphics.Paint.Align.CENTER
                 if (cleanHeader.isNotEmpty()) {
                     paint.color = Color.parseColor("#D9F1F6")
                     paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
-                    paint.textSize = 22f
-                    canvas.drawText(cleanHeader.take(40), tx, 108f, paint)
+                    paint.textSize = 20f
+                    canvas.drawText(cleanHeader.take(38), width / 2f, 96f, paint)
                 }
                 paint.color = Color.WHITE
                 paint.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
-                paint.textSize = 34f
-                canvas.drawText(schoolName.take(30), tx, if (cleanHeader.isNotEmpty()) 150f else 132f, paint)
+                paint.textSize = 32f
+                canvas.drawText(schoolName.take(26), width / 2f, if (cleanHeader.isNotEmpty()) 138f else 122f, paint)
+                if (deptText.isNotEmpty()) {
+                    paint.color = Color.parseColor("#FEF3C7")
+                    paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    paint.textSize = 18f
+                    canvas.drawText(deptText.take(44), width / 2f, if (cleanHeader.isNotEmpty()) 172f else 160f, paint)
+                }
                 paint.typeface = android.graphics.Typeface.DEFAULT
-                paint.textSize = 21f
+                paint.textSize = 18f
                 paint.color = Color.parseColor("#D9F1F6")
                 canvas.drawText(
-                    if (cleanAddress.isNotEmpty()) cleanAddress.take(48) else "KARTU ABSENSI SISWA • HADIRKU",
-                    tx,
-                    if (cleanHeader.isNotEmpty()) 186f else 174f,
+                    if (cleanAddress.isNotEmpty()) cleanAddress.take(46) else "KARTU ABSENSI SISWA • HADIRKU",
+                    width / 2f,
+                    if (deptText.isNotEmpty()) 204f else 186f,
                     paint
                 )
                 if (cleanAddress.isNotEmpty()) {
                     paint.color = Color.parseColor("#FEF3C7")
                     paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
-                    paint.textSize = 20f
-                    canvas.drawText("KARTU ABSENSI SISWA • HADIRKU", tx, 218f, paint)
+                    paint.textSize = 18f
+                    canvas.drawText("KARTU ABSENSI SISWA • HADIRKU", width / 2f, 234f, paint)
+                }
+            } else if (logoBmp != null || foundationBmp != null) {
+                val soloBmp = logoBmp ?: foundationBmp!!
+                drawLogoBox(soloBmp, 68f, 82f, 128f)
+
+                paint.textAlign = android.graphics.Paint.Align.LEFT
+                val tx = 220f
+                if (cleanHeader.isNotEmpty()) {
+                    paint.color = Color.parseColor("#D9F1F6")
+                    paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    paint.textSize = 21f
+                    canvas.drawText(cleanHeader.take(40), tx, 102f, paint)
+                }
+                paint.color = Color.WHITE
+                paint.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+                paint.textSize = 33f
+                canvas.drawText(schoolName.take(29), tx, if (cleanHeader.isNotEmpty()) 142f else 124f, paint)
+                if (deptText.isNotEmpty()) {
+                    paint.color = Color.parseColor("#FEF3C7")
+                    paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    paint.textSize = 19f
+                    canvas.drawText(deptText.take(48), tx, if (cleanHeader.isNotEmpty()) 174f else 160f, paint)
+                }
+                paint.typeface = android.graphics.Typeface.DEFAULT
+                paint.textSize = 20f
+                paint.color = Color.parseColor("#D9F1F6")
+                canvas.drawText(
+                    if (cleanAddress.isNotEmpty()) cleanAddress.take(48) else "KARTU ABSENSI SISWA • HADIRKU",
+                    tx,
+                    if (deptText.isNotEmpty()) 204f else 186f,
+                    paint
+                )
+                if (cleanAddress.isNotEmpty()) {
+                    paint.color = Color.parseColor("#FEF3C7")
+                    paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    paint.textSize = 19f
+                    canvas.drawText("KARTU ABSENSI SISWA • HADIRKU", tx, 234f, paint)
                 }
             } else {
                 paint.textAlign = android.graphics.Paint.Align.CENTER
                 if (cleanHeader.isNotEmpty()) {
                     paint.color = Color.parseColor("#D9F1F6")
                     paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
-                    paint.textSize = 23f
-                    canvas.drawText(cleanHeader.take(46), width / 2f, 96f, paint)
+                    paint.textSize = 22f
+                    canvas.drawText(cleanHeader.take(46), width / 2f, 94f, paint)
                 }
                 paint.color = Color.WHITE
                 paint.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
-                paint.textSize = 40f
-                canvas.drawText(schoolName.take(32), width / 2f, if (cleanHeader.isNotEmpty()) 146f else 128f, paint)
+                paint.textSize = 38f
+                canvas.drawText(schoolName.take(32), width / 2f, if (cleanHeader.isNotEmpty()) 138f else 120f, paint)
+                if (deptText.isNotEmpty()) {
+                    paint.color = Color.parseColor("#FEF3C7")
+                    paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    paint.textSize = 20f
+                    canvas.drawText(deptText.take(54), width / 2f, if (cleanHeader.isNotEmpty()) 172f else 158f, paint)
+                }
                 paint.typeface = android.graphics.Typeface.DEFAULT
-                paint.textSize = 23f
+                paint.textSize = 21f
                 paint.color = Color.parseColor("#D9F1F6")
                 canvas.drawText(
                     if (cleanAddress.isNotEmpty()) cleanAddress.take(60) else "KARTU ABSENSI SISWA • HADIRKU",
                     width / 2f,
-                    if (cleanHeader.isNotEmpty()) 184f else 176f,
+                    if (deptText.isNotEmpty()) 204f else 184f,
                     paint
                 )
                 if (cleanAddress.isNotEmpty()) {
                     paint.color = Color.parseColor("#FEF3C7")
                     paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
-                    paint.textSize = 22f
-                    canvas.drawText("KARTU ABSENSI SISWA • HADIRKU", width / 2f, 222f, paint)
+                    paint.textSize = 20f
+                    canvas.drawText("KARTU ABSENSI SISWA • HADIRKU", width / 2f, 236f, paint)
                 }
             }
 

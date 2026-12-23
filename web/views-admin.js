@@ -8,8 +8,10 @@ import {
   exportStudentsCsv,
   exportTeachersCsv,
   initials,
+  parseDepartments,
   parseStudentsCsv,
-  parseTeachersCsv
+  parseTeachersCsv,
+  resolveFontStack
 } from "./qr-csv.js";
 
 export function AdminView({
@@ -54,9 +56,16 @@ export function AdminView({
     `${String(settings.lateAfterHour ?? 7).padStart(2, "0")}:${String(settings.lateAfterMinute ?? 15).padStart(2, "0")}`
   );
   const [logoDataUrl, setLogoDataUrl] = useState(settings.logoDataUrl || "");
+  const [foundationLogoDataUrl, setFoundationLogoDataUrl] = useState(settings.foundationLogoDataUrl || "");
   const [letterheadHeader, setLetterheadHeader] = useState(settings.letterheadHeader || "");
   const [letterheadAddress, setLetterheadAddress] = useState(settings.letterheadAddress || "");
   const [letterheadContact, setLetterheadContact] = useState(settings.letterheadContact || "");
+  const [departments, setDepartments] = useState(settings.departments || "");
+  const [fontFamily, setFontFamily] = useState(settings.fontFamily || "SANS");
+  const [fontScalePercent, setFontScalePercent] = useState(Number(settings.fontScalePercent) || 100);
+  const [homeHeadline, setHomeHeadline] = useState(settings.homeHeadline || "");
+  const [homeSubtitle, setHomeSubtitle] = useState(settings.homeSubtitle || "");
+  const [homeBannerNote, setHomeBannerNote] = useState(settings.homeBannerNote || "");
 
   useEffect(() => {
     setSchoolName(settings.schoolName || "");
@@ -67,9 +76,16 @@ export function AdminView({
       `${String(settings.lateAfterHour ?? 7).padStart(2, "0")}:${String(settings.lateAfterMinute ?? 15).padStart(2, "0")}`
     );
     setLogoDataUrl(settings.logoDataUrl || "");
+    setFoundationLogoDataUrl(settings.foundationLogoDataUrl || "");
     setLetterheadHeader(settings.letterheadHeader || "");
     setLetterheadAddress(settings.letterheadAddress || "");
     setLetterheadContact(settings.letterheadContact || "");
+    setDepartments(settings.departments || "");
+    setFontFamily(settings.fontFamily || "SANS");
+    setFontScalePercent(Number(settings.fontScalePercent) || 100);
+    setHomeHeadline(settings.homeHeadline || "");
+    setHomeSubtitle(settings.homeSubtitle || "");
+    setHomeBannerNote(settings.homeBannerNote || "");
   }, [
     settings.schoolName,
     settings.latitude,
@@ -78,10 +94,40 @@ export function AdminView({
     settings.lateAfterHour,
     settings.lateAfterMinute,
     settings.logoDataUrl,
+    settings.foundationLogoDataUrl,
     settings.letterheadHeader,
     settings.letterheadAddress,
-    settings.letterheadContact
+    settings.letterheadContact,
+    settings.departments,
+    settings.fontFamily,
+    settings.fontScalePercent,
+    settings.homeHeadline,
+    settings.homeSubtitle,
+    settings.homeBannerNote
   ]);
+
+  const buildSettingsPayload = () => {
+    const [hh, mm] = (cutoff || "07:15").split(":").map(Number);
+    return {
+      schoolName,
+      latitude: lat,
+      longitude: lon,
+      radiusMeters: radius,
+      lateAfterHour: hh,
+      lateAfterMinute: mm,
+      logoDataUrl,
+      foundationLogoDataUrl,
+      letterheadHeader,
+      letterheadAddress,
+      letterheadContact,
+      departments,
+      fontFamily,
+      fontScalePercent,
+      homeHeadline,
+      homeSubtitle,
+      homeBannerNote
+    };
+  };
 
   const classes = useMemo(
     () => ["Semua", ...Array.from(new Set([...DISTINCT_CLASSES, ...students.map((s) => s.className)])).sort()],
@@ -149,69 +195,98 @@ export function AdminView({
           <button
             className="btn full"
             disabled=${busy}
-            onClick=${() => {
-              const [hh, mm] = (cutoff || "07:15").split(":").map(Number);
-              onSaveSettings({
-                schoolName,
-                latitude: lat,
-                longitude: lon,
-                radiusMeters: radius,
-                lateAfterHour: hh,
-                lateAfterMinute: mm,
-                logoDataUrl,
-                letterheadHeader,
-                letterheadAddress,
-                letterheadContact
-              });
-            }}
+            onClick=${() => onSaveSettings(buildSettingsPayload())}
           >Simpan Pengaturan Sekolah</button>
         </div>
         <div className="card">
-          <h3>Logo & Kop Sekolah</h3>
+          <h3>Logo Yayasan, Logo Sekolah, Kop & Jurusan</h3>
           <p className="muted" style=${{ fontSize: 12, marginTop: 0 }}>
-            Tampil otomatis di Kartu QR Siswa, sidebar, beranda, laporan HTML/cetak PDF, serta tersinkron ke aplikasi Android.
+            Logo Yayasan tampil di kiri dan Logo Sekolah di kanan pada Kop Surat, Kartu QR Siswa, beranda, serta laporan HTML/cetak PDF.
           </p>
           <${SchoolLetterhead}
             settings=${{
               schoolName: schoolName || "SMK Kesehatan Nusantara",
               logoDataUrl,
+              foundationLogoDataUrl,
               letterheadHeader,
               letterheadAddress,
-              letterheadContact
+              letterheadContact,
+              departments
             }}
           />
-          <div className="btn-row" style=${{ marginBottom: 12 }}>
-            <label className="btn sm" style=${{ cursor: "pointer" }}>
-              Upload Logo (PNG/JPG)
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                hidden
-                onChange=${async (e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = "";
-                  if (!file) return;
-                  try {
-                    const dataUrl = await compressLogoFile(file, 192);
-                    setLogoDataUrl(dataUrl);
-                    onNotify("Logo siap disimpan. Klik Simpan Logo & Kop.");
-                  } catch (err) {
-                    onNotify(err?.message || "Gagal memuat logo.");
-                  }
-                }}
-              />
-            </label>
-            ${logoDataUrl && html`
-              <button className="btn sm danger" onClick=${() => setLogoDataUrl("")}>Hapus Logo</button>
-            `}
-          </div>
-          <div className="field">
-            <label>URL Logo Sekolah (opsional, https://)</label>
-            <input
-              value=${logoDataUrl.startsWith("data:") ? "" : logoDataUrl}
-              onInput=${(e) => setLogoDataUrl(e.target.value.trim())}
-              placeholder=${logoDataUrl.startsWith("data:") ? "Logo terunggah dari file (kosongkan atau unggah ulang untuk mengganti)" : "https://sekolah.sch.id/logo.png"}
-            />
+          <div className="two-col" style=${{ marginBottom: 10 }}>
+            <div>
+              <strong style=${{ display: "block", fontSize: 13, marginBottom: 6 }}>Logo Yayasan (Kiri)</strong>
+              <div className="btn-row" style=${{ marginBottom: 8 }}>
+                <label className="btn sm" style=${{ cursor: "pointer" }}>
+                  Upload Logo Yayasan
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    hidden
+                    onChange=${async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      try {
+                        const dataUrl = await compressLogoFile(file, 192);
+                        setFoundationLogoDataUrl(dataUrl);
+                        onNotify("Logo yayasan siap disimpan.");
+                      } catch (err) {
+                        onNotify(err?.message || "Gagal memuat logo yayasan.");
+                      }
+                    }}
+                  />
+                </label>
+                ${foundationLogoDataUrl && html`
+                  <button className="btn sm danger" onClick=${() => setFoundationLogoDataUrl("")}>Hapus</button>
+                `}
+              </div>
+              <div className="field">
+                <label>URL Logo Yayasan (opsional, https://)</label>
+                <input
+                  value=${foundationLogoDataUrl.startsWith("data:") ? "" : foundationLogoDataUrl}
+                  onInput=${(e) => setFoundationLogoDataUrl(e.target.value.trim())}
+                  placeholder=${foundationLogoDataUrl.startsWith("data:") ? "Logo terunggah dari file" : "https://yayasan.sch.id/logo.png"}
+                />
+              </div>
+            </div>
+            <div>
+              <strong style=${{ display: "block", fontSize: 13, marginBottom: 6 }}>Logo Sekolah (Kanan)</strong>
+              <div className="btn-row" style=${{ marginBottom: 8 }}>
+                <label className="btn sm" style=${{ cursor: "pointer" }}>
+                  Upload Logo Sekolah
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    hidden
+                    onChange=${async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      try {
+                        const dataUrl = await compressLogoFile(file, 192);
+                        setLogoDataUrl(dataUrl);
+                        onNotify("Logo sekolah siap disimpan.");
+                      } catch (err) {
+                        onNotify(err?.message || "Gagal memuat logo sekolah.");
+                      }
+                    }}
+                  />
+                </label>
+                ${logoDataUrl && html`
+                  <button className="btn sm danger" onClick=${() => setLogoDataUrl("")}>Hapus</button>
+                `}
+              </div>
+              <div className="field">
+                <label>URL Logo Sekolah (opsional, https://)</label>
+                <input
+                  value=${logoDataUrl.startsWith("data:") ? "" : logoDataUrl}
+                  onInput=${(e) => setLogoDataUrl(e.target.value.trim())}
+                  placeholder=${logoDataUrl.startsWith("data:") ? "Logo terunggah dari file" : "https://sekolah.sch.id/logo.png"}
+                />
+              </div>
+            </div>
           </div>
           <div className="field">
             <label>Baris Atas Kop / Yayasan / Instansi</label>
@@ -221,6 +296,20 @@ export function AdminView({
               onInput=${(e) => setLetterheadHeader(e.target.value)}
               placeholder="Mis. YAYASAN PENDIDIKAN KESEHATAN NUSANTARA"
             />
+          </div>
+          <div className="field">
+            <label>Daftar Jurusan (pisahkan dengan koma)</label>
+            <input
+              value=${departments}
+              maxLength=${200}
+              onInput=${(e) => setDepartments(e.target.value)}
+              placeholder="Mis. Asisten Keperawatan, Asisten Farmasi"
+            />
+            ${parseDepartments(departments).length > 0 && html`
+              <div className="dept-row" style=${{ marginTop: 6 }}>
+                ${parseDepartments(departments).map((d) => html`<span key=${d} className="dept-chip light">${d}</span>`)}
+              </div>
+            `}
           </div>
           <div className="field">
             <label>Alamat Sekolah</label>
@@ -243,22 +332,92 @@ export function AdminView({
           <button
             className="btn full"
             disabled=${busy}
-            onClick=${() => {
-              const [hh, mm] = (cutoff || "07:15").split(":").map(Number);
-              onSaveSettings({
-                schoolName,
-                latitude: lat,
-                longitude: lon,
-                radiusMeters: radius,
-                lateAfterHour: hh,
-                lateAfterMinute: mm,
-                logoDataUrl,
-                letterheadHeader,
-                letterheadAddress,
-                letterheadContact
-              });
-            }}
-          >Simpan Logo & Kop Sekolah</button>
+            onClick=${() => onSaveSettings(buildSettingsPayload())}
+          >Simpan Logo, Kop & Jurusan</button>
+        </div>
+
+        <div className="card">
+          <h3>Pengaturan Huruf</h3>
+          <p className="muted" style=${{ fontSize: 12, marginTop: 0 }}>
+            Pilih gaya huruf dan ukuran teks aplikasi. Berlaku langsung di Web, laporan HTML/PDF, serta Android.
+          </p>
+          <div className="chip-row">
+            ${[
+              ["SANS", "Sans (Modern)"],
+              ["SERIF", "Serif (Resmi)"],
+              ["MONO", "Mono (Teknis)"],
+              ["ROUNDED", "Rounded (Ramah)"]
+            ].map(([key, label]) => html`
+              <button
+                key=${key}
+                className=${`chip ${fontFamily === key ? "active" : ""}`}
+                onClick=${() => setFontFamily(key)}
+              >${label}</button>
+            `)}
+          </div>
+          <div className="field">
+            <label>Ukuran Huruf: ${fontScalePercent}%</label>
+            <input
+              type="range"
+              min="85"
+              max="125"
+              step="5"
+              value=${fontScalePercent}
+              onInput=${(e) => setFontScalePercent(Number(e.target.value))}
+            />
+          </div>
+          <div
+            className="font-preview"
+            style=${{ fontFamily: resolveFontStack(fontFamily), fontSize: `${fontScalePercent}%` }}
+          >
+            <strong>${schoolName || "SMK Kesehatan Nusantara"}</strong>
+            <span>Contoh tampilan teks absensi siswa — Hadir 98% • ${parseDepartments(departments).join(", ") || "Asisten Keperawatan & Farmasi"}</span>
+          </div>
+          <button
+            className="btn full"
+            disabled=${busy}
+            onClick=${() => onSaveSettings(buildSettingsPayload())}
+          >Simpan Pengaturan Huruf</button>
+        </div>
+
+        <div className="card">
+          <h3>Pengaturan Halaman Utama</h3>
+          <p className="muted" style=${{ fontSize: 12, marginTop: 0 }}>
+            Sesuaikan judul sambutan, subjudul, dan pengumuman yang tampil di Beranda staf dan portal Siswa.
+          </p>
+          <div className="field">
+            <label>Judul Utama Beranda (kosongkan = nama sekolah)</label>
+            <input
+              value=${homeHeadline}
+              maxLength=${100}
+              onInput=${(e) => setHomeHeadline(e.target.value)}
+              placeholder=${schoolName || "Mis. Selamat Datang di Absensi Digital"}
+            />
+          </div>
+          <div className="field">
+            <label>Subjudul Beranda (opsional)</label>
+            <input
+              value=${homeSubtitle}
+              maxLength=${200}
+              onInput=${(e) => setHomeSubtitle(e.target.value)}
+              placeholder="Mis. Disiplin Hari Ini, Sukses di Masa Depan"
+            />
+          </div>
+          <div className="field">
+            <label>Pengumuman / Catatan Banner Beranda (opsional)</label>
+            <textarea
+              rows="2"
+              maxLength=${220}
+              value=${homeBannerNote}
+              onInput=${(e) => setHomeBannerNote(e.target.value)}
+              placeholder="Mis. Absensi pagi dibuka pukul 06.30–07.15 WIB. Harap siapkan Kartu QR."
+            ></textarea>
+          </div>
+          <button
+            className="btn full"
+            disabled=${busy}
+            onClick=${() => onSaveSettings(buildSettingsPayload())}
+          >Simpan Halaman Utama</button>
         </div>
         <div className="card">
           <h3>Akun Google Terhubung</h3>

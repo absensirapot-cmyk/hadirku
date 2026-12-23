@@ -268,54 +268,103 @@ fun DashboardScreen(
 
         // School & Geofence Pill
         item {
-            Surface(
-                color = if (locationState.withinRadius) {
-                    MaterialTheme.colorScheme.tertiaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
-                shape = RoundedCornerShape(50),
-                modifier = Modifier.clickable(onClick = onOpenSettings)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
-                ) {
-                    if (settings.logoDataUrl.isNotBlank()) {
-                        SchoolLogoView(
-                            logoDataUrl = settings.logoDataUrl,
-                            schoolName = settings.schoolName,
-                            sizeDp = 24.dp
-                        )
+            val deptList = remember(settings.departments) { settings.departmentList() }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    color = if (locationState.withinRadius) {
+                        MaterialTheme.colorScheme.tertiaryContainer
                     } else {
-                        Icon(
-                            imageVector = Icons.Rounded.LocationOn,
-                            contentDescription = null,
-                            tint = if (locationState.withinRadius) {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.clickable(onClick = onOpenSettings)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                    ) {
+                        if (settings.foundationLogoDataUrl.isNotBlank()) {
+                            SchoolLogoView(
+                                logoDataUrl = settings.foundationLogoDataUrl,
+                                schoolName = "Yayasan",
+                                sizeDp = 24.dp
+                            )
+                        }
+                        if (settings.logoDataUrl.isNotBlank()) {
+                            SchoolLogoView(
+                                logoDataUrl = settings.logoDataUrl,
+                                schoolName = settings.schoolName,
+                                sizeDp = 24.dp
+                            )
+                        }
+                        if (settings.foundationLogoDataUrl.isBlank() && settings.logoDataUrl.isBlank()) {
+                            Icon(
+                                imageVector = Icons.Rounded.LocationOn,
+                                contentDescription = null,
+                                tint = if (locationState.withinRadius) {
+                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Text(
+                            text = buildString {
+                                append(settings.schoolName)
+                                append(" • Radius ${settings.radiusInt()}m")
+                                if (locationState.distanceToSchoolMeters != null) {
+                                    append(" (${QrAndGeoUtils.formatDistance(locationState.distanceToSchoolMeters)})")
+                                }
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (locationState.withinRadius) {
                                 MaterialTheme.colorScheme.onTertiaryContainer
                             } else {
-                                MaterialTheme.colorScheme.primary
+                                MaterialTheme.colorScheme.onSurface
                             },
-                            modifier = Modifier.size(18.dp)
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Text(
-                        text = buildString {
-                            append(settings.schoolName)
-                            append(" • Radius ${settings.radiusInt()}m")
-                            if (locationState.distanceToSchoolMeters != null) {
-                                append(" (${QrAndGeoUtils.formatDistance(locationState.distanceToSchoolMeters)})")
+                }
+                if (deptList.isNotEmpty()) {
+                    androidx.compose.foundation.lazy.LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(deptList) { dept ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text(
+                                    text = dept,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
                             }
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (locationState.withinRadius) {
-                            MaterialTheme.colorScheme.onTertiaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        }
+                    }
+                }
+            }
+        }
+
+        if (settings.homeBannerNote.isNotBlank()) {
+            item {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = settings.homeBannerNote,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
                     )
                 }
             }
@@ -323,6 +372,13 @@ fun DashboardScreen(
 
         // Hero Action Card with Completion Ring
         item {
+            val headlineText = settings.homeHeadline.trim().ifBlank { "Presensi Hari Ini" }
+            val subtitleText = settings.homeSubtitle.trim().ifBlank {
+                "Batas tepat waktu %02d:%02d".format(
+                    settings.lateHourInt(),
+                    settings.lateMinuteInt()
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -344,9 +400,11 @@ fun DashboardScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Presensi Hari Ini",
+                                text = headlineText,
                                 style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
@@ -356,12 +414,11 @@ fun DashboardScreen(
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "Batas tepat waktu %02d:%02d".format(
-                                    settings.lateHourInt(),
-                                    settings.lateMinuteInt()
-                                ),
+                                text = subtitleText,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
+                                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.82f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         Spacer(Modifier.width(12.dp))

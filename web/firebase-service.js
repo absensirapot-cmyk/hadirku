@@ -58,9 +58,16 @@ export const DEFAULT_SETTINGS = {
   lateAfterHour: 7,
   lateAfterMinute: 15,
   logoDataUrl: "",
+  foundationLogoDataUrl: "",
   letterheadHeader: "",
   letterheadAddress: "",
-  letterheadContact: ""
+  letterheadContact: "",
+  departments: "Asisten Keperawatan, Asisten Farmasi",
+  fontFamily: "SANS",
+  fontScalePercent: 100,
+  homeHeadline: "",
+  homeSubtitle: "",
+  homeBannerNote: ""
 };
 
 let authInstance = null;
@@ -242,20 +249,23 @@ export function subscribeWorkspace(ws, handlers) {
   return () => unsubs.forEach((fn) => { try { fn(); } catch {} });
 }
 
+const isValidLogoValue = (val) =>
+  !val ||
+  (val.length <= 150000 &&
+    (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(val) ||
+      /^https:\/\/[^\s"'<>]+$/.test(val)));
+
 export async function saveSchoolSettings(ownerId, data) {
   const ref = doc(dbInstance, "users", ownerId, "settings", "school");
   const snap = await getDoc(ref);
   const cleanLogo = String(data.logoDataUrl || "").trim();
-  if (
-    cleanLogo &&
-    (cleanLogo.length > 150000 ||
-      !(
-        /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(cleanLogo) ||
-        /^https:\/\/[^\s"'<>]+$/.test(cleanLogo)
-      ))
-  ) {
-    throw new Error("Logo harus berupa gambar PNG/JPG/WebP (< 110 KB) atau URL https:// yang valid.");
+  const cleanFoundationLogo = String(data.foundationLogoDataUrl || "").trim();
+  if (!isValidLogoValue(cleanLogo) || !isValidLogoValue(cleanFoundationLogo)) {
+    throw new Error("Logo sekolah/yayasan harus berupa gambar PNG/JPG/WebP (< 110 KB) atau URL https:// yang valid.");
   }
+  const rawFont = String(data.fontFamily || "SANS").toUpperCase();
+  const safeFont = ["SANS", "SERIF", "MONO", "ROUNDED"].includes(rawFont) ? rawFont : "SANS";
+  const safeScale = Math.min(125, Math.max(85, Math.round(Number(data.fontScalePercent) || 100)));
   const payload = {
     userId: ownerId,
     schoolName: (String(data.schoolName || "").trim() || "SMK Kesehatan Nusantara").slice(0, 100),
@@ -265,9 +275,16 @@ export async function saveSchoolSettings(ownerId, data) {
     lateAfterHour: Math.min(23, Math.max(0, Math.round(Number(data.lateAfterHour) || 7))),
     lateAfterMinute: Math.min(59, Math.max(0, Math.round(Number(data.lateAfterMinute) || 15))),
     logoDataUrl: cleanLogo,
+    foundationLogoDataUrl: cleanFoundationLogo,
     letterheadHeader: String(data.letterheadHeader || "").trim().slice(0, 120),
     letterheadAddress: String(data.letterheadAddress || "").trim().slice(0, 200),
     letterheadContact: String(data.letterheadContact || "").trim().slice(0, 150),
+    departments: String(data.departments || "").trim().slice(0, 200),
+    fontFamily: safeFont,
+    fontScalePercent: safeScale,
+    homeHeadline: String(data.homeHeadline || "").trim().slice(0, 100),
+    homeSubtitle: String(data.homeSubtitle || "").trim().slice(0, 200),
+    homeBannerNote: String(data.homeBannerNote || "").trim().slice(0, 220),
     updatedAt: serverTimestamp()
   };
   if (snap.exists()) await updateDoc(ref, payload);

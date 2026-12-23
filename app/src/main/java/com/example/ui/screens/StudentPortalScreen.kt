@@ -97,6 +97,7 @@ fun StudentHomeTab(
     onOpenQr: () -> Unit,
     onOpenProfile: () -> Unit,
     onLeaveSchool: () -> Unit,
+    settings: SchoolSettings? = null,
     modifier: Modifier = Modifier
 ) {
     val sorted = remember(records) {
@@ -167,6 +168,17 @@ fun StudentHomeTab(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        val deptText = settings?.departmentList()?.joinToString(" • ").orEmpty()
+                        if (deptText.isNotEmpty()) {
+                            Text(
+                                text = deptText,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         Text(
                             text = schoolName,
                             style = MaterialTheme.typography.labelSmall,
@@ -179,6 +191,25 @@ fun StudentHomeTab(
                         progress = presentRatio,
                         label = "Hadir",
                         size = 86.dp
+                    )
+                }
+            }
+        }
+
+        val bannerNote = settings?.homeBannerNote?.trim().orEmpty()
+        if (bannerNote.isNotEmpty()) {
+            item {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = bannerNote,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
                     )
                 }
             }
@@ -454,6 +485,9 @@ fun StudentQrTab(
     val context = LocalContext.current
     val effectiveSchoolName = settings?.schoolName ?: schoolName
     val logoDataUrl = settings?.logoDataUrl.orEmpty()
+    val foundationLogoDataUrl = settings?.foundationLogoDataUrl.orEmpty()
+    val departments = settings?.departments.orEmpty()
+    val deptText = settings?.departmentList()?.joinToString(" • ").orEmpty()
     val letterheadHeader = settings?.letterheadHeader.orEmpty()
     val letterheadAddress = settings?.letterheadAddress.orEmpty()
     val qrValue = remember(student.qrCode, student.nis) {
@@ -480,7 +514,9 @@ fun StudentQrTab(
                     schoolName = effectiveSchoolName,
                     logoDataUrl = logoDataUrl,
                     letterheadHeader = letterheadHeader,
-                    letterheadAddress = letterheadAddress
+                    letterheadAddress = letterheadAddress,
+                    foundationLogoDataUrl = foundationLogoDataUrl,
+                    departments = departments
                 )
                 if (printable == null) {
                     onNotify("Gagal membuat gambar Kartu QR.")
@@ -535,17 +571,18 @@ fun StudentQrTab(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        if (logoDataUrl.isNotBlank()) {
+                        if (foundationLogoDataUrl.isNotBlank()) {
                             SchoolLogoView(
-                                logoDataUrl = logoDataUrl,
-                                schoolName = effectiveSchoolName,
-                                sizeDp = 46.dp
+                                logoDataUrl = foundationLogoDataUrl,
+                                schoolName = "Yayasan",
+                                sizeDp = 42.dp
                             )
                         }
                         Column(
-                            horizontalAlignment = if (logoDataUrl.isNotBlank()) Alignment.Start else Alignment.CenterHorizontally
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.weight(1f, fill = false)
                         ) {
                             if (letterheadHeader.isNotBlank()) {
                                 Text(
@@ -564,6 +601,15 @@ fun StudentQrTab(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            if (deptText.isNotEmpty()) {
+                                Text(
+                                    text = deptText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             if (letterheadAddress.isNotBlank()) {
                                 Text(
                                     text = letterheadAddress,
@@ -577,6 +623,13 @@ fun StudentQrTab(
                                 text = "KARTU ABSENSI SISWA • HADIRKU",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                            )
+                        }
+                        if (logoDataUrl.isNotBlank()) {
+                            SchoolLogoView(
+                                logoDataUrl = logoDataUrl,
+                                schoolName = effectiveSchoolName,
+                                sizeDp = 42.dp
                             )
                         }
                     }

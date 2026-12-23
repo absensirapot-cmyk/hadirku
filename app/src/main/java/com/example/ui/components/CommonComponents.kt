@@ -356,8 +356,21 @@ fun SchoolLetterheadCard(
     letterheadHeader: String,
     letterheadAddress: String,
     letterheadContact: String,
+    foundationLogoDataUrl: String = "",
+    departments: String = "",
     modifier: Modifier = Modifier
 ) {
+    val deptText = remember(departments) {
+        departments.split(",", ";", "\n")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString(" • ")
+    }
+    val hasLeftLogo = foundationLogoDataUrl.isNotBlank() || logoDataUrl.isNotBlank()
+    val hasRightLogo = foundationLogoDataUrl.isNotBlank() && logoDataUrl.isNotBlank()
+    val leftLogoUrl = if (foundationLogoDataUrl.isNotBlank()) foundationLogoDataUrl else logoDataUrl
+    val leftAlt = if (foundationLogoDataUrl.isNotBlank()) "Yayasan" else schoolName
+
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = Color.White,
@@ -369,14 +382,16 @@ fun SchoolLetterheadCard(
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                SchoolLogoView(
-                    logoDataUrl = logoDataUrl,
-                    schoolName = schoolName,
-                    sizeDp = 54.dp
-                )
+                if (hasLeftLogo) {
+                    SchoolLogoView(
+                        logoDataUrl = leftLogoUrl,
+                        schoolName = leftAlt,
+                        sizeDp = 50.dp
+                    )
+                }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.weight(1f)
@@ -399,6 +414,16 @@ fun SchoolLetterheadCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (deptText.isNotEmpty()) {
+                        Text(
+                            text = deptText,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFB45309),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     if (letterheadAddress.isNotBlank()) {
                         Text(
                             text = letterheadAddress,
@@ -417,6 +442,14 @@ fun SchoolLetterheadCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+                when {
+                    hasRightLogo -> SchoolLogoView(
+                        logoDataUrl = logoDataUrl,
+                        schoolName = schoolName,
+                        sizeDp = 50.dp
+                    )
+                    hasLeftLogo -> Spacer(Modifier.size(50.dp))
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -437,6 +470,9 @@ fun QrCardDialog(
     val context = LocalContext.current
     val effectiveSchoolName = settings?.schoolName ?: schoolName
     val logoDataUrl = settings?.logoDataUrl.orEmpty()
+    val foundationLogoDataUrl = settings?.foundationLogoDataUrl.orEmpty()
+    val departments = settings?.departments.orEmpty()
+    val deptText = settings?.departmentList()?.joinToString(" • ").orEmpty()
     val letterheadHeader = settings?.letterheadHeader.orEmpty()
     val letterheadAddress = settings?.letterheadAddress.orEmpty()
     val qrValue = remember(student.qrCode, student.nis) {
@@ -462,7 +498,9 @@ fun QrCardDialog(
                     schoolName = effectiveSchoolName,
                     logoDataUrl = logoDataUrl,
                     letterheadHeader = letterheadHeader,
-                    letterheadAddress = letterheadAddress
+                    letterheadAddress = letterheadAddress,
+                    foundationLogoDataUrl = foundationLogoDataUrl,
+                    departments = departments
                 )
                 if (printable != null) {
                     context.contentResolver.openOutputStream(uri)?.use { out ->
@@ -508,10 +546,10 @@ fun QrCardDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (logoDataUrl.isNotBlank()) {
-                        SchoolLogoView(logoDataUrl = logoDataUrl, schoolName = effectiveSchoolName, sizeDp = 32.dp)
+                    if (foundationLogoDataUrl.isNotBlank()) {
+                        SchoolLogoView(logoDataUrl = foundationLogoDataUrl, schoolName = "Yayasan", sizeDp = 32.dp)
                     }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f, fill = false)) {
                         if (letterheadHeader.isNotBlank()) {
                             Text(
                                 text = letterheadHeader,
@@ -524,8 +562,22 @@ fun QrCardDialog(
                         Text(
                             text = effectiveSchoolName,
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                        if (deptText.isNotEmpty()) {
+                            Text(
+                                text = deptText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (logoDataUrl.isNotBlank()) {
+                        SchoolLogoView(logoDataUrl = logoDataUrl, schoolName = effectiveSchoolName, sizeDp = 32.dp)
                     }
                 }
                 Spacer(Modifier.height(16.dp))

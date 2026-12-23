@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "https://esm.sh/react@18.3.1";
 import htm from "https://esm.sh/htm@3.1.1";
-import { downloadPrintableQrCard, drawQrOnCanvas, effectiveQr, safeLogoSrc } from "./qr-csv.js";
+import { downloadPrintableQrCard, drawQrOnCanvas, effectiveQr, parseDepartments, safeLogoSrc } from "./qr-csv.js";
 
 export const html = htm.bind(React.createElement);
 
@@ -40,21 +40,33 @@ export function SchoolLogo({ logoDataUrl, schoolName = "HadirKu", size = 38, rou
 }
 
 export function SchoolLetterhead({ settings }) {
-  const safe = safeLogoSrc(settings?.logoDataUrl);
+  const schoolLogo = safeLogoSrc(settings?.logoDataUrl);
+  const foundationLogo = safeLogoSrc(settings?.foundationLogoDataUrl);
   const schoolName = settings?.schoolName || "SMK Kesehatan Nusantara";
   const header = settings?.letterheadHeader || "";
+  const deptText = parseDepartments(settings?.departments).join(" • ");
   const address = settings?.letterheadAddress || "";
   const contact = settings?.letterheadContact || "";
+  const leftLogo = foundationLogo || (!foundationLogo && schoolLogo ? schoolLogo : "");
+  const leftAlt = foundationLogo ? "Yayasan" : schoolName;
+  const rightLogo = foundationLogo && schoolLogo ? schoolLogo : "";
+  const needSpacer = Boolean(leftLogo && !rightLogo);
+
   return html`
     <div className="kop-box">
-      ${safe && html`<${SchoolLogo} logoDataUrl=${safe} schoolName=${schoolName} size=${68} rounded=${14} />`}
+      ${leftLogo && html`<${SchoolLogo} logoDataUrl=${leftLogo} schoolName=${leftAlt} size=${68} rounded=${14} />`}
       <div className="kop-body">
         ${header && html`<div className="kop-header">${header}</div>`}
         <div className="kop-name">${schoolName}</div>
+        ${deptText && html`<div className="kop-dept">${deptText}</div>`}
         ${address && html`<p className="kop-meta">${address}</p>`}
         ${contact && html`<p className="kop-meta">${contact}</p>`}
       </div>
-      ${safe && html`<div className="kop-spacer"></div>`}
+      ${rightLogo
+        ? html`<${SchoolLogo} logoDataUrl=${rightLogo} schoolName=${schoolName} size=${68} rounded=${14} />`
+        : needSpacer
+        ? html`<div className="kop-spacer"></div>`
+        : null}
     </div>
   `;
 }
@@ -150,20 +162,40 @@ export function QrCardModal({ student, settings, schoolName, onClose, onNotify }
   const cfg = settings || { schoolName: schoolName || "Sekolah" };
   const sName = cfg.schoolName || schoolName || "Sekolah";
   const safeLogo = safeLogoSrc(cfg.logoDataUrl);
+  const safeFoundation = safeLogoSrc(cfg.foundationLogoDataUrl);
+  const deptText = parseDepartments(cfg.departments).join(" • ");
+  const hasBoth = Boolean(safeFoundation && safeLogo);
   const qrValue = effectiveQr(student.qrCode, student.nis);
   return html`
     <div className="modal-backdrop" onClick=${onClose}>
       <div className="modal" onClick=${(e) => e.stopPropagation()}>
         <div className="qr-card" style=${{ marginBottom: 14 }}>
           <div className="qr-card-head">
-            <div className=${`qr-head-row ${safeLogo ? "" : "centered"}`}>
-              ${safeLogo && html`<${SchoolLogo} logoDataUrl=${safeLogo} schoolName=${sName} size=${46} rounded=${10} />`}
-              <div>
-                ${cfg.letterheadHeader && html`<div style=${{ fontSize: 10, opacity: 0.9, letterSpacing: "0.4px" }}>${cfg.letterheadHeader}</div>`}
-                <strong>${sName}</strong>
-                ${cfg.letterheadAddress && html`<div style=${{ fontSize: 10, opacity: 0.85 }}>${cfg.letterheadAddress}</div>`}
-                <span>KARTU ABSENSI SISWA • HADIRKU</span>
-              </div>
+            <div className=${`qr-head-row ${!hasBoth && (safeLogo || safeFoundation) ? "" : "centered"}`}>
+              ${hasBoth
+                ? html`
+                    <div className="qr-head-row" style=${{ width: "100%", justifyContent: "space-between", textAlign: "center" }}>
+                      <${SchoolLogo} logoDataUrl=${safeFoundation} schoolName="Yayasan" size=${42} rounded=${10} />
+                      <div style=${{ flex: 1, minWidth: 0 }}>
+                        ${cfg.letterheadHeader && html`<div style=${{ fontSize: 9, opacity: 0.9, letterSpacing: "0.4px" }}>${cfg.letterheadHeader}</div>`}
+                        <strong style=${{ fontSize: 14 }}>${sName}</strong>
+                        ${deptText && html`<div style=${{ fontSize: 9, color: "#fef3c7", fontWeight: 700 }}>${deptText}</div>`}
+                        ${cfg.letterheadAddress && html`<div style=${{ fontSize: 9, opacity: 0.85 }}>${cfg.letterheadAddress}</div>`}
+                        <span>KARTU ABSENSI SISWA • HADIRKU</span>
+                      </div>
+                      <${SchoolLogo} logoDataUrl=${safeLogo} schoolName=${sName} size=${42} rounded=${10} />
+                    </div>
+                  `
+                : html`
+                    ${(safeLogo || safeFoundation) && html`<${SchoolLogo} logoDataUrl=${safeLogo || safeFoundation} schoolName=${sName} size=${46} rounded=${10} />`}
+                    <div>
+                      ${cfg.letterheadHeader && html`<div style=${{ fontSize: 10, opacity: 0.9, letterSpacing: "0.4px" }}>${cfg.letterheadHeader}</div>`}
+                      <strong>${sName}</strong>
+                      ${deptText && html`<div style=${{ fontSize: 10, color: "#fef3c7", fontWeight: 700 }}>${deptText}</div>`}
+                      ${cfg.letterheadAddress && html`<div style=${{ fontSize: 10, opacity: 0.85 }}>${cfg.letterheadAddress}</div>`}
+                      <span>KARTU ABSENSI SISWA • HADIRKU</span>
+                    </div>
+                  `}
             </div>
           </div>
           <div className="qr-box">

@@ -519,6 +519,28 @@ class AttendanceViewModel(
     }
 
     fun saveSchoolSettings(
+        settings: SchoolSettings,
+        onDone: () -> Unit = {}
+    ) {
+        val ownerId = currentOwnerId()
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.saveSchoolSettings(settings = settings, ownerId = ownerId)
+            _busy.value = false
+            result.fold(
+                onSuccess = {
+                    recomputeDistanceForSettings(settings.copy(userId = ownerId))
+                    _events.tryEmit("Pengaturan sekolah disimpan.")
+                    onDone()
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal menyimpan pengaturan sekolah.")
+                }
+            )
+        }
+    }
+
+    fun saveSchoolSettings(
         schoolName: String,
         latitude: Double,
         longitude: Double,
@@ -530,50 +552,22 @@ class AttendanceViewModel(
         letterheadAddress: String = "",
         letterheadContact: String = "",
         onDone: () -> Unit = {}
-    ) {
-        val ownerId = currentOwnerId()
-        viewModelScope.launch {
-            _busy.value = true
-            val result = repository.saveSchoolSettings(
-                schoolName = schoolName,
-                latitude = latitude,
-                longitude = longitude,
-                radiusMeters = radiusMeters,
-                lateAfterHour = lateAfterHour,
-                lateAfterMinute = lateAfterMinute,
-                logoDataUrl = logoDataUrl,
-                letterheadHeader = letterheadHeader,
-                letterheadAddress = letterheadAddress,
-                letterheadContact = letterheadContact,
-                ownerId = ownerId
-            )
-            _busy.value = false
-            result.fold(
-                onSuccess = {
-                    recomputeDistanceForSettings(
-                        SchoolSettings(
-                            userId = ownerId,
-                            schoolName = schoolName,
-                            latitude = latitude,
-                            longitude = longitude,
-                            radiusMeters = radiusMeters.toLong(),
-                            lateAfterHour = lateAfterHour.toLong(),
-                            lateAfterMinute = lateAfterMinute.toLong(),
-                            logoDataUrl = logoDataUrl,
-                            letterheadHeader = letterheadHeader,
-                            letterheadAddress = letterheadAddress,
-                            letterheadContact = letterheadContact
-                        )
-                    )
-                    _events.tryEmit("Pengaturan sekolah disimpan.")
-                    onDone()
-                },
-                onFailure = { e ->
-                    _events.tryEmit(e.message ?: "Gagal menyimpan pengaturan sekolah.")
-                }
-            )
-        }
-    }
+    ) = saveSchoolSettings(
+        settings = SchoolSettings(
+            userId = currentOwnerId(),
+            schoolName = schoolName,
+            latitude = latitude,
+            longitude = longitude,
+            radiusMeters = radiusMeters.toLong(),
+            lateAfterHour = lateAfterHour.toLong(),
+            lateAfterMinute = lateAfterMinute.toLong(),
+            logoDataUrl = logoDataUrl,
+            letterheadHeader = letterheadHeader,
+            letterheadAddress = letterheadAddress,
+            letterheadContact = letterheadContact
+        ),
+        onDone = onDone
+    )
 
     fun addStudent(
         nis: String,

@@ -124,9 +124,16 @@ service cloud.firestore {
              data.lateAfterHour is int && data.lateAfterHour >= 0 && data.lateAfterHour <= 23 &&
              data.lateAfterMinute is int && data.lateAfterMinute >= 0 && data.lateAfterMinute <= 59 &&
              (!('logoDataUrl' in data) || isValidLogoUrl(data.logoDataUrl)) &&
+             (!('foundationLogoDataUrl' in data) || isValidLogoUrl(data.foundationLogoDataUrl)) &&
              (!('letterheadHeader' in data) || (data.letterheadHeader is string && data.letterheadHeader.size() <= 120)) &&
              (!('letterheadAddress' in data) || (data.letterheadAddress is string && data.letterheadAddress.size() <= 200)) &&
              (!('letterheadContact' in data) || (data.letterheadContact is string && data.letterheadContact.size() <= 150)) &&
+             (!('departments' in data) || (data.departments is string && data.departments.size() <= 200)) &&
+             (!('fontFamily' in data) || (data.fontFamily is string && data.fontFamily in ['SANS', 'SERIF', 'MONO', 'ROUNDED'])) &&
+             (!('fontScalePercent' in data) || (data.fontScalePercent is int && data.fontScalePercent >= 85 && data.fontScalePercent <= 125)) &&
+             (!('homeHeadline' in data) || (data.homeHeadline is string && data.homeHeadline.size() <= 100)) &&
+             (!('homeSubtitle' in data) || (data.homeSubtitle is string && data.homeSubtitle.size() <= 200)) &&
+             (!('homeBannerNote' in data) || (data.homeBannerNote is string && data.homeBannerNote.size() <= 220)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -328,7 +335,9 @@ service cloud.firestore {
                        incoming().keys().hasOnly([
                          'userId', 'schoolName', 'latitude', 'longitude',
                          'radiusMeters', 'lateAfterHour', 'lateAfterMinute',
-                         'logoDataUrl', 'letterheadHeader', 'letterheadAddress', 'letterheadContact',
+                         'logoDataUrl', 'foundationLogoDataUrl', 'letterheadHeader', 'letterheadAddress', 'letterheadContact',
+                         'departments', 'fontFamily', 'fontScalePercent',
+                         'homeHeadline', 'homeSubtitle', 'homeBannerNote',
                          'createdAt', 'updatedAt'
                        ]);
 
@@ -340,7 +349,9 @@ service cloud.firestore {
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'schoolName', 'latitude', 'longitude',
                          'radiusMeters', 'lateAfterHour', 'lateAfterMinute',
-                         'logoDataUrl', 'letterheadHeader', 'letterheadAddress', 'letterheadContact',
+                         'logoDataUrl', 'foundationLogoDataUrl', 'letterheadHeader', 'letterheadAddress', 'letterheadContact',
+                         'departments', 'fontFamily', 'fontScalePercent',
+                         'homeHeadline', 'homeSubtitle', 'homeBannerNote',
                          'updatedAt'
                        ]);
 

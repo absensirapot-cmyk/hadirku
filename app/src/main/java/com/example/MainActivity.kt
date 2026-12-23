@@ -287,16 +287,14 @@ private fun AuthenticatedShell(
             onBack = { showSettings = false },
             onSave = { name, lat, lon, radius, hour, minute ->
                 viewModel.saveSchoolSettings(
-                    schoolName = name,
-                    latitude = lat,
-                    longitude = lon,
-                    radiusMeters = radius,
-                    lateAfterHour = hour,
-                    lateAfterMinute = minute,
-                    logoDataUrl = settings.logoDataUrl,
-                    letterheadHeader = settings.letterheadHeader,
-                    letterheadAddress = settings.letterheadAddress,
-                    letterheadContact = settings.letterheadContact
+                    settings.copy(
+                        schoolName = name,
+                        latitude = lat,
+                        longitude = lon,
+                        radiusMeters = radius.toLong(),
+                        lateAfterHour = hour.toLong(),
+                        lateAfterMinute = minute.toLong()
+                    )
                 ) {
                     showSettings = false
                 }
@@ -321,6 +319,10 @@ private fun AuthenticatedShell(
             attendanceState is UiState.Loading
     }
 
+    HadirKuTheme(
+        fontFamilyKey = settings.fontFamily,
+        fontScalePercent = settings.fontScaleInt()
+    ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
 
@@ -434,6 +436,7 @@ private fun AuthenticatedShell(
                                         schoolName = settings.schoolName,
                                         schoolCode = workspace.schoolCode,
                                         records = currentStudentRecords,
+                                        settings = settings,
                                         onOpenQr = { selectedTab = 1 },
                                         onOpenProfile = { selectedTab = 2 },
                                         onLeaveSchool = {
@@ -532,19 +535,8 @@ private fun AuthenticatedShell(
                                         officers = officers,
                                         locationState = locationState,
                                         isBusy = isBusy,
-                                        onSaveSettings = { name, lat, lon, radius, hour, minute, logoUrl, header, address, contact ->
-                                            viewModel.saveSchoolSettings(
-                                                schoolName = name,
-                                                latitude = lat,
-                                                longitude = lon,
-                                                radiusMeters = radius,
-                                                lateAfterHour = hour,
-                                                lateAfterMinute = minute,
-                                                logoDataUrl = logoUrl,
-                                                letterheadHeader = header,
-                                                letterheadAddress = address,
-                                                letterheadContact = contact
-                                            )
+                                        onSaveSettings = { updated ->
+                                            viewModel.saveSchoolSettings(updated)
                                         },
                                         onAddStudent = { nis, nisn, name, cls, qr, onDone ->
                                             viewModel.addStudent(nis, nisn, name, cls, qr, onDone)
@@ -641,5 +633,6 @@ private fun AuthenticatedShell(
                 }
             )
         }
+    }
     }
 }

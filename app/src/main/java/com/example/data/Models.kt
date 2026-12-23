@@ -88,15 +88,25 @@ data class SchoolSettings(
     val lateAfterHour: Long = 7L,
     val lateAfterMinute: Long = 15L,
     val logoDataUrl: String = "",
+    val foundationLogoDataUrl: String = "",
     val letterheadHeader: String = "",
     val letterheadAddress: String = "",
     val letterheadContact: String = "",
+    val departments: String = "Asisten Keperawatan, Asisten Farmasi",
+    val fontFamily: String = "SANS",
+    val fontScalePercent: Long = 100L,
+    val homeHeadline: String = "",
+    val homeSubtitle: String = "",
+    val homeBannerNote: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun radiusInt(): Int = radiusMeters.toInt().coerceIn(20, 5000)
     fun lateHourInt(): Int = lateAfterHour.toInt().coerceIn(0, 23)
     fun lateMinuteInt(): Int = lateAfterMinute.toInt().coerceIn(0, 59)
+    fun fontScaleInt(): Int = fontScalePercent.toInt().coerceIn(85, 125)
+    fun departmentList(): List<String> =
+        departments.split(",", ";", "\n").map { it.trim() }.filter { it.isNotEmpty() }
 }
 
 @Keep

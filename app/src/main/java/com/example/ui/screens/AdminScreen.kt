@@ -112,7 +112,7 @@ fun AdminScreen(
     officers: List<Officer>,
     locationState: DeviceLocationState,
     isBusy: Boolean,
-    onSaveSettings: (String, Double, Double, Int, Int, Int, String, String, String, String) -> Unit,
+    onSaveSettings: (SchoolSettings) -> Unit,
     onAddStudent: (String, String?, String, String, String, () -> Unit) -> Unit,
     onUpdateStudent: (Student, String, String?, String, String, String, () -> Unit) -> Unit,
     onDeleteStudent: (Student) -> Unit,
@@ -294,7 +294,7 @@ private fun AdminSchoolSection(
     settings: SchoolSettings,
     locationState: DeviceLocationState,
     isBusy: Boolean,
-    onSaveSettings: (String, Double, Double, Int, Int, Int, String, String, String, String) -> Unit,
+    onSaveSettings: (SchoolSettings) -> Unit,
     onNotify: (String) -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -306,9 +306,16 @@ private fun AdminSchoolSection(
     var lateHour by remember(settings.lateAfterHour) { mutableIntStateOf(settings.lateHourInt()) }
     var lateMinute by remember(settings.lateAfterMinute) { mutableIntStateOf(settings.lateMinuteInt()) }
     var logoDataUrl by remember(settings.logoDataUrl) { mutableStateOf(settings.logoDataUrl) }
+    var foundationLogoDataUrl by remember(settings.foundationLogoDataUrl) { mutableStateOf(settings.foundationLogoDataUrl) }
     var letterheadHeader by remember(settings.letterheadHeader) { mutableStateOf(settings.letterheadHeader) }
     var letterheadAddress by remember(settings.letterheadAddress) { mutableStateOf(settings.letterheadAddress) }
     var letterheadContact by remember(settings.letterheadContact) { mutableStateOf(settings.letterheadContact) }
+    var departments by remember(settings.departments) { mutableStateOf(settings.departments) }
+    var fontFamily by remember(settings.fontFamily) { mutableStateOf(settings.fontFamily) }
+    var fontScaleSlider by remember(settings.fontScalePercent) { mutableFloatStateOf(settings.fontScaleInt().toFloat()) }
+    var homeHeadline by remember(settings.homeHeadline) { mutableStateOf(settings.homeHeadline) }
+    var homeSubtitle by remember(settings.homeSubtitle) { mutableStateOf(settings.homeSubtitle) }
+    var homeBannerNote by remember(settings.homeBannerNote) { mutableStateOf(settings.homeBannerNote) }
 
     val logoPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -317,9 +324,23 @@ private fun AdminSchoolSection(
             val encoded = QrAndGeoUtils.encodeLogoDataUrl(context, uri)
             if (encoded != null) {
                 logoDataUrl = encoded
-                onNotify("Logo siap disimpan. Tekan Simpan Pengaturan Sekolah.")
+                onNotify("Logo sekolah siap disimpan.")
             } else {
-                onNotify("Gagal memproses gambar logo. Pilih PNG/JPG yang lebih kecil.")
+                onNotify("Gagal memproses logo sekolah. Pilih PNG/JPG yang lebih kecil.")
+            }
+        }
+    }
+
+    val foundationLogoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val encoded = QrAndGeoUtils.encodeLogoDataUrl(context, uri)
+            if (encoded != null) {
+                foundationLogoDataUrl = encoded
+                onNotify("Logo yayasan siap disimpan.")
+            } else {
+                onNotify("Gagal memproses logo yayasan. Pilih PNG/JPG yang lebih kecil.")
             }
         }
     }
@@ -487,19 +508,63 @@ private fun AdminSchoolSection(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(14.dp)
             ) {
-                Text("Logo & Kop Sekolah", style = MaterialTheme.typography.titleSmall)
+                Text("Logo Yayasan, Logo Sekolah, Kop & Jurusan", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    text = "Otomatis tampil di Kartu QR Siswa, Laporan HTML/PDF, dan tersinkron ke versi web.",
+                    text = "Logo Yayasan di kiri dan Logo Sekolah di kanan pada Kop Surat, Kartu QR Siswa, Laporan HTML/PDF, serta tersinkron ke web.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 SchoolLetterheadCard(
                     schoolName = schoolName,
                     logoDataUrl = logoDataUrl,
+                    foundationLogoDataUrl = foundationLogoDataUrl,
                     letterheadHeader = letterheadHeader,
                     letterheadAddress = letterheadAddress,
-                    letterheadContact = letterheadContact
+                    letterheadContact = letterheadContact,
+                    departments = departments
                 )
+                Text("Logo Yayasan (Kiri)", style = MaterialTheme.typography.labelLarge)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Button(
+                        onClick = {
+                            foundationLogoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("admin_pick_foundation_logo_button")
+                    ) {
+                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Logo Yayasan", maxLines = 1)
+                    }
+                    if (foundationLogoDataUrl.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = { foundationLogoDataUrl = "" },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.height(48.dp).testTag("admin_remove_foundation_logo_button")
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Hapus logo yayasan", modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Hapus")
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = if (foundationLogoDataUrl.startsWith("data:")) "" else foundationLogoDataUrl,
+                    onValueChange = { foundationLogoDataUrl = it.trim().take(200) },
+                    label = { Text("URL Logo Yayasan (opsional, https://)") },
+                    placeholder = {
+                        Text(if (foundationLogoDataUrl.startsWith("data:")) "Logo yayasan terpasang" else "https://yayasan.sch.id/logo.png")
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("Logo Sekolah (Kanan)", style = MaterialTheme.typography.labelLarge)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -511,19 +576,19 @@ private fun AdminSchoolSection(
                             )
                         },
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).testTag("admin_pick_logo_button")
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("admin_pick_logo_button")
                     ) {
                         Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Pilih Logo", maxLines = 1)
+                        Text("Logo Sekolah", maxLines = 1)
                     }
                     if (logoDataUrl.isNotBlank()) {
                         OutlinedButton(
                             onClick = { logoDataUrl = "" },
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.testTag("admin_remove_logo_button")
+                            modifier = Modifier.height(48.dp).testTag("admin_remove_logo_button")
                         ) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Hapus logo", modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Hapus logo sekolah", modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Hapus")
                         }
@@ -532,9 +597,9 @@ private fun AdminSchoolSection(
                 OutlinedTextField(
                     value = if (logoDataUrl.startsWith("data:")) "" else logoDataUrl,
                     onValueChange = { logoDataUrl = it.trim().take(200) },
-                    label = { Text("URL Logo (opsional, https://)") },
+                    label = { Text("URL Logo Sekolah (opsional, https://)") },
                     placeholder = {
-                        Text(if (logoDataUrl.startsWith("data:")) "Logo dari galeri terpasang" else "https://sekolah.sch.id/logo.png")
+                        Text(if (logoDataUrl.startsWith("data:")) "Logo sekolah terpasang" else "https://sekolah.sch.id/logo.png")
                     },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
@@ -547,6 +612,15 @@ private fun AdminSchoolSection(
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().testTag("admin_letterhead_header_input")
+                )
+                OutlinedTextField(
+                    value = departments,
+                    onValueChange = { departments = it.take(200) },
+                    label = { Text("Daftar Jurusan (pisahkan dengan koma)") },
+                    placeholder = { Text("Mis. Asisten Keperawatan, Asisten Farmasi") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("admin_departments_input")
                 )
                 OutlinedTextField(
                     value = letterheadAddress,
@@ -567,19 +641,121 @@ private fun AdminSchoolSection(
             }
         }
 
+        Card(
+            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(14.dp)
+            ) {
+                Text("Pengaturan Huruf", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = "Pilih gaya huruf & ukuran teks aplikasi. Berlaku langsung di Android, Web, dan laporan HTML.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val options = listOf(
+                        "SANS" to "Sans",
+                        "SERIF" to "Serif",
+                        "MONO" to "Mono",
+                        "ROUNDED" to "Rounded"
+                    )
+                    items(options) { (key, label) ->
+                        FilterChip(
+                            selected = fontFamily.equals(key, ignoreCase = true),
+                            onClick = { fontFamily = key },
+                            label = { Text(label, maxLines = 1, softWrap = false) }
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Ukuran Huruf", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        text = "${fontScaleSlider.toInt()}%",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Slider(
+                    value = fontScaleSlider,
+                    onValueChange = { fontScaleSlider = (it / 5f).toInt() * 5f },
+                    valueRange = 85f..125f,
+                    steps = 7
+                )
+            }
+        }
+
+        Card(
+            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(14.dp)
+            ) {
+                Text("Pengaturan Halaman Utama", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = "Sesuaikan judul sambutan, subjudul, dan pengumuman di Beranda staf dan portal Siswa.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = homeHeadline,
+                    onValueChange = { homeHeadline = it.take(100) },
+                    label = { Text("Judul Utama Beranda (opsional)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("admin_home_headline_input")
+                )
+                OutlinedTextField(
+                    value = homeSubtitle,
+                    onValueChange = { homeSubtitle = it.take(200) },
+                    label = { Text("Subjudul Beranda (opsional)") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("admin_home_subtitle_input")
+                )
+                OutlinedTextField(
+                    value = homeBannerNote,
+                    onValueChange = { homeBannerNote = it.take(220) },
+                    label = { Text("Pengumuman / Banner Beranda (opsional)") },
+                    maxLines = 3,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("admin_home_banner_input")
+                )
+            }
+        }
+
         Button(
             onClick = {
                 onSaveSettings(
-                    schoolName.trim().ifBlank { "SMK Kesehatan Nusantara" },
-                    lat,
-                    lon,
-                    radiusSlider.toInt(),
-                    lateHour,
-                    lateMinute,
-                    logoDataUrl,
-                    letterheadHeader,
-                    letterheadAddress,
-                    letterheadContact
+                    settings.copy(
+                        schoolName = schoolName.trim().ifBlank { "SMK Kesehatan Nusantara" },
+                        latitude = lat,
+                        longitude = lon,
+                        radiusMeters = radiusSlider.toLong(),
+                        lateAfterHour = lateHour.toLong(),
+                        lateAfterMinute = lateMinute.toLong(),
+                        logoDataUrl = logoDataUrl,
+                        foundationLogoDataUrl = foundationLogoDataUrl,
+                        letterheadHeader = letterheadHeader,
+                        letterheadAddress = letterheadAddress,
+                        letterheadContact = letterheadContact,
+                        departments = departments,
+                        fontFamily = fontFamily,
+                        fontScalePercent = fontScaleSlider.toLong().coerceIn(85L, 125L),
+                        homeHeadline = homeHeadline,
+                        homeSubtitle = homeSubtitle,
+                        homeBannerNote = homeBannerNote
+                    )
                 )
             },
             enabled = !isBusy,

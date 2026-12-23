@@ -282,6 +282,77 @@ class AttendanceRepository(
         )
     }
 
+    private fun isValidLogoField(raw: String): Boolean =
+        raw.isEmpty() ||
+            (raw.length <= 150000 &&
+                (raw.startsWith("data:image/png;base64,") ||
+                    raw.startsWith("data:image/jpeg;base64,") ||
+                    raw.startsWith("data:image/webp;base64,") ||
+                    raw.startsWith("https://")))
+
+    suspend fun saveSchoolSettings(
+        settings: SchoolSettings,
+        ownerId: String = requireUserId()
+    ): Result<Unit> {
+        var docPath = "users/$ownerId/settings/school"
+        return try {
+            requireUserId()
+            val uid = ownerId
+            val cleanName = settings.schoolName.trim().take(100)
+            require(cleanName.isNotEmpty()) { "Nama sekolah tidak boleh kosong." }
+            require(settings.latitude in -90.0..90.0) { "Latitude tidak valid." }
+            require(settings.longitude in -180.0..180.0) { "Longitude tidak valid." }
+            val safeRadius = settings.radiusInt().toLong()
+            val safeHour = settings.lateHourInt().toLong()
+            val safeMinute = settings.lateMinuteInt().toLong()
+            val cleanLogo = settings.logoDataUrl.trim()
+            val cleanFoundationLogo = settings.foundationLogoDataUrl.trim()
+            require(isValidLogoField(cleanLogo) && isValidLogoField(cleanFoundationLogo)) {
+                "Logo sekolah/yayasan harus berupa gambar (< 110 KB) atau URL https:// yang valid."
+            }
+            val safeFont = settings.fontFamily.trim().uppercase().let {
+                if (it in listOf("SANS", "SERIF", "MONO", "ROUNDED")) it else "SANS"
+            }
+            val payload = mutableMapOf<String, Any>(
+                "schoolName" to cleanName,
+                "latitude" to settings.latitude,
+                "longitude" to settings.longitude,
+                "radiusMeters" to safeRadius,
+                "lateAfterHour" to safeHour,
+                "lateAfterMinute" to safeMinute,
+                "logoDataUrl" to cleanLogo,
+                "foundationLogoDataUrl" to cleanFoundationLogo,
+                "letterheadHeader" to settings.letterheadHeader.trim().take(120),
+                "letterheadAddress" to settings.letterheadAddress.trim().take(200),
+                "letterheadContact" to settings.letterheadContact.trim().take(150),
+                "departments" to settings.departments.trim().take(200),
+                "fontFamily" to safeFont,
+                "fontScalePercent" to settings.fontScaleInt().toLong(),
+                "homeHeadline" to settings.homeHeadline.trim().take(100),
+                "homeSubtitle" to settings.homeSubtitle.trim().take(200),
+                "homeBannerNote" to settings.homeBannerNote.trim().take(220),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+
+            val docRef = settingsDoc(uid)
+            docPath = docRef.path
+            val existing = docRef.get().await()
+            if (existing.exists()) {
+                docRef.update(payload).await()
+            } else {
+                payload["userId"] = uid
+                payload["createdAt"] = FieldValue.serverTimestamp()
+                docRef.set(payload).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun saveSchoolSettings(
         schoolName: String,
         latitude: Double,
@@ -294,77 +365,22 @@ class AttendanceRepository(
         letterheadAddress: String = "",
         letterheadContact: String = "",
         ownerId: String = requireUserId()
-    ): Result<Unit> {
-        var docPath = "users/$ownerId/settings/school"
-        return try {
-            requireUserId()
-            val uid = ownerId
-            val cleanName = schoolName.trim().take(100)
-            require(cleanName.isNotEmpty()) { "Nama sekolah tidak boleh kosong." }
-            require(latitude in -90.0..90.0) { "Latitude tidak valid." }
-            require(longitude in -180.0..180.0) { "Longitude tidak valid." }
-            val safeRadius = radiusMeters.coerceIn(20, 5000).toLong()
-            val safeHour = lateAfterHour.coerceIn(0, 23).toLong()
-            val safeMinute = lateAfterMinute.coerceIn(0, 59).toLong()
-            val cleanLogo = logoDataUrl.trim()
-            require(
-                cleanLogo.isEmpty() ||
-                    (cleanLogo.length <= 150000 &&
-                        (cleanLogo.startsWith("data:image/png;base64,") ||
-                            cleanLogo.startsWith("data:image/jpeg;base64,") ||
-                            cleanLogo.startsWith("data:image/webp;base64,") ||
-                            cleanLogo.startsWith("https://")))
-            ) { "Logo sekolah harus berupa gambar (< 110 KB) atau URL https:// yang valid." }
-            val cleanHeader = letterheadHeader.trim().take(120)
-            val cleanAddress = letterheadAddress.trim().take(200)
-            val cleanContact = letterheadContact.trim().take(150)
-
-            val docRef = settingsDoc(uid)
-            docPath = docRef.path
-            val existing = docRef.get().await()
-            if (existing.exists()) {
-                docRef.update(
-                    mapOf(
-                        "schoolName" to cleanName,
-                        "latitude" to latitude,
-                        "longitude" to longitude,
-                        "radiusMeters" to safeRadius,
-                        "lateAfterHour" to safeHour,
-                        "lateAfterMinute" to safeMinute,
-                        "logoDataUrl" to cleanLogo,
-                        "letterheadHeader" to cleanHeader,
-                        "letterheadAddress" to cleanAddress,
-                        "letterheadContact" to cleanContact,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            } else {
-                docRef.set(
-                    mapOf(
-                        "userId" to uid,
-                        "schoolName" to cleanName,
-                        "latitude" to latitude,
-                        "longitude" to longitude,
-                        "radiusMeters" to safeRadius,
-                        "lateAfterHour" to safeHour,
-                        "lateAfterMinute" to safeMinute,
-                        "logoDataUrl" to cleanLogo,
-                        "letterheadHeader" to cleanHeader,
-                        "letterheadAddress" to cleanAddress,
-                        "letterheadContact" to cleanContact,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            }
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, docPath)
-            Result.failure(e)
-        }
-    }
+    ): Result<Unit> = saveSchoolSettings(
+        settings = SchoolSettings(
+            userId = ownerId,
+            schoolName = schoolName,
+            latitude = latitude,
+            longitude = longitude,
+            radiusMeters = radiusMeters.toLong(),
+            lateAfterHour = lateAfterHour.toLong(),
+            lateAfterMinute = lateAfterMinute.toLong(),
+            logoDataUrl = logoDataUrl,
+            letterheadHeader = letterheadHeader,
+            letterheadAddress = letterheadAddress,
+            letterheadContact = letterheadContact
+        ),
+        ownerId = ownerId
+    )
 
     suspend fun addStudent(
         nis: String,

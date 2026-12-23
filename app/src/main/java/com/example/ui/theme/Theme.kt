@@ -4,10 +4,14 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 
 private val LightColorScheme = lightColorScheme(
@@ -82,15 +86,56 @@ val AppShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp)
 )
 
+private fun scaleStyle(style: TextStyle, family: FontFamily?, scale: Float): TextStyle {
+    return style.copy(
+        fontFamily = family ?: style.fontFamily,
+        fontSize = style.fontSize * scale,
+        lineHeight = style.lineHeight * scale
+    )
+}
+
+fun buildAppTypography(fontFamilyKey: String, fontScalePercent: Int): Typography {
+    val scale = fontScalePercent.coerceIn(85, 125) / 100f
+    val overrideFamily: FontFamily? = when (fontFamilyKey.trim().uppercase()) {
+        "SERIF" -> FontFamily.Serif
+        "MONO" -> JetBrainsMonoFontFamily
+        "ROUNDED" -> OutfitFontFamily
+        else -> null
+    }
+    if (overrideFamily == null && scale == 1f) return AppTypography
+    return Typography(
+        displayLarge = scaleStyle(AppTypography.displayLarge, overrideFamily, scale),
+        displayMedium = scaleStyle(AppTypography.displayMedium, overrideFamily, scale),
+        displaySmall = scaleStyle(AppTypography.displaySmall, overrideFamily, scale),
+        headlineLarge = scaleStyle(AppTypography.headlineLarge, overrideFamily, scale),
+        headlineMedium = scaleStyle(AppTypography.headlineMedium, overrideFamily, scale),
+        headlineSmall = scaleStyle(AppTypography.headlineSmall, overrideFamily, scale),
+        titleLarge = scaleStyle(AppTypography.titleLarge, overrideFamily, scale),
+        titleMedium = scaleStyle(AppTypography.titleMedium, overrideFamily, scale),
+        titleSmall = scaleStyle(AppTypography.titleSmall, overrideFamily, scale),
+        bodyLarge = scaleStyle(AppTypography.bodyLarge, overrideFamily, scale),
+        bodyMedium = scaleStyle(AppTypography.bodyMedium, overrideFamily, scale),
+        bodySmall = scaleStyle(AppTypography.bodySmall, overrideFamily, scale),
+        labelLarge = scaleStyle(AppTypography.labelLarge, overrideFamily, scale),
+        labelMedium = scaleStyle(AppTypography.labelMedium, overrideFamily, scale),
+        labelSmall = scaleStyle(AppTypography.labelSmall, overrideFamily, scale)
+    )
+}
+
 @Composable
 fun HadirKuTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    fontFamilyKey: String = "SANS",
+    fontScalePercent: Int = 100,
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val typography = remember(fontFamilyKey, fontScalePercent) {
+        buildAppTypography(fontFamilyKey, fontScalePercent)
+    }
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = AppTypography,
+        typography = typography,
         shapes = AppShapes,
         content = content
     )

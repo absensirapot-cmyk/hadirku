@@ -7,7 +7,7 @@ import {
   VerificationPills,
   html
 } from "./components.js";
-import { downloadPrintableQrCard, effectiveQr, initials, safeLogoSrc } from "./qr-csv.js";
+import { downloadPrintableQrCard, effectiveQr, initials, parseDepartments, safeLogoSrc } from "./qr-csv.js";
 
 export function StudentPortal({
   tab,
@@ -27,6 +27,11 @@ export function StudentPortal({
   const cfg = settings || { schoolName: schoolName || "Sekolah" };
   const sName = cfg.schoolName || schoolName || "Sekolah";
   const safeLogo = safeLogoSrc(cfg.logoDataUrl);
+  const safeFoundation = safeLogoSrc(cfg.foundationLogoDataUrl);
+  const deptList = parseDepartments(cfg.departments);
+  const deptText = deptList.join(" • ");
+  const hasBoth = Boolean(safeFoundation && safeLogo);
+  const bannerNote = (cfg.homeBannerNote || "").trim();
   if (!student) {
     return html`
       <div className="card">
@@ -56,14 +61,31 @@ export function StudentPortal({
         </div>
         <div className="qr-card">
           <div className="qr-card-head">
-            <div className=${`qr-head-row ${safeLogo ? "" : "centered"}`}>
-              ${safeLogo && html`<${SchoolLogo} logoDataUrl=${safeLogo} schoolName=${sName} size=${48} rounded=${10} />`}
-              <div>
-                ${cfg.letterheadHeader && html`<div style=${{ fontSize: 10, opacity: 0.9, letterSpacing: "0.4px" }}>${cfg.letterheadHeader}</div>`}
-                <strong>${sName}</strong>
-                ${cfg.letterheadAddress && html`<div style=${{ fontSize: 10, opacity: 0.85 }}>${cfg.letterheadAddress}</div>`}
-                <span>KARTU ABSENSI SISWA • HADIRKU</span>
-              </div>
+            <div className=${`qr-head-row ${!hasBoth && (safeLogo || safeFoundation) ? "" : "centered"}`}>
+              ${hasBoth
+                ? html`
+                    <div className="qr-head-row" style=${{ width: "100%", justifyContent: "space-between", textAlign: "center" }}>
+                      <${SchoolLogo} logoDataUrl=${safeFoundation} schoolName="Yayasan" size=${42} rounded=${10} />
+                      <div style=${{ flex: 1, minWidth: 0 }}>
+                        ${cfg.letterheadHeader && html`<div style=${{ fontSize: 9, opacity: 0.9, letterSpacing: "0.4px" }}>${cfg.letterheadHeader}</div>`}
+                        <strong style=${{ fontSize: 14 }}>${sName}</strong>
+                        ${deptText && html`<div style=${{ fontSize: 9, color: "#fef3c7", fontWeight: 700 }}>${deptText}</div>`}
+                        ${cfg.letterheadAddress && html`<div style=${{ fontSize: 9, opacity: 0.85 }}>${cfg.letterheadAddress}</div>`}
+                        <span>KARTU ABSENSI SISWA • HADIRKU</span>
+                      </div>
+                      <${SchoolLogo} logoDataUrl=${safeLogo} schoolName=${sName} size=${42} rounded=${10} />
+                    </div>
+                  `
+                : html`
+                    ${(safeLogo || safeFoundation) && html`<${SchoolLogo} logoDataUrl=${safeLogo || safeFoundation} schoolName=${sName} size=${48} rounded=${10} />`}
+                    <div>
+                      ${cfg.letterheadHeader && html`<div style=${{ fontSize: 10, opacity: 0.9, letterSpacing: "0.4px" }}>${cfg.letterheadHeader}</div>`}
+                      <strong>${sName}</strong>
+                      ${deptText && html`<div style=${{ fontSize: 10, color: "#fef3c7", fontWeight: 700 }}>${deptText}</div>`}
+                      ${cfg.letterheadAddress && html`<div style=${{ fontSize: 10, opacity: 0.85 }}>${cfg.letterheadAddress}</div>`}
+                      <span>KARTU ABSENSI SISWA • HADIRKU</span>
+                    </div>
+                  `}
             </div>
           </div>
           <div className="qr-box">
@@ -120,15 +142,27 @@ export function StudentPortal({
     <div>
       <div className="hero">
         <div className="hero-left">
-          ${safeLogo && html`<${SchoolLogo} logoDataUrl=${safeLogo} schoolName=${sName} size=${56} rounded=${14} />`}
-          <div>
+          ${(safeFoundation || safeLogo) && html`
+            <div className="hero-logos">
+              ${safeFoundation && html`<${SchoolLogo} logoDataUrl=${safeFoundation} schoolName="Yayasan" size=${52} rounded=${13} />`}
+              ${safeLogo && html`<${SchoolLogo} logoDataUrl=${safeLogo} schoolName=${sName} size=${52} rounded=${13} />`}
+            </div>
+          `}
+          <div style=${{ minWidth: 0 }}>
             <span className="hero-badge">AKUN SISWA • ${ws.schoolCode || "AKTIF"}</span>
             <h1>${student.name}</h1>
             <p>${student.className} • NIPD ${student.nis} • ${sName}</p>
+            ${deptList.length > 0 && html`
+              <div className="dept-row">
+                ${deptList.map((d) => html`<span key=${d} className="dept-chip">${d}</span>`)}
+              </div>
+            `}
           </div>
         </div>
         <${AttendanceRing} percent=${pct} label="Hadir" />
       </div>
+
+      ${bannerNote && html`<div className="home-banner">📢 ${bannerNote}</div>`}
 
       <div className="btn-row" style=${{ marginBottom: 14 }}>
         <button className="btn" onClick=${() => onChangeTab("qr")}>Buka & Download Kartu QR</button>

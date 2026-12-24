@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EventNote
@@ -64,6 +65,7 @@ import com.example.data.SchoolSettings
 import com.example.data.Student
 import com.example.data.Subject
 import com.example.data.Teacher
+import com.example.ui.components.ExamBeritaAcaraDialog
 import com.example.ui.components.ExamCardDialog
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.util.CsvAndReportUtils
@@ -452,6 +454,8 @@ fun AdminExamSchedulesSection(
     var editing by remember { mutableStateOf<ExamSchedule?>(null) }
     var deleteTarget by remember { mutableStateOf<ExamSchedule?>(null) }
     var previewStudent by remember { mutableStateOf<Student?>(null) }
+    var showBeritaAcara by remember { mutableStateOf(false) }
+    var beritaAcaraSchedule by remember { mutableStateOf<ExamSchedule?>(null) }
 
     val cardsPerPage = cardsPerPageText.toIntOrNull()?.coerceIn(1, 16) ?: 1
     val cardWidthMm = cardWidthMmText.toIntOrNull()?.let { if (it in 50..285) it else 0 } ?: 0
@@ -978,6 +982,16 @@ fun AdminExamSchedulesSection(
                         Text("Pratinjau", maxLines = 1, softWrap = false)
                     }
                 }
+                OutlinedButton(
+                    onClick = { beritaAcaraSchedule = null; showBeritaAcara = true },
+                    enabled = students.isNotEmpty(),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("open_berita_acara_button")
+                ) {
+                    Icon(Icons.Rounded.Description, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Cetak Daftar Hadir & Berita Acara Ujian", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
 
@@ -1189,6 +1203,9 @@ fun AdminExamSchedulesSection(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
+                            IconButton(onClick = { beritaAcaraSchedule = sc; showBeritaAcara = true }) {
+                                Icon(Icons.Rounded.Description, contentDescription = "Cetak Berita Acara", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            }
                             IconButton(onClick = { editing = sc; showForm = true }) {
                                 Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.cd_edit_exam), modifier = Modifier.size(18.dp))
                             }
@@ -1227,6 +1244,19 @@ fun AdminExamSchedulesSection(
             initialTitleFilter = titleFilter,
             onNotify = onNotify,
             onDismiss = { previewStudent = null }
+        )
+    }
+
+    if (showBeritaAcara) {
+        ExamBeritaAcaraDialog(
+            settings = settings,
+            students = students,
+            teachers = teachers,
+            subjects = subjects,
+            examSchedules = examSchedules,
+            initialSchedule = beritaAcaraSchedule,
+            onDismiss = { showBeritaAcara = false },
+            onNotify = onNotify
         )
     }
 

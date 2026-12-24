@@ -13,6 +13,7 @@ import {
   formatExamDateId,
   getSchedulesForStudent
 } from "./exam-card.js";
+import { ExamBeritaAcaraModal } from "./exam-berita-acara.js";
 import { downloadText, effectiveQr, todayKey } from "./qr-csv.js";
 
 export function SubjectsManager({ subjects, teachers, classes, busy, onSaveSubject, onDeleteSubject }) {
@@ -168,6 +169,7 @@ export function ExamSchedulesManager({
   const [dateTo, setDateTo] = useState("");
   const [studentQuery, setStudentQuery] = useState("");
   const [modal, setModal] = useState(null);
+  const [beritaModal, setBeritaModal] = useState(null); // null | { schedule }
 
   const cardsPerPage = Math.min(16, Math.max(1, Number(cardsPerPageText) || 1));
   const rawWidth = Number(cardWidthMmText) || 0;
@@ -282,8 +284,11 @@ export function ExamSchedulesManager({
             <button className="btn sm" disabled=${!studentsInFilter.length} onClick=${exportBatch}>
               Unduh Kartu (${cardsPerPage}/Kertas)
             </button>
+            <button className="btn sm soft" disabled=${!students.length} onClick=${() => setBeritaModal({ schedule: null })}>
+              Daftar Hadir / Berita Acara
+            </button>
             ${studentsInFilter[0] && html`
-              <button className="btn sm soft" onClick=${() => onShowExamCard(studentsInFilter[0], titleFilter)}>Pratinjau</button>
+              <button className="btn sm outline" onClick=${() => onShowExamCard(studentsInFilter[0], titleFilter)}>Pratinjau</button>
             `}
           </div>
         </div>
@@ -570,6 +575,7 @@ export function ExamSchedulesManager({
                   <td>${sc.proctorName || "-"}</td>
                   <td>
                     <div className="btn-row">
+                      <button className="btn sm soft" onClick=${() => setBeritaModal({ schedule: sc })}>Berita Acara</button>
                       <button className="btn sm outline" onClick=${() => setModal({ existing: sc })}>Ubah</button>
                       <button className="btn sm danger" onClick=${() => onDeleteExamSchedule(sc)}>Hapus</button>
                     </div>
@@ -591,6 +597,19 @@ export function ExamSchedulesManager({
           busy=${busy}
           onClose=${() => setModal(null)}
           onSave=${(data) => onSaveExamSchedule(modal.existing, data, () => setModal(null))}
+        />
+      `}
+
+      ${beritaModal && html`
+        <${ExamBeritaAcaraModal}
+          settings=${settings}
+          students=${students}
+          teachers=${teachers}
+          subjects=${subjects}
+          examSchedules=${examSchedules}
+          initialSchedule=${beritaModal.schedule}
+          onClose=${() => setBeritaModal(null)}
+          onNotify=${onNotify}
         />
       `}
     </div>

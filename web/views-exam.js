@@ -4,6 +4,7 @@ import {
   CARD_COUNT_PRESETS,
   DEFAULT_EXAM_ROOMS,
   EXAM_TYPE_PRESETS,
+  ROOM_DISTRIBUTION_MODES,
   buildRoomOptions,
   deriveStudentExamNumber,
   deriveStudentExamRoom,
@@ -159,6 +160,10 @@ export function ExamSchedulesManager({
   const [cfgDefaultRoom, setCfgDefaultRoom] = useState(settings?.defaultExamRoom || "Ruang 1");
   const [autoCapText, setAutoCapText] = useState("30");
   const [autoStartRoomText, setAutoStartRoomText] = useState("1");
+  const [autoMode, setAutoMode] = useState("MIX_CLASSES");
+  const [autoShuffleWithin, setAutoShuffleWithin] = useState(true);
+  const [autoSeed, setAutoSeed] = useState(1);
+  const [autoRatios, setAutoRatios] = useState({});
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [studentQuery, setStudentQuery] = useState("");
@@ -209,9 +214,28 @@ export function ExamSchedulesManager({
     return studentsBase;
   }, [printScope, studentsBase, singleStudentId]);
 
+  const classesInDistribute = useMemo(
+    () => Array.from(new Set(studentsInFilter.map((s) => String(s.className || "").trim() || "Tanpa Kelas"))).sort((a, b) => a.localeCompare(b, "id")),
+    [studentsInFilter]
+  );
+
+  const parsedRatios = useMemo(() => {
+    const out = {};
+    classesInDistribute.forEach((cls) => {
+      const raw = autoRatios[cls];
+      out[cls] = raw === undefined || raw === "" ? 1 : Math.min(50, Math.max(0, Number(raw) || 0));
+    });
+    return out;
+  }, [classesInDistribute, autoRatios]);
+
   const autoPreview = useMemo(
-    () => distributeStudentsToRooms(studentsInFilter, autoCapText, autoStartRoomText),
-    [studentsInFilter, autoCapText, autoStartRoomText]
+    () => distributeStudentsToRooms(studentsInFilter, autoCapText, autoStartRoomText, {
+      mode: autoMode,
+      ratioByClass: parsedRatios,
+      shuffleWithinClass: autoShuffleWithin,
+      seed: autoSeed
+    }),
+    [studentsInFilter, autoCapText, autoStartRoomText, autoMode, parsedRatios, autoShuffleWithin, autoSeed]
   );
 
   const totalSheets = studentsInFilter.length ? Math.ceil(studentsInFilter.length / cardsPerPage) : 0;
@@ -329,9 +353,15 @@ export function ExamSchedulesManager({
             </div>
 
             ${onBulkDistributeExamRooms && html`
-              <div style=${{ marginTop: 12, padding: 12, borderRadius: 12, background: "rgba(255,255,255,0.7)", border: "1px solid var(--border)" }}>
+              <div style=${{ marginTop: 12, padding: 12, borderRadius: 12, background: "rgba(255,255,255,0.78)", border: "1px solid var(--border)" }}>
                 <strong style=${{ fontSize: 13 }}>Bagi Otomatis ke Ruang 1, 2, 3, dst.</strong>
-                <div className="chip-row" style=${{ marginTop: 6, marginBottom: 8 }}>
+                <div className="muted" style=${{ fontSize: 11, fontWeight: 700, marginTop: 8, marginBottom: 4 }}>MODE PEMBAGIAN</div>
+                <div className="chip-row" style=${{ marginBottom: 8 }}>
+                  ${ROOM_DISTRIBUTION_MODES.map((m) => html`
+                    <button key=${m.id} className=${`chip ${autoMode === m.id ? "active" : ""}`} onClick=${() => setAutoMode(m.id)}>${m.label}</button>
+                  `)}
+                </div>
+                <div className="chip-row" style=${{ marginBottom: 8 }}>
                   ${["20", "25", "30", "32", "36"].map((cap) => html`
                     <button key=${cap} className=${`chip ${autoCapText === cap ? "active" : ""}`} onClick=${() => setAutoCapText(cap)}>${cap} siswa/ruang</button>
                   `)}
@@ -345,17 +375,72 @@ export function ExamSchedulesManager({
                     <label>Mulai dari Ruang Ke-</label>
                     <input type="number" min="1" max="200" value=${autoStartRoomText} onInput=${(e) => setAutoStartRoomText(e.target.value)} />
                   </div>
+                </div>
+
+                ${autoMode === "MIX_CLASSES" && classesInDistribute.length > 0 && html`
+                  <div style=${{ marginTop: 10, padding: 10, borderRadius: 10, background: "var(--surface-alt)", border: "1px solid var(--border)" }}>
+                    <div style=${{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
+                      <strong style=${{ fontSize: 12 }}>Rasio / Jatah Tiap Kelas per Putaran</strong>
+                      <div className="btn-row">
+                        <button className="btn sm outline" onClick=${() => {
+                          const eq = {};
+                          classesInDistribute.forEach((c) => { eq[c] = "1"; });
+                          setAutoRatios(eq);
+                        }}>Rasio 1:1</button>
+                        <button className=${`chip ${autoShuffleWithin ? "active" : ""}`} onClick=${() => setAutoShuffleWithin((v) => !v)}>
+                          ${autoShuffleWithin ? "Acak dlm Kelas: Ya" : "Urut Abjad dlm Kelas"}
+                        </button>
+                      </div>
+                    </div>
+                    <div className="muted" style=${{ fontSize: 11, marginBottom: 8 }}>
+                      Isi bobot per kelas (mis. X=2, XI=1 berarti tiap 2 siswa X masuk 1 siswa XI; isi 0 untuk mengisi sisa ruang).
+                    </div>
+                    <div style=${{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 8 }}>
+                      ${classesInDistribute.map((cls) => html`
+                        <label key=${cls} style=${{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, background: "#fff", border: "1px solid var(--border)", borderRadius: 8, padding: "5px 8px", fontSize: 12 }}>
+                          <span style=${{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>${cls}</span>
+                          <input
+                            type="number"
+                            min="0"
+                            max="50"
+                            value=${autoRatios[cls] ?? "1"}
+                            onInput=${(e) => setAutoRatios((prev) => ({ ...prev, [cls]: e.target.value }))}
+                            style=${{ width: 52, padding: "3px 5px", borderRadius: 6, border: "1px solid var(--border)", textAlign: "center" }}
+                          />
+                        </label>
+                      `)}
+                    </div>
+                  </div>
+                `}
+
+                ${autoPreview.summary && html`
+                  <div style=${{ fontSize: 12, fontWeight: 600, color: "var(--primary)", marginTop: 10 }}>${autoPreview.summary}</div>
+                `}
+                ${autoPreview.breakdown?.length > 0 && html`
+                  <div style=${{ marginTop: 6, padding: "8px 10px", borderRadius: 8, background: "var(--surface-alt)", fontSize: 11, color: "var(--muted)", lineHeight: 1.5 }}>
+                    ${autoPreview.breakdown.slice(0, 8).map((line) => html`<div key=${line}>• ${line}</div>`)}
+                    ${autoPreview.breakdown.length > 8 && html`<div>... +${autoPreview.breakdown.length - 8} ruang lainnya</div>`}
+                  </div>
+                `}
+
+                <div className="btn-row" style=${{ marginTop: 10 }}>
+                  ${autoMode !== "ORDERED" && html`
+                    <button
+                      className="btn sm outline"
+                      disabled=${busy || !studentsInFilter.length}
+                      onClick=${() => setAutoSeed((s) => s + 1)}
+                    >Acak Ulang</button>
+                  `}
                   <button
                     className="btn sm"
                     disabled=${busy || !studentsInFilter.length}
                     onClick=${() => {
-                      if (confirm(`${autoPreview.summary}\nLanjutkan pembagian ruang otomatis?`)) {
+                      if (confirm(`${autoPreview.summary}\n\n${autoPreview.breakdown.slice(0, 6).join("\n")}\n\nLanjutkan pembagian ruang ini?`)) {
                         onBulkDistributeExamRooms(autoPreview.map, autoPreview.summary);
                       }
                     }}
-                  >Bagi Otomatis (${studentsInFilter.length} Siswa)</button>
+                  >Terapkan (${studentsInFilter.length} Siswa)</button>
                 </div>
-                ${autoPreview.summary && html`<div className="muted" style=${{ fontSize: 12, marginTop: 6 }}>${autoPreview.summary}</div>`}
               </div>
             `}
           </div>

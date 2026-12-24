@@ -44,31 +44,121 @@ object ExamCardHtmlUtils {
         return if (includeAllOption) listOf("Semua") + sorted else sorted
     }
 
+    enum class RoomDistributionMode(val label: String) {
+        ORDERED("Urut Kelas"),
+        SHUFFLE("Acak Penuh"),
+        MIX_CLASSES("Campur Lintas Kelas")
+    }
+
+    data class RoomDistributionResult(
+        val assignments: Map<String, String>,
+        val summary: String,
+        val breakdown: List<String>
+    )
+
     fun distributeStudentsToRooms(
         students: List<Student>,
         capacityPerRoom: Int,
-        startRoomNumber: Int = 1
-    ): Pair<Map<String, String>, String> {
+        startRoomNumber: Int = 1,
+        mode: RoomDistributionMode = RoomDistributionMode.ORDERED,
+        ratioByClass: Map<String, Int> = emptyMap(),
+        shuffleWithinClass: Boolean = true,
+        seed: Int = 1
+    ): RoomDistributionResult {
         val safeCap = capacityPerRoom.coerceIn(1, 500)
         val safeStart = startRoomNumber.coerceIn(1, 200)
-        val ordered = students.sortedWith(compareBy({ it.className.lowercase() }, { it.name.lowercase() }, { it.nis }))
+        val rng = kotlin.random.Random(seed.toLong() * 31L + students.size.toLong() + safeCap.toLong())
         val map = LinkedHashMap<String, String>()
-        val counts = LinkedHashMap<String, Int>()
-        ordered.forEachIndexed { idx, stu ->
-            val roomNo = safeStart + (idx / safeCap)
+        val roomMembers = LinkedHashMap<String, MutableList<Student>>()
+
+        fun placeIntoRoom(roomNo: Int, stu: Student) {
             val label = "Ruang $roomNo"
             map[stu.id] = label
-            counts[label] = (counts[label] ?: 0) + 1
+            roomMembers.getOrPut(label) { mutableListOf() }.add(stu)
         }
-        val summary = if (counts.isEmpty()) {
+
+        when (mode) {
+            RoomDistributionMode.ORDERED -> {
+                val ordered = students.sortedWith(compareBy({ it.className.lowercase() }, { it.name.lowercase() }, { it.nis }))
+                ordered.forEachIndexed { idx, stu ->
+                    placeIntoRoom(safeStart + (idx / safeCap), stu)
+                }
+            }
+            RoomDistributionMode.SHUFFLE -> {
+                val shuffled = students
+                    .sortedWith(compareBy({ it.className.lowercase() }, { it.name.lowercase() }, { it.nis }))
+                    .shuffled(rng)
+                shuffled.forEachIndexed { idx, stu ->
+                    placeIntoRoom(safeStart + (idx / safeCap), stu)
+                }
+            }
+            RoomDistributionMode.MIX_CLASSES -> {
+                val grouped = students
+                    .groupBy { it.className.trim().ifBlank { "Tanpa Kelas" } }
+                    .toSortedMap(String.CASE_INSENSITIVE_ORDER)
+                    .mapValues { (_, list) ->
+                        val base = list.sortedWith(compareBy({ it.name.lowercase() }, { it.nis }))
+                        if (shuffleWithinClass) base.shuffled(rng).toMutableList() else base.toMutableList()
+                    }
+                    .toMutableMap()
+
+                var roomNo = safeStart
+                while (grouped.values.any { it.isNotEmpty() }) {
+                    var roomCount = 0
+                    val activeClasses = grouped.entries.filter { it.value.isNotEmpty() }
+                    val positiveWeighted = activeClasses.filter { (cls, _) -> (ratioByClass[cls] ?: 1) > 0 }
+                    var progress = true
+
+                    while (roomCount < safeCap && grouped.values.any { it.isNotEmpty() } && progress) {
+                        progress = false
+                        val cycleList = if (positiveWeighted.any { it.value.isNotEmpty() }) {
+                            positiveWeighted
+                        } else {
+                            grouped.entries.filter { it.value.isNotEmpty() }
+                        }
+                        for ((cls, queue) in cycleList) {
+                            if (roomCount >= safeCap) break
+                            if (queue.isEmpty()) continue
+                            val rawWeight = ratioByClass[cls] ?: 1
+                            val takeCount = if (rawWeight > 0) rawWeight else 1
+                            var taken = 0
+                            while (taken < takeCount && roomCount < safeCap && queue.isNotEmpty()) {
+                                placeIntoRoom(roomNo, queue.removeAt(0))
+                                taken++
+                                roomCount++
+                                progress = true
+                            }
+                        }
+                    }
+                    roomNo++
+                }
+            }
+        }
+
+        val breakdown = roomMembers.entries.map { (roomLabel, list) ->
+            val perClass = list
+                .groupingBy { it.className.trim().ifBlank { "-" } }
+                .eachCount()
+                .toSortedMap(String.CASE_INSENSITIVE_ORDER)
+                .entries
+                .joinToString(", ") { (cls, cnt) -> "$cls: $cnt" }
+            "$roomLabel (${list.size}): $perClass"
+        }
+
+        val summary = if (roomMembers.isEmpty()) {
             ""
         } else {
-            val first = counts.keys.first()
-            val last = counts.keys.last()
+            val first = roomMembers.keys.first()
+            val last = roomMembers.keys.last()
             val rangeTxt = if (first == last) first else "$first s.d. $last"
-            "${ordered.size} siswa dibagi ke $rangeTxt ($safeCap siswa/ruang)."
+            val modeLabel = when (mode) {
+                RoomDistributionMode.ORDERED -> "urut kelas"
+                RoomDistributionMode.SHUFFLE -> "acak penuh"
+                RoomDistributionMode.MIX_CLASSES -> "campur lintas kelas"
+            }
+            "${map.size} siswa dibagi ($modeLabel) ke $rangeTxt ($safeCap siswa/ruang)."
         }
-        return map to summary
+        return RoomDistributionResult(map, summary, breakdown)
     }
 
     fun formatExamDateId(dateKey: String): String {

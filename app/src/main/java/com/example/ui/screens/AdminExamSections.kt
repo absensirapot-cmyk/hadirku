@@ -443,6 +443,10 @@ fun AdminExamSchedulesSection(
     }
     var autoCapText by remember { mutableStateOf("30") }
     var autoStartRoomText by remember { mutableStateOf("1") }
+    var autoMode by remember { mutableStateOf(ExamCardHtmlUtils.RoomDistributionMode.MIX_CLASSES) }
+    var autoShuffleWithin by remember { mutableStateOf(true) }
+    var autoSeed by remember { mutableStateOf(1) }
+    var autoRatios by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var selectedSingleStudentId by remember { mutableStateOf<String?>(null) }
     var showForm by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ExamSchedule?>(null) }
@@ -499,10 +503,26 @@ fun AdminExamSchedulesSection(
             if (chosen != null) listOf(chosen) else emptyList()
         } else base
     }
-    val autoPreview = remember(studentsInFilter, autoCapText, autoStartRoomText) {
+    val classesInDistribute = remember(studentsInFilter) {
+        studentsInFilter.map { it.className.trim().ifBlank { "Tanpa Kelas" } }.distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
+    }
+    val parsedRatios = remember(classesInDistribute, autoRatios) {
+        classesInDistribute.associateWith { cls ->
+            autoRatios[cls]?.toIntOrNull()?.coerceIn(0, 50) ?: 1
+        }
+    }
+    val autoPreview = remember(studentsInFilter, autoCapText, autoStartRoomText, autoMode, parsedRatios, autoShuffleWithin, autoSeed) {
         val cap = autoCapText.toIntOrNull()?.coerceIn(1, 500) ?: 30
         val start = autoStartRoomText.toIntOrNull()?.coerceIn(1, 200) ?: 1
-        ExamCardHtmlUtils.distributeStudentsToRooms(studentsInFilter, cap, start)
+        ExamCardHtmlUtils.distributeStudentsToRooms(
+            students = studentsInFilter,
+            capacityPerRoom = cap,
+            startRoomNumber = start,
+            mode = autoMode,
+            ratioByClass = parsedRatios,
+            shuffleWithinClass = autoShuffleWithin,
+            seed = autoSeed
+        )
     }
     val totalSheets = remember(studentsInFilter.size, cardsPerPage) {
         if (studentsInFilter.isEmpty()) 0 else (studentsInFilter.size + cardsPerPage - 1) / cardsPerPage
@@ -667,12 +687,12 @@ fun AdminExamSchedulesSection(
                     }
                     if (onBulkDistributeExamRooms != null) {
                         Surface(
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.padding(10.dp)
                             ) {
                                 Text(
@@ -680,6 +700,20 @@ fun AdminExamSchedulesSection(
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold
                                 )
+                                Text(
+                                    text = "Mode Pembagian:",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    items(ExamCardHtmlUtils.RoomDistributionMode.entries) { m ->
+                                        FilterChip(
+                                            selected = autoMode == m,
+                                            onClick = { autoMode = m },
+                                            label = { Text(m.label, maxLines = 1, softWrap = false) }
+                                        )
+                                    }
+                                }
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     items(listOf("20", "25", "30", "32", "36")) { cap ->
                                         FilterChip(
@@ -705,20 +739,126 @@ fun AdminExamSchedulesSection(
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
-                                if (autoPreview.second.isNotBlank()) {
+
+                                if (autoMode == ExamCardHtmlUtils.RoomDistributionMode.MIX_CLASSES && classesInDistribute.isNotEmpty()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = "Rasio / Jatah Tiap Kelas per Putaran",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            TextButton(onClick = {
+                                                autoRatios = classesInDistribute.associateWith { "1" }
+                                            }) {
+                                                Text("Rasio 1:1")
+                                            }
+                                        }
+                                        Text(
+                                            text = "Isi bobot per kelas (mis. X=2, XI=1 berarti tiap 2 siswa X masuk 1 siswa XI; 0 = isi sisa).",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        classesInDistribute.chunked(2).forEach { pair ->
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                pair.forEach { cls ->
+                                                    OutlinedTextField(
+                                                        value = autoRatios[cls] ?: "1",
+                                                        onValueChange = { raw ->
+                                                            val clean = raw.filter { it.isDigit() }.take(2)
+                                                            autoRatios = autoRatios + (cls to clean)
+                                                        },
+                                                        label = { Text(cls, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                                        singleLine = true,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                }
+                                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                            }
+                                        }
+                                        FilterChip(
+                                            selected = autoShuffleWithin,
+                                            onClick = { autoShuffleWithin = !autoShuffleWithin },
+                                            label = {
+                                                Text(
+                                                    text = if (autoShuffleWithin) "Urutan dalam kelas: Acak" else "Urutan dalam kelas: Abjad",
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+
+                                if (autoPreview.summary.isNotBlank()) {
                                     Text(
-                                        text = autoPreview.second,
+                                        text = autoPreview.summary,
                                         style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.primary
                                     )
                                 }
-                                Button(
-                                    onClick = { onBulkDistributeExamRooms(autoPreview.first, autoPreview.second) },
-                                    enabled = !isBusy && autoPreview.first.isNotEmpty(),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                                if (autoPreview.breakdown.isNotEmpty()) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            modifier = Modifier.padding(8.dp)
+                                        ) {
+                                            autoPreview.breakdown.take(6).forEach { line ->
+                                                Text(
+                                                    text = "• $line",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            if (autoPreview.breakdown.size > 6) {
+                                                Text(
+                                                    text = "... +${autoPreview.breakdown.size - 6} ruang lainnya",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text("Bagi Otomatis (${studentsInFilter.size} Siswa)")
+                                    if (autoMode != ExamCardHtmlUtils.RoomDistributionMode.ORDERED) {
+                                        OutlinedButton(
+                                            onClick = { autoSeed++ },
+                                            enabled = !isBusy && studentsInFilter.isNotEmpty(),
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.height(48.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Acak Ulang", maxLines = 1, softWrap = false)
+                                        }
+                                    }
+                                    Button(
+                                        onClick = { onBulkDistributeExamRooms(autoPreview.assignments, autoPreview.summary) },
+                                        enabled = !isBusy && autoPreview.assignments.isNotEmpty(),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f).height(48.dp)
+                                    ) {
+                                        Text("Terapkan (${studentsInFilter.size} Siswa)", maxLines = 1, softWrap = false)
+                                    }
                                 }
                             }
                         }

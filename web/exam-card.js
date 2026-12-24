@@ -28,28 +28,121 @@ export function buildRoomOptions(extraRooms = [], includeAll = false) {
   return includeAll ? ["Semua", ...sorted] : sorted;
 }
 
-export function distributeStudentsToRooms(students, capacityPerRoom, startRoomNumber = 1) {
+export const ROOM_DISTRIBUTION_MODES = [
+  { id: "ORDERED", label: "Urut Kelas" },
+  { id: "SHUFFLE", label: "Acak Penuh" },
+  { id: "MIX_CLASSES", label: "Campur Lintas Kelas" }
+];
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function seededShuffle(arr, rng) {
+  const out = [...arr];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+export function distributeStudentsToRooms(students, capacityPerRoom, startRoomNumber = 1, opts = {}) {
   const safeCap = Math.min(500, Math.max(1, Number(capacityPerRoom) || 30));
   const safeStart = Math.min(200, Math.max(1, Number(startRoomNumber) || 1));
-  const ordered = [...(students || [])].sort((a, b) => {
+  const mode = ["ORDERED", "SHUFFLE", "MIX_CLASSES"].includes(opts?.mode) ? opts.mode : "ORDERED";
+  const ratioByClass = opts?.ratioByClass || {};
+  const shuffleWithinClass = opts?.shuffleWithinClass !== false;
+  const seed = Number(opts?.seed) || 1;
+  const rng = mulberry32(seed * 31 + (students?.length || 0) + safeCap);
+
+  const map = {};
+  const roomMembers = new Map();
+  const placeIntoRoom = (roomNo, stu) => {
+    const label = `Ruang ${roomNo}`;
+    map[stu.id] = label;
+    if (!roomMembers.has(label)) roomMembers.set(label, []);
+    roomMembers.get(label).push(stu);
+  };
+
+  const baseSorted = [...(students || [])].sort((a, b) => {
     const clsCmp = String(a.className || "").localeCompare(String(b.className || ""), "id");
     if (clsCmp !== 0) return clsCmp;
     const nameCmp = String(a.name || "").localeCompare(String(b.name || ""), "id");
     if (nameCmp !== 0) return nameCmp;
     return String(a.nis || "").localeCompare(String(b.nis || ""), "id");
   });
-  const map = {};
-  const counts = [];
-  ordered.forEach((stu, idx) => {
-    const roomNo = safeStart + Math.floor(idx / safeCap);
-    const label = `Ruang ${roomNo}`;
-    map[stu.id] = label;
-    if (!counts.length || counts[counts.length - 1] !== label) counts.push(label);
+
+  if (mode === "ORDERED") {
+    baseSorted.forEach((stu, idx) => placeIntoRoom(safeStart + Math.floor(idx / safeCap), stu));
+  } else if (mode === "SHUFFLE") {
+    seededShuffle(baseSorted, rng).forEach((stu, idx) => placeIntoRoom(safeStart + Math.floor(idx / safeCap), stu));
+  } else {
+    const grouped = new Map();
+    baseSorted.forEach((stu) => {
+      const cls = String(stu.className || "").trim() || "Tanpa Kelas";
+      if (!grouped.has(cls)) grouped.set(cls, []);
+      grouped.get(cls).push(stu);
+    });
+    const classNames = Array.from(grouped.keys()).sort((a, b) => a.localeCompare(b, "id"));
+    classNames.forEach((cls) => {
+      if (shuffleWithinClass) grouped.set(cls, seededShuffle(grouped.get(cls), rng));
+    });
+
+    const hasRemaining = () => classNames.some((c) => grouped.get(c).length > 0);
+    let roomNo = safeStart;
+    while (hasRemaining()) {
+      let roomCount = 0;
+      let progress = true;
+      while (roomCount < safeCap && hasRemaining() && progress) {
+        progress = false;
+        const withPosWeight = classNames.filter((c) => grouped.get(c).length > 0 && (Number(ratioByClass[c] ?? 1) > 0));
+        const cycle = withPosWeight.length ? withPosWeight : classNames.filter((c) => grouped.get(c).length > 0);
+        for (const cls of cycle) {
+          if (roomCount >= safeCap) break;
+          const queue = grouped.get(cls);
+          if (!queue.length) continue;
+          const rawW = Number(ratioByClass[cls] ?? 1);
+          const takeCount = rawW > 0 ? rawW : 1;
+          let taken = 0;
+          while (taken < takeCount && roomCount < safeCap && queue.length > 0) {
+            placeIntoRoom(roomNo, queue.shift());
+            taken++;
+            roomCount++;
+            progress = true;
+          }
+        }
+      }
+      roomNo++;
+    }
+  }
+
+  const breakdown = Array.from(roomMembers.entries()).map(([roomLabel, list]) => {
+    const counts = {};
+    list.forEach((s) => {
+      const c = String(s.className || "").trim() || "-";
+      counts[c] = (counts[c] || 0) + 1;
+    });
+    const detail = Object.keys(counts)
+      .sort((a, b) => a.localeCompare(b, "id"))
+      .map((c) => `${c}: ${counts[c]}`)
+      .join(", ");
+    return `${roomLabel} (${list.length}): ${detail}`;
   });
-  const summary = counts.length
-    ? `${ordered.length} siswa dibagi ke ${counts.length === 1 ? counts[0] : `${counts[0]} s.d. ${counts[counts.length - 1]}`} (${safeCap} siswa/ruang).`
+
+  const roomLabels = Array.from(roomMembers.keys());
+  const modeLabel = mode === "SHUFFLE" ? "acak penuh" : mode === "MIX_CLASSES" ? "campur lintas kelas" : "urut kelas";
+  const summary = roomLabels.length
+    ? `${Object.keys(map).length} siswa dibagi (${modeLabel}) ke ${roomLabels.length === 1 ? roomLabels[0] : `${roomLabels[0]} s.d. ${roomLabels[roomLabels.length - 1]}`} (${safeCap} siswa/ruang).`
     : "";
-  return { map, summary };
+  return { map, summary, breakdown };
 }
 
 export function formatExamDateId(dateKey) {

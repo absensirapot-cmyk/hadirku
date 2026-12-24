@@ -83,7 +83,9 @@ function App() {
   const [qrStudent, setQrStudent] = useState(null);
   const [examCardTarget, setExamCardTarget] = useState(null);
   const [toastMsg, setToastMsg] = useState("");
+  const [checkingRole, setCheckingRole] = useState(false);
   const autoJoinTriedUid = useRef("");
+  const autoJoinInFlight = useRef(false);
   const [locationState, setLocationState] = useState({
     lat: null,
     lon: null,
@@ -129,30 +131,48 @@ function App() {
       setExamCardTarget(null);
       setShowKiosk(false);
       autoJoinTriedUid.current = "";
+      autoJoinInFlight.current = false;
+      setCheckingRole(Boolean(u));
       setTab("home");
     });
   }, [configReady]);
 
   useEffect(() => {
-    if (!configReady || !user) return;
+    if (!configReady || !user) {
+      setCheckingRole(false);
+      return;
+    }
     return subscribeProfile(
       user.uid,
       (p) => {
         setProfile(p);
-        if (!p && autoJoinTriedUid.current !== user.uid && !isAutoJoinDismissed(user.uid)) {
+        const isSelfDefaultAdmin = !p || (p.activeOwnerId === user.uid && (!p.title || p.title === "ADMIN"));
+        if (isSelfDefaultAdmin && autoJoinTriedUid.current !== user.uid && !isAutoJoinDismissed(user.uid)) {
           autoJoinTriedUid.current = user.uid;
+          autoJoinInFlight.current = true;
+          setCheckingRole(true);
           autoJoinByEmail(user, false)
             .then((res) => {
               if (res) {
                 notify(`Terhubung otomatis sebagai ${TITLE_LABELS[res.title] || res.title} di ${res.schoolName}.`);
               }
             })
-            .catch(() => {});
+            .catch((err) => {
+              console.warn("autoJoin err", err);
+              notify(err?.message || "Gagal menghubungkan akun otomatis.");
+            })
+            .finally(() => {
+              autoJoinInFlight.current = false;
+              setCheckingRole(false);
+            });
+        } else if (!autoJoinInFlight.current) {
+          setCheckingRole(false);
         }
       },
       (err) => {
         console.warn("profile err", err);
         setProfile(null);
+        if (!autoJoinInFlight.current) setCheckingRole(false);
       }
     );
   }, [configReady, user?.uid]);
@@ -297,6 +317,10 @@ function App() {
         </div>
       </div>
     `;
+  }
+
+  if (checkingRole) {
+    return html`<div className="center-screen"><div className="auth-card"><h1>Memeriksa peran akun...</h1><p className="subtitle" style=${{ marginTop: 8 }}>Mohon tunggu sebentar, sistem sedang mencocokkan email Anda dengan data sekolah.</p></div></div>`;
   }
 
   const effectiveMode = ws.canManageSchool ? appMode : "WALAS";

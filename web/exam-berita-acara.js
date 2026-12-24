@@ -124,21 +124,22 @@ export function exportBeritaAcaraHtml(students, settings, cfg) {
     Number(cfg.seed) || 1
   );
 
-  const dayName = formatDayNameId(cfg.dateKey);
-  const fullDate = formatFullDateId(cfg.dateKey);
+  const dayName = cfg.dateKey ? formatDayNameId(cfg.dateKey) : "………………";
+  const fullDate = cfg.dateKey ? formatFullDateId(cfg.dateKey) : "………………………………";
   const yearOnly = /^\d{4}/.test(cfg.dateKey || "") ? cfg.dateKey.slice(0, 4) : "";
-  const yearText = yearOnly && cfg.academicYear ? `${yearOnly} (TP ${cfg.academicYear})` : (cfg.academicYear || yearOnly || "-");
-  const timeText = `${cfg.startTime || "07:30"} – ${cfg.endTime || "09:30"} WIB`;
-  const mapelText = `${cfg.subjectName || "-"}${cfg.subjectCode ? ` (${cfg.subjectCode})` : ""}`;
+  const yearText = yearOnly && cfg.academicYear ? `${yearOnly} (TP ${cfg.academicYear})` : (cfg.academicYear || yearOnly || "………………");
+  const timeText = (cfg.startTime && cfg.endTime) ? `${cfg.startTime} – ${cfg.endTime} WIB` : "……… s.d. ……… WIB";
+  const mapelText = cfg.subjectName ? `${cfg.subjectName}${cfg.subjectCode ? ` (${cfg.subjectCode})` : ""}` : "……………………………………";
   const examTitle = cfg.examTitle || EXAM_TYPE_PRESETS[0];
   const isMultiRoom = grouped.size > 1;
   const totalStudents = Array.from(grouped.values()).reduce((acc, l) => acc + l.length, 0);
 
   const pagesHtml = Array.from(grouped.entries()).map(([roomName, list]) => {
     const distinctClasses = Array.from(new Set(list.map((s) => String(s.className || "").trim()).filter(Boolean))).sort();
-    const classText = (cfg.classLabel && cfg.classLabel !== "Semua") ? cfg.classLabel : (distinctClasses.join(", ") || "-");
+    const classText = (cfg.classLabel && cfg.classLabel !== "Semua") ? cfg.classLabel : (distinctClasses.join(", ") || "………………………");
     const presentDisp = !isMultiRoom && String(cfg.presentCount || "").trim() ? String(cfg.presentCount).trim() : "_____";
     const absentDisp = !isMultiRoom && String(cfg.absentCount || "").trim() ? String(cfg.absentCount).trim() : "_____";
+    const condText = String(cfg.conditionNotes || "").trim();
 
     const rowsHtml = list.length
       ? list.map((stu, idx) => {
@@ -186,7 +187,7 @@ export function exportBeritaAcaraHtml(students, settings, cfg) {
         <div class="ba-head">BERITA ACARA PELAKSANAAN UJIAN</div>
         <p class="ba-prose">
           Pada hari ini <strong>${escHtml(dayName)}</strong>, tanggal <strong>${escHtml(fullDate)}</strong>,
-          bertempat di <strong>${escHtml(sName)}</strong> (${escHtml(roomName)}),
+          bertempat di <strong>${escHtml(sName)}</strong> (<strong>${escHtml(roomName)}</strong>),
           telah dilaksanakan <strong>${escHtml(examTitle)}</strong> mata pelajaran <strong>${escHtml(mapelText)}</strong>
           pukul <strong>${escHtml(timeText)}</strong> dengan rincian kehadiran sebagai berikut:
         </p>
@@ -196,8 +197,8 @@ export function exportBeritaAcaraHtml(students, settings, cfg) {
           <div>Jumlah Tidak Hadir : <strong>${escHtml(absentDisp)}</strong> siswa</div>
         </div>
         <div class="ba-field"><strong>Nomor / Nama Siswa Tidak Hadir :</strong> ${!isMultiRoom && String(cfg.absentNotes || "").trim() ? escHtml(cfg.absentNotes) : `<span class="dots"></span>`}</div>
-        <div class="ba-field"><strong>Keterangan / Kondisi Ujian :</strong> ${escHtml(cfg.conditionNotes || DEFAULT_CONDITION_PRESETS[0])}</div>
-        <div class="ba-lines"><div></div><div></div></div>
+        <div class="ba-field"><strong>Keterangan / Kondisi Ujian :</strong>${condText ? ` ${escHtml(condText)}` : `<span class="dots" style="width:68%;"></span>`}</div>
+        <div class="ba-lines"><div></div><div></div><div></div></div>
       </div>
 
       <div class="tbl-title">DAFTAR HADIR PESERTA UJIAN (${cfg.shuffleOrder !== false ? "URUTAN ACAK" : "URUT ABJAD"} — ${escHtml(roomName)})</div>
@@ -318,22 +319,30 @@ export function ExamBeritaAcaraModal({
   onClose,
   onNotify
 }) {
+  const allRoomsMap = useMemo(
+    () => groupStudentsByRoom(students, "Semua", settings?.defaultExamRoom || "Ruang 1", true, 1),
+    [students, settings]
+  );
+  const firstAssignedRoom = useMemo(() => Array.from(allRoomsMap.keys())[0] || "Ruang 1", [allRoomsMap]);
+
   const [selectedScheduleId, setSelectedScheduleId] = useState(initialSchedule?.id || "");
   const [examTitle, setExamTitle] = useState(initialSchedule?.examTitle || settings?.defaultExamTitle || EXAM_TYPE_PRESETS[0]);
   const [academicYear, setAcademicYear] = useState(settings?.academicYear || "2026/2027");
-  const [dateKey, setDateKey] = useState(initialSchedule?.dateKey || todayKey());
-  const [startTime, setStartTime] = useState(initialSchedule?.startTime || "07:30");
-  const [endTime, setEndTime] = useState(initialSchedule?.endTime || "09:30");
+  const [dateKey, setDateKey] = useState(initialSchedule?.dateKey || "");
+  const [startTime, setStartTime] = useState(initialSchedule?.startTime || "");
+  const [endTime, setEndTime] = useState(initialSchedule?.endTime || "");
   const [subjectName, setSubjectName] = useState(initialSchedule?.subjectName || "");
   const [subjectCode, setSubjectCode] = useState(initialSchedule?.subjectCode || "");
   const [classLabel, setClassLabel] = useState(initialSchedule?.className || "");
-  const [selectedRoom, setSelectedRoom] = useState(initialSchedule?.room || "Semua");
+  const [selectedRoom, setSelectedRoom] = useState(
+    initialSchedule?.room && initialSchedule.room !== "Semua" ? initialSchedule.room : firstAssignedRoom
+  );
   const [proctorName, setProctorName] = useState(initialSchedule?.proctorName || "");
   const [teacherName, setTeacherName] = useState("");
   const [presentCount, setPresentCount] = useState("");
   const [absentCount, setAbsentCount] = useState("");
   const [absentNotes, setAbsentNotes] = useState("");
-  const [conditionNotes, setConditionNotes] = useState(DEFAULT_CONDITION_PRESETS[0]);
+  const [conditionNotes, setConditionNotes] = useState("");
   const [shuffleOrder, setShuffleOrder] = useState(true);
   const [seed, setSeed] = useState(1);
 
@@ -362,13 +371,16 @@ export function ExamBeritaAcaraModal({
     setSubjectName(sc.subjectName || "");
     setSubjectCode(sc.subjectCode || "");
     setClassLabel(sc.className && sc.className !== "Semua Kelas" ? sc.className : "");
-    setSelectedRoom(sc.room || "Semua");
+    setSelectedRoom(sc.room && sc.room !== "Semua" ? sc.room : firstAssignedRoom);
     setProctorName(sc.proctorName || "");
     const subjMatch = (subjects || []).find((m) => m.name === sc.subjectName || (sc.subjectCode && m.code === sc.subjectCode));
     if (subjMatch?.teacherName) setTeacherName(subjMatch.teacherName);
   };
 
-  const handleDownload = () => {
+  const handleDownload = (roomOverride) => {
+    const targetRoom = typeof roomOverride === "string" && roomOverride ? roomOverride : selectedRoom;
+    const targetMap = groupStudentsByRoom(students, targetRoom, settings?.defaultExamRoom || "Ruang 1", shuffleOrder, seed);
+    const targetCount = Array.from(targetMap.values()).reduce((a, l) => a + l.length, 0);
     const htmlStr = exportBeritaAcaraHtml(students, settings, {
       examTitle,
       academicYear,
@@ -378,7 +390,7 @@ export function ExamBeritaAcaraModal({
       subjectName,
       subjectCode,
       classLabel,
-      selectedRoom,
+      selectedRoom: targetRoom,
       proctorName,
       teacherName,
       presentCount,
@@ -388,9 +400,10 @@ export function ExamBeritaAcaraModal({
       shuffleOrder,
       seed
     });
-    const rmLabel = selectedRoom === "Semua" ? "semua_ruang" : selectedRoom.replace(/\s+/g, "_");
-    downloadText(`berita_acara_${rmLabel}_${dateKey || todayKey()}.html`, htmlStr, "text/html;charset=utf-8");
-    if (onNotify) onNotify(`Daftar Hadir & Berita Acara (${groupedPreview.size} ruang • ${totalInScope} siswa) diunduh.`);
+    const rmLabel = targetRoom === "Semua" ? "semua_ruang" : targetRoom.replace(/\s+/g, "_");
+    downloadText(`berita_acara_${rmLabel}_${dateKey || "manual"}.html`, htmlStr, "text/html;charset=utf-8");
+    const label = targetRoom === "Semua" ? `${targetMap.size} ruang` : targetRoom;
+    if (onNotify) onNotify(`Daftar Hadir & Berita Acara (${label} • ${targetCount} siswa) diunduh.`);
   };
 
   return html`
@@ -401,12 +414,28 @@ export function ExamBeritaAcaraModal({
           <button className="btn soft sm" onClick=${onClose}>Tutup</button>
         </div>
 
-        <div className="card soft-primary" style=${{ padding: "10px 12px", marginBottom: 12 }}>
-          <strong>${groupedPreview.size} Ruang • ${totalInScope} Siswa • ${groupedPreview.size} Lembar A4</strong>
+        <div className="card soft-primary" style=${{ padding: "10px 12px", marginBottom: 10 }}>
+          <strong>${selectedRoom === "Semua" ? `Semua Ruang (${groupedPreview.size} Ruang • ${totalInScope} Siswa)` : `${selectedRoom} • ${totalInScope} Siswa • 1 Lembar A4`}</strong>
           <div className="muted" style=${{ fontSize: 12 }}>
-            Hari: ${formatDayNameId(dateKey)} • ${formatFullDateId(dateKey)} • Urutan: ${shuffleOrder ? "Acak tiap ruang" : "Urut abjad"}
+            ${dateKey ? `Hari: ${formatDayNameId(dateKey)} • ${formatFullDateId(dateKey)}` : "Mode tulis manual (titik-titik)"} • Urutan: ${shuffleOrder ? "Acak tiap ruang" : "Urut abjad"}
           </div>
         </div>
+        <div className="muted" style=${{ fontSize: 12, marginBottom: 10 }}>
+          Biarkan kolom kosong agar tercetak garis titik-titik untuk diisi manual.
+        </div>
+
+        ${allRoomsMap.size > 0 && html`
+          <div style=${{ marginBottom: 12 }}>
+            <div style=${{ fontSize: 12, fontWeight: 700, marginBottom: 6, color: "var(--primary)" }}>Cetak Cepat Per Ruang:</div>
+            <div className="chip-row" style=${{ flexWrap: "wrap" }}>
+              ${Array.from(allRoomsMap.entries()).map(([rmKey, list]) => html`
+                <button key=${rmKey} className="btn sm outline" onClick=${() => handleDownload(rmKey)}>
+                  Cetak ${rmKey} (${list.length} siswa)
+                </button>
+              `)}
+            </div>
+          </div>
+        `}
 
         ${examSchedules.length > 0 && html`
           <div className="field">
@@ -473,13 +502,13 @@ export function ExamBeritaAcaraModal({
         <div className="field"><label>No. / Nama Siswa Tidak Hadir (opsional)</label><input value=${absentNotes} onInput=${(e) => setAbsentNotes(e.target.value)} placeholder="Kosongkan jika ingin diisi tulis tangan" /></div>
 
         <div className="field">
-          <label>Keterangan / Keadaan Ujian</label>
+          <label>Keterangan / Keadaan Ujian (kosong = 3 garis tulis manual)</label>
           <div className="chip-row" style=${{ marginBottom: 6 }}>
             ${DEFAULT_CONDITION_PRESETS.map((c) => html`
-              <button key=${c} className=${`chip ${conditionNotes === c ? "active" : ""}`} onClick=${() => setConditionNotes(c)}>${c.slice(0, 28)}…</button>
+              <button key=${c} className=${`chip ${conditionNotes === c ? "active" : ""}`} onClick=${() => setConditionNotes(conditionNotes === c ? "" : c)}>${c.slice(0, 28)}…</button>
             `)}
           </div>
-          <textarea rows="2" value=${conditionNotes} onInput=${(e) => setConditionNotes(e.target.value)} />
+          <textarea rows="2" value=${conditionNotes} placeholder="Kosongkan agar tercetak garis tulis tangan" onInput=${(e) => setConditionNotes(e.target.value)} />
         </div>
 
         <div className="btn-row" style=${{ justifyContent: "space-between", marginTop: 12 }}>
@@ -490,8 +519,8 @@ export function ExamBeritaAcaraModal({
             ${shuffleOrder && html`<button className="btn sm outline" onClick=${() => setSeed((s) => s + 1)}>Acak Ulang</button>`}
           </div>
           <div className="btn-row">
-            <button className="btn outline sm" onClick=${onClose}>Batal</button>
-            <button className="btn sm" disabled=${!totalInScope} onClick=${handleDownload}>Unduh / Cetak Berita Acara</button>
+            <button className="btn outline sm" onClick=${onClose}>Tutup</button>
+            <button className="btn sm" disabled=${!totalInScope} onClick=${() => handleDownload()}>${selectedRoom === "Semua" ? "Cetak Semua Ruang" : `Cetak ${selectedRoom}`}</button>
           </div>
         </div>
       </div>

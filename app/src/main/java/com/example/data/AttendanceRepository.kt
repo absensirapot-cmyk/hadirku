@@ -133,12 +133,14 @@ class AttendanceRepository(
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
         ).filterValues { it != null } as Map<String, Any>
-        runCatching {
-            if (existing?.exists() == true) {
-                docRef.update(payload - "createdAt" - "ownerId").await()
-            } else {
-                docRef.set(payload).await()
+        if (existing?.exists() == true) {
+            val existingOwner = existing.getString("ownerId").orEmpty()
+            if (existingOwner.isNotBlank() && existingOwner != ownerId) {
+                throw IllegalStateException("Email $cleanEmail sudah terdaftar di sekolah lain.")
             }
+            docRef.update(payload - "createdAt" - "ownerId").await()
+        } else {
+            docRef.set(payload).await()
         }
     }
 
@@ -544,6 +546,10 @@ class AttendanceRepository(
             require(cleanName.length >= 2) { "Nama siswa minimal 2 karakter." }
             require(cleanClass.isNotEmpty()) { "Kelas wajib diisi." }
             require(cleanQr.length >= 3) { "Kode QR minimal 3 karakter." }
+            val myEmailLower = auth.currentUser?.email?.trim()?.lowercase().orEmpty()
+            require(cleanEmail == null || cleanEmail != myEmailLower) {
+                "Jangan gunakan email Admin sendiri untuk akun siswa."
+            }
 
             val docRef = studentsCollection(uid).document()
             docPath = docRef.path
@@ -640,6 +646,10 @@ class AttendanceRepository(
             require(cleanName.length >= 2) { "Nama siswa minimal 2 karakter." }
             require(cleanClass.isNotEmpty()) { "Kelas wajib diisi." }
             require(cleanQr.length >= 3) { "Kode QR minimal 3 karakter." }
+            val myEmailLower = auth.currentUser?.email?.trim()?.lowercase().orEmpty()
+            require(hasLinkedUid || cleanEmail == null || cleanEmail != myEmailLower) {
+                "Jangan gunakan email Admin sendiri untuk akun siswa."
+            }
 
             val docRef = studentsCollection(uid).document(studentId)
             docPath = docRef.path
@@ -1548,7 +1558,6 @@ class AttendanceRepository(
 
     private suspend fun hasOwnSchoolData(uid: String): Boolean {
         return try {
-            if (settingsDoc(uid).get().await().exists()) return true
             if (!studentsCollection(uid).limit(1).get().await().isEmpty) return true
             if (!officersCollection(uid).limit(1).get().await().isEmpty) return true
             false
@@ -1568,7 +1577,8 @@ class AttendanceRepository(
             }
             if (!forceManualCheck) {
                 val existingProf = runCatching { profileDoc(uid).get().await() }.getOrNull()
-                if (existingProf?.exists() == true) {
+                val existingOwner = existingProf?.getString("activeOwnerId").orEmpty()
+                if (existingProf?.exists() == true && existingOwner.isNotBlank() && existingOwner != uid) {
                     return Result.success(null)
                 }
                 if (hasOwnSchoolData(uid)) {
@@ -1626,6 +1636,8 @@ class AttendanceRepository(
                         )
                     )
                     batch.commit().await()
+                } else if (existingMember.getBoolean("active") == false) {
+                    return Result.failure(IllegalStateException("Akun siswa ini sedang dinonaktifkan oleh Admin."))
                 }
 
                 val profileRef = profileDoc(uid)
@@ -2027,6 +2039,10 @@ class AttendanceRepository(
             }
             require(cleanEmail.contains("@") && cleanEmail.length >= 5) {
                 "Masukkan alamat email Google yang valid."
+            }
+            val myEmailLower = auth.currentUser?.email?.trim()?.lowercase().orEmpty()
+            require(cleanEmail != myEmailLower) {
+                "Jangan gunakan email Admin sendiri untuk akun siswa."
             }
             val prevEmail = student.linkedEmail?.trim()?.lowercase().orEmpty()
             val oldUid = student.linkedUid.orEmpty()

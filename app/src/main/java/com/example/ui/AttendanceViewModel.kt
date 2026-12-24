@@ -307,6 +307,9 @@ class AttendanceViewModel(
 
     private var autoJoinAttempted = false
 
+    private val _isResolvingRole = MutableStateFlow(true)
+    val isResolvingRole: StateFlow<Boolean> = _isResolvingRole.asStateFlow()
+
     private fun currentOwnerId(): String = activeWorkspace.value.ownerId
     private fun currentSchoolCode(): String = activeWorkspace.value.schoolCode
     private fun currentSchoolName(): String =
@@ -318,6 +321,7 @@ class AttendanceViewModel(
         onResult: (Boolean) -> Unit = {}
     ) {
         if (!forceManual && (autoJoinAttempted || isDismissed)) {
+            _isResolvingRole.value = false
             onResult(false)
             return
         }
@@ -326,6 +330,7 @@ class AttendanceViewModel(
             if (forceManual) _busy.value = true
             val result = repository.autoJoinByRegisteredEmail(forceManualCheck = forceManual)
             if (forceManual) _busy.value = false
+            _isResolvingRole.value = false
             result.fold(
                 onSuccess = { profile ->
                     if (profile != null) {
@@ -343,9 +348,8 @@ class AttendanceViewModel(
                     }
                 },
                 onFailure = { e ->
-                    if (forceManual) {
-                        _events.tryEmit(e.message ?: "Gagal memeriksa undangan email.")
-                    }
+                    Log.w(TAG, "Auto-join failed", e)
+                    _events.tryEmit(e.message ?: "Gagal memeriksa undangan email.")
                     onResult(false)
                 }
             )

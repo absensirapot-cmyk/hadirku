@@ -29,7 +29,7 @@ object ExamBeritaAcaraUtils {
         val presentCount: String = "", // blank = printable dotted line
         val absentCount: String = "",
         val absentNotes: String = "",
-        val conditionNotes: String = DEFAULT_CONDITION_PRESETS.first(),
+        val conditionNotes: String = "", // blank = printable dotted lines for manual writing
         val shuffleOrder: Boolean = true,
         val seed: Int = 1
     )
@@ -165,24 +165,33 @@ object ExamBeritaAcaraUtils {
             seed = config.seed
         )
 
-        val dayName = formatDayNameId(config.dateKey)
-        val fullDate = formatFullDateId(config.dateKey)
-        val yearText = extractYear(config.dateKey, config.academicYear)
-        val timeText = "${config.startTime.ifBlank { "07:30" }} – ${config.endTime.ifBlank { "09:30" }} WIB"
-        val mapelText = buildString {
-            append(config.subjectName.ifBlank { "-" })
-            if (config.subjectCode.isNotBlank()) append(" (${config.subjectCode})")
+        val dayName = if (config.dateKey.isNotBlank()) formatDayNameId(config.dateKey).takeIf { it != "-" } ?: "………………" else "………………"
+        val fullDate = if (config.dateKey.isNotBlank()) formatFullDateId(config.dateKey).takeIf { it != "-" } ?: "………………………………" else "………………………………"
+        val yearText = extractYear(config.dateKey, config.academicYear).takeIf { it != "-" } ?: "………………"
+        val timeText = if (config.startTime.isNotBlank() && config.endTime.isNotBlank()) {
+            "${config.startTime} – ${config.endTime} WIB"
+        } else {
+            "……… s.d. ……… WIB"
+        }
+        val mapelText = if (config.subjectName.isNotBlank()) {
+            buildString {
+                append(config.subjectName)
+                if (config.subjectCode.isNotBlank()) append(" (${config.subjectCode})")
+            }
+        } else {
+            "……………………………………"
         }
         val examTitle = config.examTitle.ifBlank { ExamCardHtmlUtils.EXAM_TYPE_PRESETS.first() }
         val isMultiRoom = grouped.size > 1
-        val printedDate = fullDate.takeIf { it != "-" } ?: QrAndGeoUtils.formatGreetingDate()
+        val printedDate = fullDate
 
         val pagesHtml = grouped.entries.joinToString("\n") { (roomName, stuList) ->
             val distinctClasses = stuList.map { it.className.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
             val classText = config.classLabel.trim().takeIf { it.isNotEmpty() && !it.equals("Semua", ignoreCase = true) }
-                ?: distinctClasses.joinToString(", ").ifBlank { "-" }
+                ?: distinctClasses.joinToString(", ").ifBlank { "………………………" }
             val presentDisp = if (!isMultiRoom && config.presentCount.isNotBlank()) config.presentCount.trim() else "_____"
             val absentDisp = if (!isMultiRoom && config.absentCount.isNotBlank()) config.absentCount.trim() else "_____"
+            val condText = config.conditionNotes.trim()
 
             val rowsHtml = if (stuList.isEmpty()) {
                 """<tr><td colspan="7" style="text-align:center;color:#526a71;padding:12px;">Belum ada siswa terdaftar di ruang ini.</td></tr>"""
@@ -247,8 +256,8 @@ object ExamBeritaAcaraUtils {
       <div>Jumlah Tidak Hadir : <strong>${htmlEscape(absentDisp)}</strong> siswa</div>
     </div>
     <div class="ba-field"><strong>Nomor / Nama Siswa Tidak Hadir :</strong> ${if (!isMultiRoom && config.absentNotes.isNotBlank()) htmlEscape(config.absentNotes) else "<span class=\"dots\"></span>"}</div>
-    <div class="ba-field"><strong>Keterangan / Kondisi Ujian :</strong> <span class="cond-text">${htmlEscape(config.conditionNotes.ifBlank { DEFAULT_CONDITION_PRESETS.first() })}</span></div>
-    <div class="ba-lines"><div></div><div></div></div>
+    <div class="ba-field"><strong>Keterangan / Kondisi Ujian :</strong>${if (condText.isNotEmpty()) " <span class=\"cond-text\">${htmlEscape(condText)}</span>" else "<span class=\"dots\" style=\"width:68%;\"></span>"}</div>
+    <div class="ba-lines"><div></div><div></div><div></div></div>
   </div>
 
   <div class="tbl-title">

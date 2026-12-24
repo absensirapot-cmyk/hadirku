@@ -85,7 +85,12 @@ async function upsertEmailInvite(ownerId, opts) {
   if (opts.studentNis) data.studentNis = String(opts.studentNis).slice(0, 30);
   if (opts.assignedClass) data.assignedClass = String(opts.assignedClass).slice(0, 40);
   if (snap?.exists()) {
-    await updateDoc(ref, data);
+    const existingOwner = snap.data()?.ownerId || "";
+    if (existingOwner && existingOwner !== ownerId) {
+      throw new Error(`Email ${cleanEmail} sudah terdaftar di sekolah lain.`);
+    }
+    const { ownerId: _ownerId, ...updateData } = data;
+    await updateDoc(ref, updateData);
   } else {
     await setDoc(ref, { ...data, createdAt: serverTimestamp() });
   }
@@ -98,10 +103,6 @@ async function deleteEmailInvite(rawEmail) {
 }
 
 async function hasOwnSchoolData(uid) {
-  try {
-    const settingSnap = await getDoc(doc(dbInstance, "users", uid, "settings", "school"));
-    if (settingSnap.exists()) return true;
-  } catch {}
   try {
     const stuSnap = await getDocs(query(collection(dbInstance, "users", uid, "students"), limit(1)));
     if (!stuSnap.empty) return true;
@@ -657,6 +658,10 @@ export async function upsertStudent(ownerId, existing, input, inviteCtx = null) 
   const isAlreadyLinked = Boolean(existing?.linkedUid);
   const rawLinkedEmail = String(input.linkedEmail ?? "").trim().toLowerCase().slice(0, 100);
   const validNewEmail = rawLinkedEmail.includes("@") && rawLinkedEmail.length >= 5 ? rawLinkedEmail : "";
+  const myEmailLower = String(authInstance?.currentUser?.email || "").trim().toLowerCase();
+  if (!isAlreadyLinked && validNewEmail && myEmailLower && validNewEmail === myEmailLower) {
+    throw new Error("Jangan gunakan email Admin sendiri untuk akun siswa.");
+  }
   const prevEmail = String(existing?.linkedEmail || "").trim().toLowerCase();
 
   const stuRef = doc(dbInstance, "users", ownerId, "students", sid);
@@ -861,6 +866,10 @@ export async function setStudentAccountEmail(ws, student, rawEmail, schoolName) 
   }
   if (!cleanEmail.includes("@") || cleanEmail.length < 5) {
     throw new Error("Masukkan alamat email Google yang valid.");
+  }
+  const myEmailLower = String(authInstance?.currentUser?.email || "").trim().toLowerCase();
+  if (myEmailLower && cleanEmail === myEmailLower) {
+    throw new Error("Jangan gunakan email Admin sendiri untuk akun siswa.");
   }
   const prevEmail = String(student.linkedEmail || "").trim().toLowerCase();
   const oldUid = String(student.linkedUid || "").trim();
@@ -1141,6 +1150,7 @@ export async function autoJoinByEmail(user, forceManual = false) {
   if (!invSnap.exists()) return null;
   const inv = invSnap.data();
   if (!inv || inv.active !== true || !inv.ownerId) return null;
+  if (inv.ownerId === user.uid) return null;
 
   const profRef = doc(dbInstance, "users", user.uid, "profile", "workspace");
   const profSnap = await getDoc(profRef);
@@ -1148,6 +1158,8 @@ export async function autoJoinByEmail(user, forceManual = false) {
 
   if (inv.role === "OFFICER") {
     const officerId = inv.officerId || sanitizeDocId("off", emailLower);
+    const memberRef = doc(dbInstance, "users", inv.ownerId, "members", user.uid);
+    const existingMember = await getDoc(memberRef);
     const memberPayload = {
       ownerId: inv.ownerId,
       memberUid: user.uid,
@@ -1173,7 +1185,9 @@ export async function autoJoinByEmail(user, forceManual = false) {
     if (inv.assignedClass) profData.assignedClass = inv.assignedClass;
 
     const batch = writeBatch(dbInstance);
-    batch.set(doc(dbInstance, "users", inv.ownerId, "members", user.uid), memberPayload);
+    if (!existingMember.exists()) {
+      batch.set(memberRef, memberPayload);
+    }
     if (profSnap.exists()) batch.update(profRef, profData);
     else batch.set(profRef, { ...profData, createdAt: serverTimestamp() });
     await batch.commit();
@@ -1190,37 +1204,46 @@ export async function autoJoinByEmail(user, forceManual = false) {
     const stuName = (inv.displayName || user.displayName || "Siswa").slice(0, 80);
     const stuNis = String(inv.studentNis || "0").slice(0, 30);
     const stuClass = String(inv.assignedClass || "-").slice(0, 40);
+    const memberRef = doc(dbInstance, "users", inv.ownerId, "studentMembers", user.uid);
+    const existingMember = await getDoc(memberRef);
     const profData = {
       userId: user.uid,
       activeOwnerId: inv.ownerId,
       schoolCode,
-      officerId: "student",
+      officerId: `student_${user.uid}`.slice(0, 100),
       officerName: stuName,
       title: "SISWA",
+      assignedClass: stuClass,
       studentId: inv.studentId,
       studentNis: stuNis,
       updatedAt: serverTimestamp()
     };
 
+    if (existingMember.exists() && existingMember.data()?.active === false) {
+      throw new Error("Akun siswa ini sedang dinonaktifkan oleh Admin.");
+    }
+
     const batch = writeBatch(dbInstance);
-    batch.set(doc(dbInstance, "users", inv.ownerId, "studentMembers", user.uid), {
-      ownerId: inv.ownerId,
-      memberUid: user.uid,
-      regKey: invId,
-      studentId: inv.studentId,
-      nis: stuNis,
-      name: stuName,
-      className: stuClass,
-      email: emailLower,
-      active: true,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
-    });
-    batch.update(doc(dbInstance, "users", inv.ownerId, "students", inv.studentId), {
-      linkedUid: user.uid,
-      linkedEmail: emailLower,
-      updatedAt: serverTimestamp()
-    });
+    if (!existingMember.exists()) {
+      batch.set(memberRef, {
+        ownerId: inv.ownerId,
+        memberUid: user.uid,
+        regKey: invId,
+        studentId: inv.studentId,
+        nis: stuNis,
+        name: stuName,
+        className: stuClass,
+        email: emailLower,
+        active: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+      batch.update(doc(dbInstance, "users", inv.ownerId, "students", inv.studentId), {
+        linkedUid: user.uid,
+        linkedEmail: emailLower,
+        updatedAt: serverTimestamp()
+      });
+    }
     if (profSnap.exists()) batch.update(profRef, profData);
     else batch.set(profRef, { ...profData, createdAt: serverTimestamp() });
     await batch.commit();

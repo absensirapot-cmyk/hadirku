@@ -18,7 +18,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -64,6 +66,19 @@ fun ExamBeritaAcaraDialog(
     onNotify: (String) -> Unit
 ) {
     val context = LocalContext.current
+    var shuffleOrder by remember { mutableStateOf(true) }
+    var seed by remember { mutableStateOf(1) }
+
+    val allRoomsMap = remember(students, settings.defaultExamRoom, shuffleOrder, seed) {
+        ExamBeritaAcaraUtils.groupStudentsByRoom(
+            students = students,
+            selectedRoom = "Semua",
+            defaultRoom = settings.defaultExamRoom,
+            shuffleOrder = shuffleOrder,
+            seed = seed
+        )
+    }
+
     var examTitle by remember(initialSchedule) {
         mutableStateOf(
             initialSchedule?.examTitle?.ifBlank { null }
@@ -71,15 +86,20 @@ fun ExamBeritaAcaraDialog(
         )
     }
     var academicYear by remember { mutableStateOf(settings.academicYear.ifBlank { "2026/2027" }) }
-    var dateKey by remember(initialSchedule) { mutableStateOf(initialSchedule?.dateKey ?: QrAndGeoUtils.todayDateKey()) }
-    var startTime by remember(initialSchedule) { mutableStateOf(initialSchedule?.startTime ?: "07:30") }
-    var endTime by remember(initialSchedule) { mutableStateOf(initialSchedule?.endTime ?: "09:30") }
+    var dateKey by remember(initialSchedule) { mutableStateOf(initialSchedule?.dateKey ?: "") }
+    var startTime by remember(initialSchedule) { mutableStateOf(initialSchedule?.startTime ?: "") }
+    var endTime by remember(initialSchedule) { mutableStateOf(initialSchedule?.endTime ?: "") }
     var subjectName by remember(initialSchedule) { mutableStateOf(initialSchedule?.subjectName ?: "") }
     var subjectCode by remember(initialSchedule) { mutableStateOf(initialSchedule?.subjectCode ?: "") }
     var classLabel by remember(initialSchedule) {
         mutableStateOf(initialSchedule?.className?.takeIf { it != "Semua Kelas" } ?: "")
     }
-    var selectedRoom by remember(initialSchedule) { mutableStateOf(initialSchedule?.room ?: "Semua") }
+    var selectedRoom by remember(initialSchedule) {
+        val defaultRm = initialSchedule?.room?.takeIf { it.isNotBlank() && it != "Semua" }
+            ?: allRoomsMap.keys.firstOrNull()
+            ?: "Ruang 1"
+        mutableStateOf(defaultRm)
+    }
     var proctorName by remember(initialSchedule) { mutableStateOf(initialSchedule?.proctorName ?: "") }
     var teacherName by remember(initialSchedule) {
         val matched = subjects.firstOrNull {
@@ -91,9 +111,8 @@ fun ExamBeritaAcaraDialog(
     var presentCount by remember { mutableStateOf("") }
     var absentCount by remember { mutableStateOf("") }
     var absentNotes by remember { mutableStateOf("") }
-    var conditionNotes by remember { mutableStateOf(ExamBeritaAcaraUtils.DEFAULT_CONDITION_PRESETS.first()) }
-    var shuffleOrder by remember { mutableStateOf(true) }
-    var seed by remember { mutableStateOf(1) }
+    var conditionNotes by remember { mutableStateOf("") }
+    var pendingExportRoom by remember { mutableStateOf<String?>(null) }
 
     val rooms = remember(examSchedules, students, settings.defaultExamRoom) {
         ExamCardHtmlUtils.buildRoomOptions(
@@ -112,19 +131,30 @@ fun ExamBeritaAcaraDialog(
         )
     }
     val totalInScope = groupedPreview.values.sumOf { it.size }
-    val dayName = remember(dateKey) { ExamBeritaAcaraUtils.formatDayNameId(dateKey) }
-    val fullDate = remember(dateKey) { ExamBeritaAcaraUtils.formatFullDateId(dateKey) }
+    val dayName = remember(dateKey) { if (dateKey.isNotBlank()) ExamBeritaAcaraUtils.formatDayNameId(dateKey) else "" }
+    val fullDate = remember(dateKey) { if (dateKey.isNotBlank()) ExamBeritaAcaraUtils.formatFullDateId(dateKey) else "" }
 
-    val fileName = remember(selectedRoom, dateKey) {
-        val rmSlug = if (selectedRoom == "Semua") "semua_ruang" else selectedRoom.replace(Regex("[^A-Za-z0-9_-]"), "_")
-        "berita_acara_${rmSlug}_${dateKey.replace(Regex("[^0-9-]"), "")}.html"
+    fun makeFileName(roomTarget: String): String {
+        val rmSlug = if (roomTarget == "Semua") "semua_ruang" else roomTarget.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val dateSlug = dateKey.replace(Regex("[^0-9-]"), "").ifBlank { "manual" }
+        return "berita_acara_${rmSlug}_${dateSlug}.html"
     }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/html")
     ) { uri ->
+        val targetRoom = pendingExportRoom ?: selectedRoom
+        pendingExportRoom = null
         if (uri != null) {
             try {
+                val targetMap = ExamBeritaAcaraUtils.groupStudentsByRoom(
+                    students = students,
+                    selectedRoom = targetRoom,
+                    defaultRoom = settings.defaultExamRoom,
+                    shuffleOrder = shuffleOrder,
+                    seed = seed
+                )
+                val targetCount = targetMap.values.sumOf { it.size }
                 val html = ExamBeritaAcaraUtils.exportBeritaAcaraHtml(
                     students = students,
                     settings = settings,
@@ -137,7 +167,7 @@ fun ExamBeritaAcaraDialog(
                         subjectName = subjectName.trim(),
                         subjectCode = subjectCode.trim(),
                         classLabel = classLabel.trim(),
-                        selectedRoom = selectedRoom,
+                        selectedRoom = targetRoom,
                         proctorName = proctorName.trim(),
                         teacherName = teacherName.trim(),
                         presentCount = presentCount.trim(),
@@ -149,8 +179,8 @@ fun ExamBeritaAcaraDialog(
                     )
                 )
                 context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(html) }
-                onNotify("Daftar Hadir & Berita Acara (${groupedPreview.size} ruang • $totalInScope siswa) disimpan.")
-                onDismiss()
+                val label = if (targetRoom == "Semua") "${targetMap.size} ruang" else targetRoom
+                onNotify("Daftar Hadir & Berita Acara ($label • $targetCount siswa) disimpan.")
             } catch (e: Exception) {
                 onNotify("Gagal menyimpan Berita Acara: ${e.localizedMessage ?: "error"}")
             }
@@ -172,16 +202,54 @@ fun ExamBeritaAcaraDialog(
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Text(
-                            text = "${groupedPreview.size} Ruang • $totalInScope Siswa • ${groupedPreview.size} Lembar A4",
+                            text = if (selectedRoom == "Semua") {
+                                "Semua Ruang (${groupedPreview.size} Ruang • $totalInScope Siswa)"
+                            } else {
+                                "$selectedRoom • $totalInScope Siswa • 1 Lembar A4"
+                            },
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Text(
-                            text = "$dayName, $fullDate • Urutan: ${if (shuffleOrder) "Acak tiap ruang" else "Urut abjad"}",
+                            text = if (dateKey.isNotBlank()) {
+                                "$dayName, $fullDate • Urutan: ${if (shuffleOrder) "Acak tiap ruang" else "Urut abjad"}"
+                            } else {
+                                "Mode tulis manual • Urutan: ${if (shuffleOrder) "Acak tiap ruang" else "Urut abjad"}"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                         )
+                    }
+                }
+                Text(
+                    text = "Biarkan kolom kosong agar tercetak garis titik-titik untuk diisi manual.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                if (allRoomsMap.isNotEmpty()) {
+                    Text(
+                        text = "Cetak Cepat Per Ruang:",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(allRoomsMap.entries.toList(), key = { it.key }) { (rmKey, stuList) ->
+                            OutlinedButton(
+                                onClick = {
+                                    pendingExportRoom = rmKey
+                                    exportLauncher.launch(makeFileName(rmKey))
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.testTag("print_room_${rmKey.replace(Regex("[^A-Za-z0-9]"), "_").lowercase()}")
+                            ) {
+                                Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("$rmKey (${stuList.size})", maxLines = 1, softWrap = false)
+                            }
+                        }
                     }
                 }
 
@@ -243,7 +311,16 @@ fun ExamBeritaAcaraDialog(
                     ) {
                         Icon(Icons.Rounded.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(dateKey, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(dateKey.ifBlank { "Manual" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (dateKey.isNotBlank()) {
+                    Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = { dateKey = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Kosongkan Tanggal (Manual)")
+                        }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -343,12 +420,12 @@ fun ExamBeritaAcaraDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text("Keterangan / Kondisi Ujian:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Keterangan / Kondisi Ujian (kosong = garis manual):", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(ExamBeritaAcaraUtils.DEFAULT_CONDITION_PRESETS) { c ->
                         FilterChip(
                             selected = conditionNotes == c,
-                            onClick = { conditionNotes = c },
+                            onClick = { conditionNotes = if (conditionNotes == c) "" else c },
                             label = { Text(c.take(26) + "…", maxLines = 1, softWrap = false) }
                         )
                     }
@@ -356,7 +433,8 @@ fun ExamBeritaAcaraDialog(
                 OutlinedTextField(
                     value = conditionNotes,
                     onValueChange = { conditionNotes = it.take(240) },
-                    label = { Text("Kondisi Ujian") },
+                    label = { Text("Kondisi Ujian (kosongkan utk manual)") },
+                    placeholder = { Text("Kosong = tercetak 3 garis tulis tangan") },
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -382,17 +460,20 @@ fun ExamBeritaAcaraDialog(
         },
         confirmButton = {
             Button(
-                onClick = { exportLauncher.launch(fileName) },
+                onClick = {
+                    pendingExportRoom = selectedRoom
+                    exportLauncher.launch(makeFileName(selectedRoom))
+                },
                 enabled = totalInScope > 0,
                 modifier = Modifier.testTag("download_berita_acara_button")
             ) {
                 Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Unduh / Cetak")
+                Text(if (selectedRoom == "Semua") "Cetak Semua Ruang" else "Cetak $selectedRoom")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal") }
+            TextButton(onClick = onDismiss) { Text("Tutup") }
         }
     )
 }

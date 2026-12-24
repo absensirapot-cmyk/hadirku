@@ -143,10 +143,13 @@ fun ExamCardBody(
 ) {
     val context = LocalContext.current
     val titles = remember(examSchedules) {
-        listOf("Semua") + examSchedules.map { it.examTitle }.filter { it.isNotBlank() }.distinct().sorted()
+        (listOf("Semua") + ExamCardHtmlUtils.EXAM_TYPE_PRESETS + examSchedules.map { it.examTitle }.filter { it.isNotBlank() }).distinct()
     }
-    val rooms = remember(examSchedules) {
-        listOf("Semua") + examSchedules.map { it.room.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
+    val rooms = remember(examSchedules, student.examRoom, settings.defaultExamRoom) {
+        ExamCardHtmlUtils.buildRoomOptions(
+            extraRooms = examSchedules.map { it.room } + listOfNotNull(student.examRoom, settings.defaultExamRoom),
+            includeAllOption = true
+        )
     }
     var selectedTitle by remember(initialTitleFilter, titles) {
         mutableStateOf(if (titles.contains(initialTitleFilter)) initialTitleFilter else "Semua")
@@ -156,6 +159,8 @@ fun ExamCardBody(
     var dateTo by remember { mutableStateOf("") }
     var roomFilter by remember { mutableStateOf("Semua") }
     var cardsPerPage by remember { mutableStateOf(1) }
+    var cardWidthMm by remember { mutableStateOf(0) }
+    var orientation by remember { mutableStateOf("portrait") }
     val hasExtraFilter = dateFrom.isNotBlank() || dateTo.isNotBlank() || roomFilter != "Semua"
 
     val stuSchedules = remember(examSchedules, student, selectedTitle, dateFrom, dateTo, roomFilter) {
@@ -207,7 +212,9 @@ fun ExamCardBody(
                     academicYear = settings.academicYear,
                     defaultRoom = settings.defaultExamRoom,
                     cardsPerPage = cardsPerPage,
-                    examTitleOverride = if (selectedTitle == "Semua" && settings.defaultExamTitle.isNotBlank()) settings.defaultExamTitle else ""
+                    examTitleOverride = if (selectedTitle == "Semua" && settings.defaultExamTitle.isNotBlank()) settings.defaultExamTitle else "",
+                    cardWidthMm = cardWidthMm,
+                    paperOrientation = orientation
                 )
                 context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(html) }
                 onNotify("Kartu Ujian HTML disimpan ($safeFileName). Buka file lalu pilih Cetak / Simpan PDF.")
@@ -554,18 +561,39 @@ fun ExamCardBody(
             }
         }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Cetak:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            listOf(1, 2, 3).forEach { n ->
-                FilterChip(
-                    selected = cardsPerPage == n,
-                    onClick = { cardsPerPage = n },
-                    label = { Text("$n / Kertas", maxLines = 1, softWrap = false) }
-                )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            Text("Kartu per Kertas A4:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(ExamCardHtmlUtils.CARD_COUNT_PRESETS) { n ->
+                    FilterChip(
+                        selected = cardsPerPage == n,
+                        onClick = { cardsPerPage = n },
+                        label = { Text("$n / Kertas", maxLines = 1, softWrap = false) }
+                    )
+                }
+            }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(listOf(0 to "Lebar Auto", 190 to "190mm", 93 to "93mm", 61 to "61mm")) { (w, lbl) ->
+                    FilterChip(
+                        selected = cardWidthMm == w,
+                        onClick = { cardWidthMm = w },
+                        label = { Text(lbl, maxLines = 1, softWrap = false) }
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = orientation == "portrait",
+                        onClick = { orientation = "portrait" },
+                        label = { Text("Potret", maxLines = 1, softWrap = false) }
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = orientation == "landscape",
+                        onClick = { orientation = "landscape" },
+                        label = { Text("Lanskap", maxLines = 1, softWrap = false) }
+                    )
+                }
             }
         }
 
@@ -579,7 +607,7 @@ fun ExamCardBody(
         ) {
             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Unduh / Cetak Kartu Ujian ($cardsPerPage/Kertas)")
+            Text("Unduh / Cetak Kartu ($cardsPerPage/Kertas)")
         }
 
         OutlinedButton(

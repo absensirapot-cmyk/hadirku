@@ -130,7 +130,7 @@ fun HistoryScreen(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "${filtered.size} catatan ditampilkan",
+                    text = "${filtered.size} catatan • ${deletableFiltered.size} dapat dihapus",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -157,6 +157,7 @@ fun HistoryScreen(
                     Button(
                         onClick = { showBulkDialog = true },
                         shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -167,8 +168,13 @@ fun HistoryScreen(
                             contentDescription = stringResource(R.string.cd_bulk_attendance),
                             modifier = Modifier.size(18.dp)
                         )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Absen Manual", maxLines = 1, softWrap = false)
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "Absen Manual",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
                 if (onDeleteAllRecords != null) {
@@ -176,6 +182,7 @@ fun HistoryScreen(
                         onClick = { confirmDeleteAll = true },
                         enabled = deletableFiltered.isNotEmpty(),
                         shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = MaterialTheme.colorScheme.error
                         ),
@@ -190,7 +197,12 @@ fun HistoryScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(4.dp))
-                        Text("Hapus Semua (${deletableFiltered.size})", maxLines = 1, softWrap = false)
+                        Text(
+                            text = "Hapus Semua (${deletableFiltered.size})",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -299,32 +311,6 @@ fun HistoryScreen(
                                     )
                                 }
                                 StatusBadge(rec.parsedStatus)
-                                if (allowModify && onEditRecord != null) {
-                                    IconButton(
-                                        onClick = { editingRecord = rec },
-                                        modifier = Modifier.testTag("edit_attendance_${rec.id}")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Edit,
-                                            contentDescription = stringResource(R.string.cd_edit_record),
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(19.dp)
-                                        )
-                                    }
-                                }
-                                if (allowModify) {
-                                    IconButton(
-                                        onClick = { confirmDelete = rec },
-                                        modifier = Modifier.testTag("delete_attendance_${rec.id}")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.DeleteOutline,
-                                            contentDescription = stringResource(R.string.cd_delete_record),
-                                            tint = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
                             }
                             Spacer(Modifier.height(6.dp))
                             Row(
@@ -368,6 +354,33 @@ fun HistoryScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+                            if (allowModify) {
+                                Spacer(Modifier.height(6.dp))
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    if (onEditRecord != null) {
+                                        TextButton(
+                                            onClick = { editingRecord = rec },
+                                            modifier = Modifier.height(48.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Edit")
+                                        }
+                                    }
+                                    TextButton(
+                                        onClick = { confirmDelete = rec },
+                                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                        modifier = Modifier.height(48.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Hapus")
+                                    }
+                                }
                             }
                         }
                     }

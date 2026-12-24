@@ -652,6 +652,9 @@ private fun AuthenticatedShell(
                                         },
                                         onBulkAssignExamRoom = { targets, room ->
                                             viewModel.bulkAssignExamRoom(targets, room)
+                                        },
+                                        onBulkDistributeExamRooms = { assignments, summary ->
+                                            viewModel.bulkDistributeExamRooms(assignments, summary)
                                         }
                                     )
                                 } else {

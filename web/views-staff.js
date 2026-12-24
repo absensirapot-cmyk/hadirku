@@ -509,10 +509,18 @@ export function HistoryView({
   onBulkRecordAttendance
 }) {
   const [search, setSearch] = useState("");
+  const [dateFilter, setDateFilter] = useState("Semua");
   const [statusFilter, setStatusFilter] = useState("Semua");
   const [classFilter, setClassFilter] = useState("Semua");
   const [editing, setEditing] = useState(null);
   const [showBulkModal, setShowBulkModal] = useState(false);
+
+  const today = todayKey();
+  const yesterday = useMemo(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }, []);
 
   const classes = useMemo(() => {
     if (!isAdmin && assignedClass) return [assignedClass];
@@ -527,12 +535,13 @@ export function HistoryView({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return records.filter((r) => {
+      const okD = dateFilter === "Semua" || (dateFilter === "Hari Ini" ? r.dateKey === today : r.dateKey === yesterday);
       const okS = statusFilter === "Semua" || r.status === statusFilter;
       const okC = classFilter === "Semua" || r.className === classFilter;
       const okQ = !q || (r.studentName || "").toLowerCase().includes(q) || (r.studentNis || "").toLowerCase().includes(q) || (r.className || "").toLowerCase().includes(q);
-      return okS && okC && okQ;
+      return okD && okS && okC && okQ;
     });
-  }, [records, search, statusFilter, classFilter]);
+  }, [records, search, dateFilter, statusFilter, classFilter, today, yesterday]);
 
   const deletableFiltered = useMemo(
     () => filtered.filter(canModify),
@@ -544,7 +553,7 @@ export function HistoryView({
       <div className="page-header">
         <div>
           <h2>Riwayat Absensi</h2>
-          <p>${filtered.length} catatan tersinkron real-time dengan audit petugas.</p>
+          <p>${filtered.length} catatan ditampilkan • ${deletableFiltered.length} dapat dihapus (1 per 1 atau semua).</p>
         </div>
         <div className="btn-row no-print">
           ${onBulkRecordAttendance && students.length > 0 && html`
@@ -577,6 +586,11 @@ export function HistoryView({
               </select>
             </div>
           `}
+        </div>
+        <div className="chip-row" style=${{ marginBottom: 6 }}>
+          ${["Semua", "Hari Ini", "Kemarin"].map((d) => html`
+            <button key=${d} className=${`chip ${dateFilter === d ? "active" : ""}`} onClick=${() => setDateFilter(d)}>${d}</button>
+          `)}
         </div>
         <div className="chip-row">
           ${["Semua", "HADIR", "TERLAMBAT", "IZIN", "SAKIT", "ALPA"].map((st) => html`

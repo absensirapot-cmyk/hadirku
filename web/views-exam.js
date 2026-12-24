@@ -1,8 +1,13 @@
 import React, { useMemo, useState } from "https://esm.sh/react@18.3.1";
 import { QrCanvas, SchoolLetterhead, html } from "./components.js";
 import {
+  CARD_COUNT_PRESETS,
+  DEFAULT_EXAM_ROOMS,
+  EXAM_TYPE_PRESETS,
+  buildRoomOptions,
   deriveStudentExamNumber,
   deriveStudentExamRoom,
+  distributeStudentsToRooms,
   exportExamCardsHtml,
   formatExamDateId,
   getSchedulesForStudent
@@ -136,6 +141,7 @@ export function ExamSchedulesManager({
   onShowExamCard,
   onSaveSettings,
   onBulkAssignExamRoom,
+  onBulkDistributeExamRooms,
   onNotify
 }) {
   const [titleFilter, setTitleFilter] = useState("Semua");
@@ -143,33 +149,34 @@ export function ExamSchedulesManager({
   const [roomFilter, setRoomFilter] = useState("Semua");
   const [printScope, setPrintScope] = useState("Semua Kelas"); // "Satuan" | "Per Kelas" | "Semua Kelas"
   const [singleStudentId, setSingleStudentId] = useState("");
-  const [cardsPerPage, setCardsPerPage] = useState(1);
-  const [showExamConfig, setShowExamConfig] = useState(false);
-  const [cfgExamTitle, setCfgExamTitle] = useState(settings?.defaultExamTitle || "PAS Ganjil");
+  const [cardsPerPageText, setCardsPerPageText] = useState("1");
+  const [cardWidthMmText, setCardWidthMmText] = useState("0");
+  const [paperOrientation, setPaperOrientation] = useState("portrait");
+  const [showSchedule, setShowSchedule] = useState(true);
+  const [showExamConfig, setShowExamConfig] = useState(true);
+  const [cfgExamTitle, setCfgExamTitle] = useState(settings?.defaultExamTitle || EXAM_TYPE_PRESETS[0]);
   const [cfgAcademicYear, setCfgAcademicYear] = useState(settings?.academicYear || "2026/2027");
-  const [cfgDefaultRoom, setCfgDefaultRoom] = useState(settings?.defaultExamRoom || "");
+  const [cfgDefaultRoom, setCfgDefaultRoom] = useState(settings?.defaultExamRoom || "Ruang 1");
+  const [autoCapText, setAutoCapText] = useState("30");
+  const [autoStartRoomText, setAutoStartRoomText] = useState("1");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [studentQuery, setStudentQuery] = useState("");
   const [modal, setModal] = useState(null);
 
+  const cardsPerPage = Math.min(16, Math.max(1, Number(cardsPerPageText) || 1));
+  const rawWidth = Number(cardWidthMmText) || 0;
+  const cardWidthMm = rawWidth >= 50 && rawWidth <= 285 ? rawWidth : 0;
+
   const examTitles = useMemo(
-    () => ["Semua", ...Array.from(new Set((examSchedules || []).map((e) => e.examTitle).filter(Boolean))).sort()],
+    () => Array.from(new Set(["Semua", ...EXAM_TYPE_PRESETS, ...(examSchedules || []).map((e) => e.examTitle).filter(Boolean)])),
     [examSchedules]
   );
-  const rooms = useMemo(
-    () => [
-      "Semua",
-      ...Array.from(
-        new Set([
-          ...(examSchedules || []).map((e) => e.room),
-          ...(students || []).map((s) => s.examRoom),
-          cfgDefaultRoom.trim()
-        ].filter(Boolean))
-      ).sort()
-    ],
+  const roomChoices = useMemo(
+    () => buildRoomOptions([...(examSchedules || []).map((e) => e.room), ...(students || []).map((s) => s.examRoom), cfgDefaultRoom], false),
     [examSchedules, students, cfgDefaultRoom]
   );
+  const rooms = useMemo(() => ["Semua", ...roomChoices], [roomChoices]);
   const filtered = useMemo(() => {
     return (examSchedules || []).filter((e) => {
       const okT = titleFilter === "Semua" || e.examTitle === titleFilter;
@@ -184,10 +191,7 @@ export function ExamSchedulesManager({
     const q = studentQuery.trim().toLowerCase();
     return (students || []).filter((s) => {
       const okC = printScope === "Semua Kelas" ? true : (clsFilter === "Semua" || s.className === clsFilter);
-      const okR =
-        roomFilter === "Semua" ||
-        (s.examRoom || "").trim().toLowerCase() === roomFilter.toLowerCase() ||
-        (!s.examRoom && filtered.some((sc) => sc.className === "Semua Kelas" || sc.className === s.className));
+      const okR = roomFilter === "Semua" || String(s.examRoom || "").trim().toLowerCase() === roomFilter.toLowerCase();
       const okQ =
         !q ||
         (s.name || "").toLowerCase().includes(q) ||
@@ -195,7 +199,7 @@ export function ExamSchedulesManager({
         (s.examNumber || "").toLowerCase().includes(q);
       return okC && okR && okQ;
     });
-  }, [students, printScope, clsFilter, roomFilter, studentQuery, filtered]);
+  }, [students, printScope, clsFilter, roomFilter, studentQuery]);
 
   const studentsInFilter = useMemo(() => {
     if (printScope === "Satuan") {
@@ -204,6 +208,11 @@ export function ExamSchedulesManager({
     }
     return studentsBase;
   }, [printScope, studentsBase, singleStudentId]);
+
+  const autoPreview = useMemo(
+    () => distributeStudentsToRooms(studentsInFilter, autoCapText, autoStartRoomText),
+    [studentsInFilter, autoCapText, autoStartRoomText]
+  );
 
   const totalSheets = studentsInFilter.length ? Math.ceil(studentsInFilter.length / cardsPerPage) : 0;
   const hasFilter = titleFilter !== "Semua" || clsFilter !== "Semua" || roomFilter !== "Semua" || Boolean(dateFrom) || Boolean(dateTo) || Boolean(studentQuery.trim());
@@ -217,6 +226,9 @@ export function ExamSchedulesManager({
       academicYear: cfgAcademicYear,
       defaultRoom: cfgDefaultRoom,
       cardsPerPage,
+      cardWidthMm,
+      paperOrientation,
+      showSchedule,
       examTitleOverride: titleFilter === "Semua" ? cfgExamTitle : ""
     });
     const label =
@@ -226,7 +238,7 @@ export function ExamSchedulesManager({
         ? "semua_kelas"
         : clsFilter.replace(/\s+/g, "_");
     downloadText(`kartu_ujian_${label}_${cardsPerPage}perhal.html`, htmlStr, "text/html;charset=utf-8");
-    onNotify(`Kartu ujian HTML untuk ${studentsInFilter.length} siswa (${totalSheets} lembar A4) diunduh.`);
+    onNotify(`Kartu ujian HTML untuk ${studentsInFilter.length} siswa (${totalSheets} lembar A4) diunduh. Ukuran/lebar bisa disesuaikan lagi di halaman cetak.`);
   };
 
   return html`
@@ -254,21 +266,43 @@ export function ExamSchedulesManager({
 
         ${showExamConfig && html`
           <div style=${{ marginTop: 12, paddingTop: 12, borderTop: "1px dashed var(--border)" }}>
+            <div className="muted" style=${{ fontSize: 11, fontWeight: 700, marginBottom: 4 }}>PILIH JENIS UJIAN (ASTS / ASAS / ASAT)</div>
+            <div className="chip-row" style=${{ marginBottom: 10 }}>
+              ${EXAM_TYPE_PRESETS.map((preset) => html`
+                <button
+                  key=${preset}
+                  className=${`chip ${cfgExamTitle.toLowerCase() === preset.toLowerCase() ? "active" : ""}`}
+                  onClick=${() => setCfgExamTitle(preset)}
+                >${preset}</button>
+              `)}
+            </div>
             <div className="filter-grid">
               <div className="field" style=${{ marginBottom: 0 }}>
-                <label>Jenis Ujian (Default)</label>
-                <input value=${cfgExamTitle} onInput=${(e) => setCfgExamTitle(e.target.value)} placeholder="Mis. PAS Ganjil / PTS / US" />
+                <label>Jenis Ujian (Default / Custom)</label>
+                <input value=${cfgExamTitle} onInput=${(e) => setCfgExamTitle(e.target.value)} placeholder="Asesmen Tengah Semester (ASTS)" />
               </div>
               <div className="field" style=${{ marginBottom: 0 }}>
                 <label>Tahun Pelajaran</label>
                 <input value=${cfgAcademicYear} onInput=${(e) => setCfgAcademicYear(e.target.value)} placeholder="2026/2027" />
               </div>
               <div className="field" style=${{ marginBottom: 0 }}>
-                <label>Ruang Ujian (Default / Massal)</label>
-                <input value=${cfgDefaultRoom} onInput=${(e) => setCfgDefaultRoom(e.target.value)} placeholder="Mis. Ruang 01" />
+                <label>Ruang Ujian (Pilih Ruang 1–20 atau Ketik)</label>
+                <input list="exam-room-choices" value=${cfgDefaultRoom} onInput=${(e) => setCfgDefaultRoom(e.target.value)} placeholder="Ruang 1" />
+                <datalist id="exam-room-choices">
+                  ${roomChoices.map((rm) => html`<option key=${rm} value=${rm} />`)}
+                </datalist>
               </div>
             </div>
-            <div className="btn-row" style=${{ marginTop: 10 }}>
+            <div className="chip-row" style=${{ marginTop: 8, marginBottom: 6 }}>
+              ${roomChoices.slice(0, 12).map((rm) => html`
+                <button
+                  key=${rm}
+                  className=${`chip ${cfgDefaultRoom.toLowerCase() === rm.toLowerCase() ? "active" : ""}`}
+                  onClick=${() => setCfgDefaultRoom(rm)}
+                >${rm}</button>
+              `)}
+            </div>
+            <div className="btn-row" style=${{ marginTop: 8 }}>
               ${onSaveSettings && html`
                 <button
                   className="btn sm"
@@ -286,17 +320,48 @@ export function ExamSchedulesManager({
                   className="btn sm outline"
                   disabled=${busy || !studentsInFilter.length || !cfgDefaultRoom.trim()}
                   onClick=${() => {
-                    if (confirm(`Terapkan ruang "${cfgDefaultRoom.trim()}" ke ${studentsInFilter.length} siswa yang sedang dipilih?`)) {
+                    if (confirm(`Terapkan "${cfgDefaultRoom.trim()}" ke ${studentsInFilter.length} siswa yang sedang dipilih?`)) {
                       onBulkAssignExamRoom(studentsInFilter, cfgDefaultRoom.trim());
                     }
                   }}
-                >Terapkan Ruang ke ${studentsInFilter.length} Siswa</button>
+                >Set ${cfgDefaultRoom || "Ruang"} ke ${studentsInFilter.length} Siswa</button>
               `}
             </div>
+
+            ${onBulkDistributeExamRooms && html`
+              <div style=${{ marginTop: 12, padding: 12, borderRadius: 12, background: "rgba(255,255,255,0.7)", border: "1px solid var(--border)" }}>
+                <strong style=${{ fontSize: 13 }}>Bagi Otomatis ke Ruang 1, 2, 3, dst.</strong>
+                <div className="chip-row" style=${{ marginTop: 6, marginBottom: 8 }}>
+                  ${["20", "25", "30", "32", "36"].map((cap) => html`
+                    <button key=${cap} className=${`chip ${autoCapText === cap ? "active" : ""}`} onClick=${() => setAutoCapText(cap)}>${cap} siswa/ruang</button>
+                  `)}
+                </div>
+                <div className="filter-grid" style=${{ alignItems: "end" }}>
+                  <div className="field" style=${{ marginBottom: 0 }}>
+                    <label>Kapasitas Siswa / Ruang</label>
+                    <input type="number" min="1" max="500" value=${autoCapText} onInput=${(e) => setAutoCapText(e.target.value)} />
+                  </div>
+                  <div className="field" style=${{ marginBottom: 0 }}>
+                    <label>Mulai dari Ruang Ke-</label>
+                    <input type="number" min="1" max="200" value=${autoStartRoomText} onInput=${(e) => setAutoStartRoomText(e.target.value)} />
+                  </div>
+                  <button
+                    className="btn sm"
+                    disabled=${busy || !studentsInFilter.length}
+                    onClick=${() => {
+                      if (confirm(`${autoPreview.summary}\nLanjutkan pembagian ruang otomatis?`)) {
+                        onBulkDistributeExamRooms(autoPreview.map, autoPreview.summary);
+                      }
+                    }}
+                  >Bagi Otomatis (${studentsInFilter.length} Siswa)</button>
+                </div>
+                ${autoPreview.summary && html`<div className="muted" style=${{ fontSize: 12, marginTop: 6 }}>${autoPreview.summary}</div>`}
+              </div>
+            `}
           </div>
         `}
 
-        <div style=${{ marginTop: 12, display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
+        <div style=${{ marginTop: 12, display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-start" }}>
           <div>
             <div className="muted" style=${{ fontSize: 11, fontWeight: 700, marginBottom: 4 }}>CAKUPAN CETAK</div>
             <div className="chip-row" style=${{ marginBottom: 0 }}>
@@ -313,15 +378,31 @@ export function ExamSchedulesManager({
             </div>
           </div>
           <div>
-            <div className="muted" style=${{ fontSize: 11, fontWeight: 700, marginBottom: 4 }}>KARTU PER KERTAS A4</div>
-            <div className="chip-row" style=${{ marginBottom: 0 }}>
-              ${[1, 2, 3].map((n) => html`
+            <div className="muted" style=${{ fontSize: 11, fontWeight: 700, marginBottom: 4 }}>JUMLAH KARTU / KERTAS A4 (BISA DISESUAIKAN)</div>
+            <div className="chip-row" style=${{ marginBottom: 6 }}>
+              ${CARD_COUNT_PRESETS.map((n) => html`
                 <button
                   key=${n}
                   className=${`chip ${cardsPerPage === n ? "active" : ""}`}
-                  onClick=${() => setCardsPerPage(n)}
-                >${n} Orang / Kertas</button>
+                  onClick=${() => setCardsPerPageText(String(n))}
+                >${n} / Kertas</button>
               `)}
+            </div>
+            <div style=${{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+              <label style=${{ fontSize: 12, display: "inline-flex", alignItems: "center", gap: 4 }}>
+                Custom/Hal:
+                <input type="number" min="1" max="16" value=${cardsPerPageText} onInput=${(e) => setCardsPerPageText(e.target.value)} style=${{ width: 62, padding: "4px 6px", borderRadius: 8, border: "1px solid var(--border)" }} />
+              </label>
+              <label style=${{ fontSize: 12, display: "inline-flex", alignItems: "center", gap: 4 }}>
+                Lebar (mm, 0=Auto):
+                <input type="number" min="0" max="285" step="5" value=${cardWidthMmText} onInput=${(e) => setCardWidthMmText(e.target.value)} style=${{ width: 70, padding: "4px 6px", borderRadius: 8, border: "1px solid var(--border)" }} />
+              </label>
+              <button className=${`chip ${cardWidthMm === 190 ? "active" : ""}`} onClick=${() => setCardWidthMmText("190")}>190mm</button>
+              <button className=${`chip ${cardWidthMm === 93 ? "active" : ""}`} onClick=${() => setCardWidthMmText("93")}>93mm</button>
+              <button className=${`chip ${cardWidthMm === 61 ? "active" : ""}`} onClick=${() => setCardWidthMmText("61")}>61mm</button>
+              <button className=${`chip ${paperOrientation === "portrait" ? "active" : ""}`} onClick=${() => setPaperOrientation("portrait")}>Potret</button>
+              <button className=${`chip ${paperOrientation === "landscape" ? "active" : ""}`} onClick=${() => setPaperOrientation("landscape")}>Lanskap</button>
+              <button className=${`chip ${showSchedule ? "active" : ""}`} onClick=${() => setShowSchedule((v) => !v)}>${showSchedule ? "Jadwal: Tampil" : "Jadwal: Ringkas"}</button>
             </div>
           </div>
         </div>
@@ -432,7 +513,7 @@ export function ExamSchedulesManager({
 }
 
 function ExamScheduleFormModal({ existing, subjects, teachers, classes, busy, onClose, onSave }) {
-  const [examTitle, setExamTitle] = useState(existing?.examTitle || "PAS Ganjil 2026");
+  const [examTitle, setExamTitle] = useState(existing?.examTitle || EXAM_TYPE_PRESETS[0]);
   const [subjectId, setSubjectId] = useState("");
   const [subjectCode, setSubjectCode] = useState(existing?.subjectCode || "");
   const [subjectName, setSubjectName] = useState(existing?.subjectName || "");
@@ -440,7 +521,7 @@ function ExamScheduleFormModal({ existing, subjects, teachers, classes, busy, on
   const [dateKey, setDateKey] = useState(existing?.dateKey || todayKey());
   const [startTime, setStartTime] = useState(existing?.startTime || "07:30");
   const [endTime, setEndTime] = useState(existing?.endTime || "09:30");
-  const [room, setRoom] = useState(existing?.room || "Ruang 01");
+  const [room, setRoom] = useState(existing?.room || "Ruang 1");
   const [proctorName, setProctorName] = useState(existing?.proctorName || "");
   const [notes, setNotes] = useState(existing?.notes || "");
   const [err, setErr] = useState("");
@@ -449,7 +530,12 @@ function ExamScheduleFormModal({ existing, subjects, teachers, classes, busy, on
     <div className="modal-backdrop" onClick=${onClose}>
       <div className="modal" onClick=${(e) => e.stopPropagation()}>
         <h3>${existing ? "Ubah Jadwal Ujian" : "Tambah Jadwal Ujian"}</h3>
-        <div className="field"><label>Nama / Jenis Ujian</label><input value=${examTitle} onInput=${(e) => setExamTitle(e.target.value)} placeholder="Mis. PAS Ganjil 2026 / PTS / US" /></div>
+        <div className="chip-row" style=${{ marginBottom: 8 }}>
+          ${EXAM_TYPE_PRESETS.map((preset) => html`
+            <button key=${preset} className=${`chip ${examTitle.toLowerCase() === preset.toLowerCase() ? "active" : ""}`} onClick=${() => setExamTitle(preset)}>${preset}</button>
+          `)}
+        </div>
+        <div className="field"><label>Nama / Jenis Ujian</label><input value=${examTitle} onInput=${(e) => setExamTitle(e.target.value)} placeholder="Asesmen Tengah Semester (ASTS)" /></div>
         ${subjects.length > 0 && html`
           <div className="field">
             <label>Pilih dari Daftar Mata Pelajaran (opsional)</label>
@@ -480,7 +566,13 @@ function ExamScheduleFormModal({ existing, subjects, teachers, classes, busy, on
               ${classes.map((c) => html`<option key=${c} value=${c}>${c}</option>`)}
             </select>
           </div>
-          <div className="field"><label>Ruang Ujian</label><input value=${room} onInput=${(e) => setRoom(e.target.value)} placeholder="Mis. Ruang 01" /></div>
+          <div className="field">
+            <label>Ruang Ujian</label>
+            <input list="modal-room-options" value=${room} onInput=${(e) => setRoom(e.target.value)} placeholder="Ruang 1" />
+            <datalist id="modal-room-options">
+              ${DEFAULT_EXAM_ROOMS.map((rm) => html`<option key=${rm} value=${rm} />`)}
+            </datalist>
+          </div>
         </div>
         <div className="two-col">
           <div className="field"><label>Tanggal</label><input type="date" value=${dateKey} onInput=${(e) => setDateKey(e.target.value)} /></div>
@@ -521,12 +613,12 @@ export function ExamCardContent({ student, settings, examSchedules, examTitleFil
   const [showFilters, setShowFilters] = useState(false);
 
   const titles = useMemo(
-    () => ["Semua", ...Array.from(new Set((examSchedules || []).map((e) => e.examTitle).filter(Boolean))).sort()],
+    () => Array.from(new Set(["Semua", ...EXAM_TYPE_PRESETS, ...(examSchedules || []).map((e) => e.examTitle).filter(Boolean)])),
     [examSchedules]
   );
   const rooms = useMemo(
-    () => ["Semua", ...Array.from(new Set((examSchedules || []).map((e) => e.room).filter(Boolean))).sort()],
-    [examSchedules]
+    () => buildRoomOptions([...(examSchedules || []).map((e) => e.room), student?.examRoom, settings?.defaultExamRoom], true),
+    [examSchedules, student, settings]
   );
   const stuSchedules = useMemo(
     () => getSchedulesForStudent(examSchedules, student, selectedTitle, { dateFrom, dateTo, roomFilter }),
@@ -617,7 +709,7 @@ export function ExamCardContent({ student, settings, examSchedules, examTitleFil
       </div>
 
       <div className="btn-row no-print" style=${{ justifyContent: "center", marginTop: 12, alignItems: "center" }}>
-        ${[1, 2, 3].map((n) => html`
+        ${CARD_COUNT_PRESETS.map((n) => html`
           <button
             key=${n}
             className=${`chip ${cardsPerPage === n ? "active" : ""}`}

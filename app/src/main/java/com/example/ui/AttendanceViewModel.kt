@@ -1280,6 +1280,34 @@ class AttendanceViewModel(
         }
     }
 
+    fun bulkDistributeExamRooms(
+        assignments: Map<String, String>,
+        summary: String,
+        onDone: () -> Unit = {}
+    ) {
+        if (assignments.isEmpty()) {
+            _events.tryEmit("Tidak ada siswa untuk dibagi ruang.")
+            return
+        }
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.bulkAssignExamRoomMap(
+                assignments = assignments,
+                ownerId = currentOwnerId()
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = { count ->
+                    _events.tryEmit(summary.ifBlank { "Ruang ujian berhasil dibagi otomatis untuk $count siswa." })
+                    onDone()
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal membagi ruang ujian otomatis.")
+                }
+            )
+        }
+    }
+
     private companion object {
         const val TAG = "AttendanceVM"
         const val STOP_TIMEOUT_MILLIS = 5000L

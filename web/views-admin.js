@@ -53,6 +53,7 @@ export function AdminView({
   onToggleOfficer,
   onDeleteOfficer,
   onBulkAssignExamRoom,
+  onBulkDistributeExamRooms,
   onRequestLocation,
   onSignOut,
   onNotify
@@ -737,6 +738,7 @@ export function AdminView({
           busy=${busy}
           onSaveSettings=${onSaveSettings}
           onBulkAssignExamRoom=${onBulkAssignExamRoom}
+          onBulkDistributeExamRooms=${onBulkDistributeExamRooms}
           onSaveExamSchedule=${onSaveExamSchedule}
           onDeleteExamSchedule=${onDeleteExamSchedule}
           onShowExamCard=${onShowExamCard}

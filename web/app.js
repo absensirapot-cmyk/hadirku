@@ -7,6 +7,7 @@ import {
   TITLE_LABELS,
   autoJoinByEmail,
   bulkAssignExamRoom,
+  bulkAssignExamRoomMap,
   bulkPrelinkStudentEmails,
   bulkRecordAttendance,
   bulkSaveOfficers,
@@ -518,6 +519,7 @@ function App() {
                   onToggleOfficer=${(o) => runBusy(() => toggleOfficerActive(ws.ownerId, o, { schoolCode: ws.schoolCode, schoolName: settings.schoolName }), "Status petugas diperbarui.")}
                   onDeleteOfficer=${(o) => { if (confirm(`Hapus petugas "${o.name}"?`)) runBusy(() => deleteOfficer(ws.ownerId, o), "Petugas dihapus."); }}
                   onBulkAssignExamRoom=${(targets, room) => runBusy(() => bulkAssignExamRoom(ws.ownerId, targets, room), (n) => `Ruang ujian ${n} siswa berhasil diperbarui.`)}
+                  onBulkDistributeExamRooms=${(assignments, summary) => runBusy(() => bulkAssignExamRoomMap(ws.ownerId, assignments), () => summary || "Ruang ujian berhasil dibagi otomatis.")}
                   onRequestLocation=${requestLocation}
                   onSignOut=${logoutGoogle}
                   onNotify=${notify}

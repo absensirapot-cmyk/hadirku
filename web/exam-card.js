@@ -1,5 +1,57 @@
 import { drawQrOnCanvas, effectiveQr, esc, parseDepartments, resolveFontStack, safeLogoSrc } from "./qr-csv.js";
 
+export const EXAM_TYPE_PRESETS = [
+  "Asesmen Tengah Semester (ASTS)",
+  "Asesmen Akhir Semester (ASAS)",
+  "Asesmen Akhir Tahun (ASAT)"
+];
+
+export const DEFAULT_EXAM_ROOMS = Array.from({ length: 20 }, (_, i) => `Ruang ${i + 1}`);
+
+export const CARD_COUNT_PRESETS = [1, 2, 3, 4, 6, 8];
+
+export function buildRoomOptions(extraRooms = [], includeAll = false) {
+  const set = new Set(DEFAULT_EXAM_ROOMS);
+  (extraRooms || []).forEach((r) => {
+    const clean = String(r || "").trim();
+    if (clean && clean.toLowerCase() !== "semua") set.add(clean);
+  });
+  const sorted = Array.from(set).sort((a, b) => {
+    const aIsRuang = /^ruang\s+/i.test(a);
+    const bIsRuang = /^ruang\s+/i.test(b);
+    if (aIsRuang !== bIsRuang) return aIsRuang ? -1 : 1;
+    const na = (a.match(/\d+/) || [])[0];
+    const nb = (b.match(/\d+/) || [])[0];
+    if (na && nb && Number(na) !== Number(nb)) return Number(na) - Number(nb);
+    return a.localeCompare(b, "id");
+  });
+  return includeAll ? ["Semua", ...sorted] : sorted;
+}
+
+export function distributeStudentsToRooms(students, capacityPerRoom, startRoomNumber = 1) {
+  const safeCap = Math.min(500, Math.max(1, Number(capacityPerRoom) || 30));
+  const safeStart = Math.min(200, Math.max(1, Number(startRoomNumber) || 1));
+  const ordered = [...(students || [])].sort((a, b) => {
+    const clsCmp = String(a.className || "").localeCompare(String(b.className || ""), "id");
+    if (clsCmp !== 0) return clsCmp;
+    const nameCmp = String(a.name || "").localeCompare(String(b.name || ""), "id");
+    if (nameCmp !== 0) return nameCmp;
+    return String(a.nis || "").localeCompare(String(b.nis || ""), "id");
+  });
+  const map = {};
+  const counts = [];
+  ordered.forEach((stu, idx) => {
+    const roomNo = safeStart + Math.floor(idx / safeCap);
+    const label = `Ruang ${roomNo}`;
+    map[stu.id] = label;
+    if (!counts.length || counts[counts.length - 1] !== label) counts.push(label);
+  });
+  const summary = counts.length
+    ? `${ordered.length} siswa dibagi ke ${counts.length === 1 ? counts[0] : `${counts[0]} s.d. ${counts[counts.length - 1]}`} (${safeCap} siswa/ruang).`
+    : "";
+  return { map, summary };
+}
+
 export function formatExamDateId(dateKey) {
   if (!dateKey || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return dateKey || "-";
   const [y, m, d] = dateKey.split("-").map(Number);
@@ -74,7 +126,6 @@ function buildSingleCardHtml(student, settings, studentSchedules, examTitle, opt
   const contact = settings?.letterheadContact || "";
   const defaultRoom = String(opts?.defaultRoom ?? settings?.defaultExamRoom ?? "").trim();
   const academicYear = String(opts?.academicYear ?? settings?.academicYear ?? "").trim();
-  const perPage = Math.min(3, Math.max(1, Number(opts?.cardsPerPage) || 1));
 
   const room = deriveStudentExamRoom(student, studentSchedules, defaultRoom);
   const examNo = deriveStudentExamNumber(student);
@@ -83,7 +134,7 @@ function buildSingleCardHtml(student, settings, studentSchedules, examTitle, opt
     opts?.examTitleOverride ||
     studentSchedules[0]?.examTitle ||
     settings?.defaultExamTitle ||
-    "UJIAN SEKOLAH";
+    EXAM_TYPE_PRESETS[0];
   const titleText = academicYear ? `${rawTitle} • Tahun Pelajaran ${academicYear}` : rawTitle;
   const qrValue = effectiveQr(student.qrCode, student.nis);
   const qrUrl = buildQrDataUrl(qrValue, 160);
@@ -93,21 +144,19 @@ function buildSingleCardHtml(student, settings, studentSchedules, examTitle, opt
     year: "numeric"
   });
 
-  const visibleScheds = perPage === 3 && studentSchedules.length > 6 ? studentSchedules.slice(0, 6) : studentSchedules;
-  const rowsHtml = visibleScheds.length
-    ? visibleScheds
+  const rowsHtml = studentSchedules.length
+    ? studentSchedules
         .map(
-          (sc, idx) => `<tr>
-            <td class="num">${idx + 1}</td>
-            <td>${esc(formatExamDateId(sc.dateKey))}</td>
+          (sc) => `<tr>
+            <td class="mono">${esc(formatExamDateId(sc.dateKey))}</td>
             <td class="mono">${esc(sc.startTime)}–${esc(sc.endTime)}</td>
-            <td><strong>${esc(sc.subjectName)}</strong>${sc.subjectCode ? ` <span class="muted">(${esc(sc.subjectCode)})</span>` : ""}</td>
+            <td><strong>${esc(sc.subjectName)}</strong>${sc.subjectCode ? ` (${esc(sc.subjectCode)})` : ""}</td>
             <td>${esc(sc.room || "-")}</td>
             <td>${esc(sc.proctorName || "-")}</td>
           </tr>`
         )
         .join("\n")
-    : `<tr><td colspan="6" class="empty">Belum ada jadwal ujian untuk kelas ${esc(student.className)}.</td></tr>`;
+    : `<tr><td colspan="5" class="empty">Belum ada jadwal ujian untuk kelas ${esc(student.className)}.</td></tr>`;
 
   return `<section class="exam-card">
     <div class="kop">
@@ -122,18 +171,18 @@ function buildSingleCardHtml(student, settings, studentSchedules, examTitle, opt
       ${rightLogo ? `<img src="${esc(rightLogo)}" alt="Logo Yayasan">` : needSpacer ? `<div class="kop-spacer"></div>` : ""}
     </div>
 
-    <div class="card-title">
-      <strong>KARTU PESERTA UJIAN</strong>
-      <span>${esc(titleText)}</span>
+    <div class="exam-banner">
+      <div class="t1">KARTU PESERTA UJIAN</div>
+      <div class="t2">${esc(titleText)}</div>
     </div>
 
-    <div class="identity-grid">
-      <div class="id-table">
-        <div><span>Nama Peserta</span><strong>: ${esc(student.name)}</strong></div>
-        <div><span>No. Peserta</span><strong class="mono">: ${esc(examNo)}</strong></div>
-        <div><span>NIPD / NISN</span><span class="mono">: ${esc(student.nis)}${student.nisn ? ` / ${esc(student.nisn)}` : ""}</span></div>
-        <div><span>Kelas</span><span>: ${esc(student.className)}</span></div>
-        <div><span>Ruang Ujian</span><strong class="room-pill">: ${esc(room)}</strong></div>
+    <div class="id-grid">
+      <div class="id-info">
+        <div class="id-line"><span>Nama Lengkap</span><strong>${esc(student.name)}</strong></div>
+        <div class="id-line"><span>No. Peserta</span><strong class="mono">${esc(examNo)}</strong></div>
+        <div class="id-line"><span>NIPD / NISN</span><span class="mono">${esc(student.nis)}${student.nisn ? ` / ${esc(student.nisn)}` : ""}</span></div>
+        <div class="id-line"><span>Kelas</span><span>${esc(student.className)}</span></div>
+        <div class="id-line"><span>Ruang Ujian</span><span class="room-pill">${esc(room)}</span></div>
       </div>
       <div class="qr-wrap">
         ${qrUrl ? `<img src="${qrUrl}" alt="QR ${esc(student.name)}">` : ""}
@@ -141,34 +190,28 @@ function buildSingleCardHtml(student, settings, studentSchedules, examTitle, opt
       </div>
     </div>
 
-    <table class="sched">
-      <thead>
-        <tr>
-          <th class="num">No</th>
-          <th>Hari / Tanggal</th>
-          <th>Waktu</th>
-          <th>Mata Pelajaran</th>
-          <th>Ruang</th>
-          <th>Pengawas</th>
-        </tr>
-      </thead>
-      <tbody>${rowsHtml}</tbody>
-    </table>
+    <div class="sched-wrap">
+      <h4 class="sec-title">JADWAL UJIAN</h4>
+      <table class="sch-table">
+        <thead><tr><th>Tanggal</th><th>Waktu</th><th>Mata Pelajaran</th><th>Ruang</th><th>Pengawas</th></tr></thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    </div>
 
-    <div class="footer-row">
+    <div class="card-foot">
       <div class="rules">
         <strong>Tata Tertib Singkat:</strong>
         <ol>
           <li>Kartu ujian wajib dibawa setiap mengikuti ujian.</li>
           <li>Hadir di ruang ujian 15 menit sebelum ujian dimulai.</li>
-          <li>Tunjukkan kode QR kartu ini untuk presensi peserta ujian.</li>
+          <li>Dilarang membawa alat komunikasi atau catatan terlarang.</li>
         </ol>
       </div>
       <div class="sign">
         <div>${esc(printedDate)}</div>
-        <div>Panitia Ujian / Kepala Sekolah,</div>
-        <div class="sign-space"></div>
-        <div class="sign-line">( _______________________ )</div>
+        <div>Ketua Panitia Ujian,</div>
+        <div class="sign-line"></div>
+        <div class="muted">${esc(sName)}</div>
       </div>
     </div>
   </section>`;
@@ -177,148 +220,234 @@ function buildSingleCardHtml(student, settings, studentSchedules, examTitle, opt
 export function exportExamCardsHtml(studentsList, schedules, settings, examTitleFilter = "", opts = {}) {
   const fontStack = resolveFontStack(settings?.fontFamily);
   const fontPct = Math.min(125, Math.max(85, Number(settings?.fontScalePercent) || 100));
-  const perPage = Math.min(3, Math.max(1, Number(opts?.cardsPerPage) || 1));
+  const safePerPage = Math.min(16, Math.max(1, Number(opts?.cardsPerPage) || 1));
+  const rawWidth = Number(opts?.cardWidthMm) || 0;
+  const safeWidthMm = rawWidth >= 50 && rawWidth <= 285 ? rawWidth : 0;
+  const safeOrient = String(opts?.paperOrientation || "portrait").toLowerCase() === "landscape" ? "landscape" : "portrait";
+  const showSchedule = opts?.showSchedule !== false;
+  const initialSchedMode = !showSchedule ? "hide" : safePerPage >= 4 ? "compact" : "full";
   const academicYear = String(opts?.academicYear ?? settings?.academicYear ?? "").trim();
   const defaultRoom = String(opts?.defaultRoom ?? settings?.defaultExamRoom ?? "").trim();
-  const totalPages = studentsList.length ? Math.ceil(studentsList.length / perPage) : 0;
 
-  const titleLabel =
-    studentsList.length === 1
-      ? `Kartu Ujian — ${studentsList[0].name}`
-      : `Kartu Ujian (${studentsList.length} Siswa • ${totalPages} Lembar A4) — ${settings?.schoolName || "Sekolah"}`;
   const filterParts = [];
   if (opts?.examTitleOverride) filterParts.push(`Ujian: ${opts.examTitleOverride}`);
   else if (examTitleFilter && examTitleFilter !== "Semua") filterParts.push(`Ujian: ${examTitleFilter}`);
   if (academicYear) filterParts.push(`TP: ${academicYear}`);
-  if (opts?.dateFrom || opts?.dateTo) filterParts.push(`Tanggal: ${opts.dateFrom || "Awal"} s.d. ${opts.dateTo || "Akhir"}`);
   if (opts?.roomFilter && opts.roomFilter !== "Semua") filterParts.push(`Ruang: ${opts.roomFilter}`);
   else if (defaultRoom) filterParts.push(`Ruang: ${defaultRoom}`);
-  filterParts.push(`Tata Letak: ${perPage} Kartu / Lembar A4`);
   const filterLine = filterParts.join(" • ");
 
-  const singleCards = studentsList.map((stu) => {
-    const stuScheds = getSchedulesForStudent(schedules, stu, examTitleFilter, opts);
-    const effectiveTitle = examTitleFilter && examTitleFilter !== "Semua" ? examTitleFilter : "";
-    return buildSingleCardHtml(stu, settings, stuScheds, effectiveTitle, {
-      ...opts,
-      academicYear,
-      defaultRoom,
-      cardsPerPage: perPage
-    });
-  });
-
-  const pages = [];
-  for (let i = 0; i < singleCards.length; i += perPage) {
-    pages.push(`<div class="print-page per-page-${perPage}">${singleCards.slice(i, i + perPage).join("\n")}</div>`);
-  }
+  const allCardsHtml = studentsList
+    .map((stu) => {
+      const stuScheds = getSchedulesForStudent(schedules, stu, examTitleFilter, opts);
+      const effectiveTitle = examTitleFilter && examTitleFilter !== "Semua" ? examTitleFilter : "";
+      return buildSingleCardHtml(stu, settings, stuScheds, effectiveTitle, {
+        ...opts,
+        academicYear,
+        defaultRoom
+      });
+    })
+    .join("\n");
 
   return `<!DOCTYPE html>
 <html lang="id">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>${esc(titleLabel)}</title>
+<title>Kartu Ujian — ${esc(settings?.schoolName || "Sekolah")}</title>
+<style id="page-style">@page{size:A4 ${safeOrient};margin:6mm;}</style>
 <style>
-  @page{size:A4 portrait;margin:6mm;}
   *{box-sizing:border-box;}
-  body{font-family:${fontStack};font-size:${fontPct}%;background:#eef3f5;color:#102227;margin:0;padding:16px;}
-  .toolbar{max-width:860px;margin:0 auto 14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;}
-  .toolbar button{background:#0f5c6e;color:#fff;border:0;border-radius:10px;padding:10px 18px;font-weight:700;cursor:pointer;}
-  .print-page{max-width:860px;margin:0 auto 20px;display:flex;flex-direction:column;gap:10px;page-break-after:always;break-after:page;}
+  body{font-family:${fontStack};font-size:${fontPct}%;background:#e9f0f3;color:#102227;margin:0;padding:12px;}
+  .toolbar{max-width:1120px;margin:0 auto 12px;background:#fff;border:1px solid #cbd5e1;border-radius:12px;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;box-shadow:0 2px 8px rgba(0,0,0,.04);}
+  .tb-info strong{display:block;font-size:0.95em;}
+  .tb-sub{font-size:0.78em;color:#526a71;}
+  .tb-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:0.8em;}
+  .tb-controls label{display:inline-flex;align-items:center;gap:4px;background:#f1f5f9;padding:4px 8px;border-radius:8px;font-weight:600;color:#1e293b;}
+  .tb-controls input[type="number"],.tb-controls select{border:1px solid #cbd5e1;border-radius:6px;padding:3px 6px;font-size:1em;background:#fff;}
+  .tb-controls input[type="number"]{width:62px;}
+  .btn-print{background:#0f5c6e;color:#fff;border:0;padding:9px 16px;border-radius:9px;font-weight:700;cursor:pointer;}
+  #pages-root{display:flex;flex-direction:column;align-items:center;gap:14px;}
+  .print-page{background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.08);padding:6mm;display:grid;align-content:start;justify-content:center;gap:3mm;page-break-after:always;break-after:page;}
   .print-page:last-of-type{page-break-after:auto;break-after:auto;}
-  .exam-card{background:#fff;border:2px solid #0f5c6e;border-radius:14px;padding:16px 20px;box-shadow:0 3px 12px rgba(0,0,0,.06);page-break-inside:avoid;break-inside:avoid;position:relative;}
-  .kop{display:flex;align-items:center;gap:14px;border-bottom:3px double #102227;padding-bottom:10px;margin-bottom:10px;}
-  .kop img{width:62px;height:62px;object-fit:contain;flex-shrink:0;}
-  .kop-spacer{width:62px;flex-shrink:0;}
-  .kop-body{flex:1;text-align:center;}
-  .kop-header{font-size:0.75em;font-weight:700;color:#0f5c6e;letter-spacing:.5px;text-transform:uppercase;}
-  .kop-name{font-size:1.3em;font-weight:800;margin:2px 0;}
-  .kop-dept{font-size:0.74em;font-weight:700;color:#b45309;}
-  .kop-meta{font-size:0.7em;color:#41585f;margin:1px 0 0;}
-  .card-title{text-align:center;background:#0f5c6e;color:#fff;border-radius:9px;padding:7px 12px;margin-bottom:12px;}
-  .card-title strong{display:block;font-size:1.02em;letter-spacing:.8px;}
-  .card-title span{font-size:0.78em;color:#fef3c7;font-weight:600;}
-  .identity-grid{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-bottom:12px;}
-  .id-table{flex:1;display:grid;gap:5px;font-size:0.86em;}
-  .id-table div{display:grid;grid-template-columns:120px 1fr;gap:6px;}
-  .room-pill{color:#0f5c6e;}
-  .qr-wrap{text-align:center;border:1px solid #cdeff4;padding:6px;border-radius:10px;background:#fff;flex-shrink:0;}
-  .qr-wrap img{width:92px;height:92px;display:block;margin:0 auto;}
-  .qr-lbl{font-size:0.65em;color:#526a71;margin-top:2px;}
-  .sched{width:100%;border-collapse:collapse;margin-bottom:12px;font-size:0.78em;}
-  .sched th,.sched td{border:1px solid #b8cdd3;padding:5px 7px;text-align:left;vertical-align:top;}
-  .sched th{background:#cdeff4;color:#062c35;}
-  .num{text-align:center;width:30px;}
-  .empty{text-align:center;color:#526a71;padding:10px;}
-  .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;}
-  .muted{color:#526a71;font-size:0.9em;}
-  .footer-row{display:flex;justify-content:space-between;gap:18px;font-size:0.74em;margin-top:6px;}
-  .rules{flex:1;color:#334c52;}
-  .rules ol{margin:3px 0 0;padding-left:16px;}
-  .sign{width:200px;text-align:center;flex-shrink:0;}
-  .sign-space{height:40px;}
-  .sign-line{font-weight:700;}
+  .exam-card{background:#fff;border:1.5px solid #0f5c6e;border-radius:8px;padding:10px 13px;page-break-inside:avoid;break-inside:avoid;overflow:hidden;min-width:0;}
+  .cut-dashed .exam-card{border:1.2px dashed #64748b;}
+  .kop{display:flex;align-items:center;gap:8px;border-bottom:2px double #102227;padding-bottom:6px;margin-bottom:7px;}
+  .kop img{width:46px;height:46px;object-fit:contain;flex-shrink:0;}
+  .kop-spacer{width:46px;flex-shrink:0;}
+  .kop-body{flex:1;text-align:center;min-width:0;}
+  .kop-header{font-size:0.68em;font-weight:700;color:#0f5c6e;text-transform:uppercase;letter-spacing:.35px;}
+  .kop-name{font-size:1.08em;font-weight:800;color:#102227;margin:1px 0;}
+  .kop-dept{font-size:0.66em;font-weight:700;color:#b45309;}
+  .kop-meta{font-size:0.62em;color:#41585f;margin:1px 0 0;}
+  .exam-banner{background:#0f5c6e;color:#fff;text-align:center;border-radius:6px;padding:5px 8px;margin-bottom:7px;}
+  .exam-banner .t1{font-weight:800;font-size:0.9em;letter-spacing:.5px;}
+  .exam-banner .t2{font-size:0.7em;opacity:.95;}
+  .id-grid{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:7px;}
+  .id-info{flex:1;display:flex;flex-direction:column;gap:2px;font-size:0.76em;min-width:0;}
+  .id-line{display:flex;gap:5px;align-items:center;border-bottom:1px dashed #d5e2e6;padding-bottom:1px;}
+  .id-line span:first-child{width:84px;color:#526a71;font-weight:600;flex-shrink:0;}
+  .room-pill{background:#dcfce7;color:#15803d;padding:0 7px;border-radius:999px;font-weight:700;}
+  .qr-wrap{border:1px solid #cdeff4;border-radius:6px;padding:3px;text-align:center;flex-shrink:0;background:#fff;}
+  .qr-wrap img{width:68px;height:68px;display:block;margin:0 auto;}
+  .qr-lbl{font-size:8px;color:#526a71;margin-top:1px;}
+  .sec-title{font-size:0.68em;letter-spacing:.35px;color:#0f5c6e;margin:3px 0 2px;}
+  .sch-table{width:100%;border-collapse:collapse;font-size:0.67em;}
+  .sch-table th,.sch-table td{border:1px solid #cbd5e1;padding:2px 4px;text-align:left;}
+  .sch-table th{background:#e6f6f8;color:#062c35;}
+  .empty{text-align:center;color:#526a71;padding:8px;}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;}
+  .card-foot{display:flex;justify-content:space-between;gap:10px;margin-top:7px;font-size:0.64em;align-items:flex-end;}
+  .rules{flex:1;color:#41585f;}
+  .rules ol{margin:2px 0 0;padding-left:14px;}
+  .sign{width:150px;text-align:center;flex-shrink:0;}
+  .sign-line{height:24px;border-bottom:1px solid #102227;margin:2px 6px;}
+  .muted{color:#526a71;}
 
-  /* 2 kartu dalam 1 lembar A4 */
-  .per-page-2 .exam-card{padding:10px 14px;border-radius:8px;box-shadow:none;}
-  .per-page-2 .exam-card:not(:last-child)::after{content:"";display:block;border-bottom:1px dashed #94a3b8;position:absolute;left:0;right:0;bottom:-6px;}
-  .per-page-2 .kop{gap:10px;padding-bottom:5px;margin-bottom:6px;border-bottom-width:2px;}
-  .per-page-2 .kop img,.per-page-2 .kop-spacer{width:40px;height:40px;}
-  .per-page-2 .kop-name{font-size:1.02em;}
-  .per-page-2 .kop-header,.per-page-2 .kop-dept{font-size:0.65em;}
-  .per-page-2 .kop-meta{font-size:0.6em;}
-  .per-page-2 .card-title{padding:4px 8px;margin-bottom:6px;border-radius:6px;}
-  .per-page-2 .card-title strong{font-size:0.86em;}
-  .per-page-2 .card-title span{font-size:0.68em;}
-  .per-page-2 .identity-grid{gap:10px;margin-bottom:6px;}
-  .per-page-2 .id-table{gap:2px;font-size:0.73em;}
-  .per-page-2 .id-table div{grid-template-columns:92px 1fr;}
-  .per-page-2 .qr-wrap{padding:4px;}
-  .per-page-2 .qr-wrap img{width:62px;height:62px;}
-  .per-page-2 .sched{font-size:0.64em;margin-bottom:6px;}
-  .per-page-2 .sched th,.per-page-2 .sched td{padding:3px 5px;}
-  .per-page-2 .footer-row{font-size:0.62em;margin-top:4px;}
-  .per-page-2 .sign{width:170px;}
-  .per-page-2 .sign-space{height:24px;}
+  .density-md .exam-card{padding:7px 9px;border-radius:6px;}
+  .density-md .kop{gap:6px;padding-bottom:4px;margin-bottom:5px;}
+  .density-md .kop img,.density-md .kop-spacer{width:32px;height:32px;}
+  .density-md .kop-name{font-size:0.86em;}
+  .density-md .kop-header,.density-md .kop-dept{font-size:0.56em;}
+  .density-md .kop-meta{font-size:0.52em;}
+  .density-md .exam-banner{padding:3px 5px;margin-bottom:5px;}
+  .density-md .exam-banner .t1{font-size:0.74em;}
+  .density-md .exam-banner .t2{font-size:0.58em;}
+  .density-md .id-info{font-size:0.64em;gap:1px;}
+  .density-md .id-line span:first-child{width:68px;}
+  .density-md .qr-wrap img{width:48px;height:48px;}
+  .density-md .sch-table{font-size:0.55em;}
+  .density-md .card-foot{font-size:0.53em;margin-top:4px;}
+  .density-md .sign{width:120px;}
+  .density-md .sign-line{height:15px;}
 
-  /* 3 kartu dalam 1 lembar A4 */
-  .per-page-3{gap:7px;}
-  .per-page-3 .exam-card{padding:7px 11px;border-radius:6px;border-width:1px;box-shadow:none;}
-  .per-page-3 .exam-card:not(:last-child)::after{content:"";display:block;border-bottom:1px dashed #94a3b8;position:absolute;left:0;right:0;bottom:-4px;}
-  .per-page-3 .kop{gap:7px;padding-bottom:3px;margin-bottom:4px;border-bottom:1.5px solid #102227;}
-  .per-page-3 .kop img,.per-page-3 .kop-spacer{width:30px;height:30px;}
-  .per-page-3 .kop-name{font-size:0.86em;margin:0;}
-  .per-page-3 .kop-header,.per-page-3 .kop-dept{font-size:0.58em;}
-  .per-page-3 .kop-meta{font-size:0.54em;margin:0;}
-  .per-page-3 .card-title{padding:3px 6px;margin-bottom:4px;border-radius:5px;}
-  .per-page-3 .card-title strong{font-size:0.75em;letter-spacing:.4px;}
-  .per-page-3 .card-title span{font-size:0.6em;}
-  .per-page-3 .identity-grid{gap:8px;margin-bottom:4px;}
-  .per-page-3 .id-table{gap:1px;font-size:0.64em;}
-  .per-page-3 .id-table div{grid-template-columns:82px 1fr;}
-  .per-page-3 .qr-wrap{padding:3px;}
-  .per-page-3 .qr-wrap img{width:46px;height:46px;}
-  .per-page-3 .qr-lbl{font-size:7px;}
-  .per-page-3 .sched{font-size:0.56em;margin-bottom:4px;}
-  .per-page-3 .sched th,.per-page-3 .sched td{padding:2px 4px;}
-  .per-page-3 .footer-row{font-size:0.54em;margin-top:2px;}
-  .per-page-3 .rules ol{margin:1px 0 0;padding-left:12px;}
-  .per-page-3 .sign{width:140px;}
-  .per-page-3 .sign-space{height:15px;}
+  .density-sm .exam-card{padding:5px 7px;border-radius:5px;}
+  .density-sm .kop{gap:4px;padding-bottom:3px;margin-bottom:3px;border-bottom-width:1px;}
+  .density-sm .kop img,.density-sm .kop-spacer{width:24px;height:24px;}
+  .density-sm .kop-name{font-size:0.72em;}
+  .density-sm .kop-header,.density-sm .kop-dept,.density-sm .kop-meta{font-size:0.48em;}
+  .density-sm .exam-banner{padding:2px 4px;margin-bottom:3px;border-radius:4px;}
+  .density-sm .exam-banner .t1{font-size:0.66em;}
+  .density-sm .exam-banner .t2{font-size:0.52em;}
+  .density-sm .id-grid{gap:5px;margin-bottom:3px;}
+  .density-sm .id-info{font-size:0.56em;gap:1px;}
+  .density-sm .id-line span:first-child{width:56px;}
+  .density-sm .qr-wrap{padding:2px;}
+  .density-sm .qr-wrap img{width:38px;height:38px;}
+  .density-sm .qr-lbl{display:none;}
+  .density-sm .sec-title{display:none;}
+  .density-sm .sch-table{font-size:0.49em;}
+  .density-sm .sch-table th,.density-sm .sch-table td{padding:1px 3px;}
+  .density-sm .rules{display:none;}
+  .density-sm .card-foot{justify-content:flex-end;margin-top:3px;font-size:0.5em;}
+  .density-sm .sign{width:110px;}
+  .density-sm .sign-line{height:12px;}
+
+  .sched-hide .sched-wrap{display:none;}
+  .sched-compact .sec-title{display:none;}
+  .sched-compact .sch-table tbody tr:nth-child(n+5){display:none;}
 
   @media print{
     body{background:#fff;padding:0;}
     .toolbar{display:none;}
-    .print-page{max-width:none;margin:0;}
+    #pages-root{gap:0;}
+    .print-page{box-shadow:none;padding:0;margin:0;}
   }
 </style>
 </head>
 <body>
   <div class="toolbar">
-    <div style="font-size:0.84em;color:#41585f;"><strong>${esc(titleLabel)}</strong>${filterLine ? ` • ${esc(filterLine)}` : ""}</div>
-    <button onclick="window.print()">Cetak / Simpan PDF</button>
+    <div class="tb-info">
+      <strong id="tb-summary">Kartu Peserta Ujian (${studentsList.length} Siswa)</strong>
+      <div class="tb-sub">${esc(filterLine || settings?.schoolName || "")}</div>
+    </div>
+    <div class="tb-controls">
+      <label>Orientasi
+        <select id="ctrl-orient">
+          <option value="portrait"${safeOrient === "portrait" ? " selected" : ""}>Potret (A4)</option>
+          <option value="landscape"${safeOrient === "landscape" ? " selected" : ""}>Lanskap (A4)</option>
+        </select>
+      </label>
+      <label>Kartu/Kertas
+        <input id="ctrl-per-page" type="number" min="1" max="16" value="${safePerPage}">
+      </label>
+      <label>Lebar Kartu (mm, 0=Auto)
+        <input id="ctrl-width" type="number" min="0" max="285" step="5" value="${safeWidthMm}">
+      </label>
+      <label>Jadwal
+        <select id="ctrl-sched">
+          <option value="full"${initialSchedMode === "full" ? " selected" : ""}>Penuh</option>
+          <option value="compact"${initialSchedMode === "compact" ? " selected" : ""}>Ringkas</option>
+          <option value="hide"${initialSchedMode === "hide" ? " selected" : ""}>Sembunyi</option>
+        </select>
+      </label>
+      <label><input id="ctrl-dashed" type="checkbox" checked> Garis Potong</label>
+      <button class="btn-print" onclick="window.print()">Cetak / Simpan PDF</button>
+    </div>
   </div>
-  ${pages.join("\n")}
+  <div id="pages-root"></div>
+  <div id="cards-pool" style="display:none;">${allCardsHtml}</div>
+  <script>
+    (function(){
+      var pool = Array.from(document.querySelectorAll('#cards-pool > .exam-card'));
+      var root = document.getElementById('pages-root');
+      var summary = document.getElementById('tb-summary');
+      var pageStyle = document.getElementById('page-style');
+      var cOrient = document.getElementById('ctrl-orient');
+      var cPer = document.getElementById('ctrl-per-page');
+      var cWidth = document.getElementById('ctrl-width');
+      var cSched = document.getElementById('ctrl-sched');
+      var cDash = document.getElementById('ctrl-dashed');
+
+      function render(){
+        var orient = cOrient.value === 'landscape' ? 'landscape' : 'portrait';
+        var pageW = orient === 'landscape' ? 285 : 198;
+        var gapMm = 3;
+        var reqWidth = parseInt(cWidth.value, 10) || 0;
+        var perPage = Math.max(1, Math.min(16, parseInt(cPer.value, 10) || 1));
+        var cols = 1;
+        if (reqWidth >= 50) {
+          cols = Math.max(1, Math.floor((pageW + gapMm) / (reqWidth + gapMm)));
+        } else {
+          if (perPage === 1) cols = 1;
+          else if (perPage === 2) cols = orient === 'landscape' ? 2 : 1;
+          else if (perPage === 3) cols = orient === 'landscape' ? 3 : 1;
+          else if (perPage === 4) cols = 2;
+          else if (perPage <= 6) cols = orient === 'landscape' ? 3 : 2;
+          else cols = orient === 'landscape' ? 4 : 2;
+        }
+        var colTrack = reqWidth >= 50 ? (reqWidth + 'mm') : '1fr';
+        var densityClass = (perPage >= 6 || (reqWidth >= 50 && reqWidth <= 75)) ? 'density-sm' : (perPage >= 3 || (reqWidth >= 50 && reqWidth <= 115)) ? 'density-md' : '';
+        var schedClass = cSched.value === 'hide' ? 'sched-hide' : (cSched.value === 'compact' ? 'sched-compact' : '');
+        var dashClass = cDash.checked ? 'cut-dashed' : '';
+
+        pageStyle.textContent = '@page{size:A4 ' + orient + ';margin:6mm;}';
+        root.className = [densityClass, schedClass, dashClass].filter(Boolean).join(' ');
+        root.innerHTML = '';
+
+        var totalPages = pool.length ? Math.ceil(pool.length / perPage) : 0;
+        for (var i = 0; i < pool.length; i += perPage) {
+          var page = document.createElement('div');
+          page.className = 'print-page';
+          page.style.width = pageW + 'mm';
+          page.style.gridTemplateColumns = 'repeat(' + cols + ', ' + colTrack + ')';
+          page.style.gap = gapMm + 'mm';
+          var slice = pool.slice(i, i + perPage);
+          slice.forEach(function(node){
+            page.appendChild(node.cloneNode(true));
+          });
+          root.appendChild(page);
+        }
+        summary.textContent = 'Kartu Peserta Ujian (' + pool.length + ' Siswa • ' + totalPages + ' Lembar A4 • ' + cols + ' Kolom)';
+      }
+
+      [cOrient, cPer, cWidth, cSched, cDash].forEach(function(el){
+        el.addEventListener('change', render);
+        el.addEventListener('input', render);
+      });
+      render();
+    })();
+  </script>
 </body>
 </html>`;
 }

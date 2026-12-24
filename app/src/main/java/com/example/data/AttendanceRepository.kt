@@ -2333,4 +2333,42 @@ class AttendanceRepository(
             Result.failure(e)
         }
     }
+
+    suspend fun bulkAssignExamRoomMap(
+        assignments: Map<String, String>,
+        ownerId: String = requireUserId()
+    ): Result<Int> {
+        val docPath = "users/$ownerId/students"
+        return try {
+            requireUserId()
+            val cleanEntries = assignments.entries
+                .mapNotNull { (studentId, room) ->
+                    val id = studentId.trim()
+                    val rm = room.trim().take(40)
+                    if (id.isNotEmpty() && rm.isNotEmpty()) id to rm else null
+                }
+            require(cleanEntries.isNotEmpty()) { "Tidak ada siswa untuk dibagi ruang." }
+            var updated = 0
+            cleanEntries.chunked(350).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { (studentId, room) ->
+                    batch.update(
+                        studentsCollection(ownerId).document(studentId),
+                        mapOf(
+                            "examRoom" to room,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                batch.commit().await()
+                updated += chunk.size
+            }
+            Result.success(updated)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
 }

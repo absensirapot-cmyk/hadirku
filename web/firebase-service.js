@@ -626,6 +626,27 @@ export async function bulkAssignExamRoom(ownerId, targetStudents, room) {
   return updated;
 }
 
+export async function bulkAssignExamRoomMap(ownerId, assignments) {
+  const entries = Object.entries(assignments || {})
+    .map(([id, room]) => [String(id || "").trim(), String(room || "").trim().slice(0, 40)])
+    .filter(([id, room]) => id && room);
+  if (!entries.length) throw new Error("Tidak ada siswa untuk dibagi ruang.");
+  let updated = 0;
+  for (let i = 0; i < entries.length; i += 350) {
+    const batch = writeBatch(dbInstance);
+    const chunk = entries.slice(i, i + 350);
+    chunk.forEach(([id, room]) => {
+      batch.update(doc(dbInstance, "users", ownerId, "students", id), {
+        examRoom: room,
+        updatedAt: serverTimestamp()
+      });
+    });
+    await batch.commit();
+    updated += chunk.length;
+  }
+  return updated;
+}
+
 export async function upsertStudent(ownerId, existing, input, inviteCtx = null) {
   const nis = String(input.nis || "").trim().slice(0, 30);
   const nisn = String(input.nisn || "").trim().slice(0, 30);

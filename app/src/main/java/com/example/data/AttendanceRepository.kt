@@ -2008,6 +2008,64 @@ class AttendanceRepository(
         }
     }
 
+    suspend fun setStudentAccountEmail(
+        student: Student,
+        rawEmail: String,
+        schoolCode: String,
+        schoolName: String,
+        ownerId: String = requireUserId()
+    ): Result<String> {
+        return try {
+            requireUserId()
+            val cleanEmail = rawEmail.trim().lowercase().take(100)
+            if (cleanEmail.isBlank()) {
+                val res = resetStudentAccountLink(student, ownerId)
+                return res.map { "" }
+            }
+            require(cleanEmail.contains("@") && cleanEmail.length >= 5) {
+                "Masukkan alamat email Google yang valid."
+            }
+            val prevEmail = student.linkedEmail?.trim()?.lowercase().orEmpty()
+            val oldUid = student.linkedUid.orEmpty()
+            val emailChanged = prevEmail != cleanEmail
+
+            if (emailChanged && oldUid.isNotBlank()) {
+                runCatching { studentMembersCollection(ownerId).document(oldUid).delete().await() }
+            }
+            if (emailChanged && prevEmail.isNotBlank()) {
+                deleteEmailInvite(prevEmail)
+            }
+
+            val updates = mutableMapOf<String, Any>(
+                "linkedEmail" to cleanEmail,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (emailChanged || oldUid.isBlank()) {
+                updates["linkedUid"] = ""
+            }
+            studentsCollection(ownerId).document(student.id).update(updates).await()
+
+            upsertEmailInvite(
+                ownerId = ownerId,
+                schoolCode = schoolCode,
+                schoolName = schoolName,
+                email = cleanEmail,
+                role = "STUDENT",
+                title = OfficerTitle.SISWA,
+                displayName = student.name,
+                studentId = student.id,
+                studentNis = student.nis,
+                assignedClass = student.className,
+                active = true
+            )
+            Result.success(cleanEmail)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun recordAttendance(
         student: Student,
         dateKey: String,

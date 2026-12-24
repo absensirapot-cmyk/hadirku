@@ -31,6 +31,7 @@ import {
   saveOfficer,
   saveSchoolSettings,
   setAutoJoinDismissed,
+  setStudentAccountEmail,
   subscribeProfile,
   subscribeWorkspace,
   toggleOfficerActive,
@@ -488,6 +489,11 @@ function App() {
                   onSaveStudent=${(existing, data, onDone) => runBusy(async () => { await upsertStudent(ws.ownerId, existing, data, { schoolCode: ws.schoolCode, schoolName: settings.schoolName }); onDone(); }, "Data siswa disimpan.")}
                   onDeleteStudent=${(s) => { if (confirm(`Hapus siswa "${s.name}"?`)) runBusy(() => deleteEntity(ws.ownerId, "students", s.id), "Siswa dihapus."); }}
                   onResetStudentLink=${(s) => { if (confirm(`Reset tautan akun Google dari "${s.name}"?`)) runBusy(() => resetStudentAccountLink(ws.ownerId, s), "Tautan akun siswa direset."); }}
+                  onSetStudentAccountEmail=${(s, email, onDone) => runBusy(async () => {
+                    const saved = await setStudentAccountEmail(ws, s, email, settings.schoolName);
+                    if (onDone) onDone();
+                    return saved;
+                  }, (saved) => saved ? `Akun ${s.name} diatur ke ${saved} (siap auto-login).` : `Akun siswa ${s.name} diputuskan.`)}
                   onShowQr=${setQrStudent}
                   onShowExamCard=${(student, titleFilter = "Semua") => setExamCardTarget({ student, titleFilter })}
                   onSaveTeacher=${(existing, data, onDone) => runBusy(async () => { await upsertTeacher(ws.ownerId, existing, data); onDone(); }, "Data guru disimpan.")}

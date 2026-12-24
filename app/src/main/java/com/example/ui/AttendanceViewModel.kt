@@ -542,6 +542,37 @@ class AttendanceViewModel(
         }
     }
 
+    fun setStudentAccountEmail(
+        student: Student,
+        rawEmail: String,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.setStudentAccountEmail(
+                student = student,
+                rawEmail = rawEmail,
+                schoolCode = currentSchoolCode(),
+                schoolName = currentSchoolName(),
+                ownerId = currentOwnerId()
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = { saved ->
+                    if (saved.isBlank()) {
+                        _events.tryEmit("Akun siswa ${student.name} berhasil diputuskan.")
+                    } else {
+                        _events.tryEmit("Akun ${student.name} diatur ke $saved (siap auto-login).")
+                    }
+                    onDone()
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal mengatur akun siswa.")
+                }
+            )
+        }
+    }
+
     fun addOfficer(
         name: String,
         email: String,

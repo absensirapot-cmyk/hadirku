@@ -604,6 +604,9 @@ private fun AuthenticatedShell(
                                         },
                                         onDeleteStudent = viewModel::deleteStudent,
                                         onResetStudentLink = viewModel::resetStudentAccountLink,
+                                        onSetStudentAccountEmail = { student, email, onDone ->
+                                            viewModel.setStudentAccountEmail(student, email, onDone)
+                                        },
                                         onLoadInitialStudents = viewModel::loadInitialStudents,
                                         onImportStudents = { rows -> viewModel.importStudentsBatch(rows, "CSV") },
                                         onBulkPrelinkStudentEmails = { rows -> viewModel.bulkPrelinkStudentEmails(rows, allStudents) },

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.PersonSearch
@@ -116,6 +117,26 @@ fun AdminOfficersSection(
                 onBulkImportOfficers(rows)
             } catch (e: Exception) {
                 onNotify("Gagal membaca CSV petugas: ${e.localizedMessage ?: "error"}")
+            }
+        }
+    }
+
+    val templateLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val sampleClass = availableClasses.firstOrNull().orEmpty().ifBlank { "XII Asisten Farmasi" }
+                val csv = buildString {
+                    appendLine("Nama,Email,Jabatan,Kelas")
+                    appendLine("Budi Santoso,budi.walas@gmail.com,WALAS,$sampleClass")
+                    appendLine("Siti Rahma,siti.ketua@gmail.com,KETUA_KELAS,$sampleClass")
+                    appendLine("Admin Sekolah,admin.sekolah@gmail.com,ADMIN,")
+                }
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(csv) }
+                onNotify("Contoh template CSV petugas disimpan.")
+            } catch (e: Exception) {
+                onNotify("Gagal menyimpan contoh CSV: ${e.localizedMessage ?: "error"}")
             }
         }
     }
@@ -269,11 +290,26 @@ fun AdminOfficersSection(
                 Text("Impor CSV", maxLines = 1, softWrap = false)
             }
         }
-        Text(
-            text = "Format CSV petugas: Nama, Email, Jabatan (ADMIN/WALAS/KETUA_KELAS), Kelas. Email terdaftar otomatis masuk tanpa perlu ketik Kode Sekolah.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "Format CSV: Nama, Email, Jabatan, Kelas. Email otomatis masuk tanpa Kode Sekolah.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                onClick = { templateLauncher.launch("contoh_impor_petugas.csv") },
+                modifier = Modifier.testTag("admin_download_officers_template_button")
+            ) {
+                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Contoh CSV", maxLines = 1, softWrap = false)
+            }
+        }
 
         if (officers.isEmpty()) {
             Card(

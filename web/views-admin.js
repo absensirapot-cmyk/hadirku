@@ -36,6 +36,7 @@ export function AdminView({
   onSaveStudent,
   onDeleteStudent,
   onResetStudentLink,
+  onSetStudentAccountEmail,
   onShowQr,
   onShowExamCard,
   onSaveTeacher,
@@ -58,7 +59,9 @@ export function AdminView({
   const [tab, setTab] = useState("school");
   const [search, setSearch] = useState("");
   const [clsFilter, setClsFilter] = useState("Semua");
+  const [accountFilter, setAccountFilter] = useState("ALL"); // ALL | LINKED | READY | NONE
   const [stuModal, setStuModal] = useState(null); // null | { existing }
+  const [accountModal, setAccountModal] = useState(null); // null | student
   const [tchModal, setTchModal] = useState(null); // null | { existing }
   const [offModal, setOffModal] = useState(false);
 
@@ -155,20 +158,38 @@ export function AdminView({
     () => ["Semua", ...Array.from(new Set([...DISTINCT_CLASSES, ...students.map((s) => s.className)])).sort()],
     [students]
   );
+  const accountCounts = useMemo(() => {
+    let linked = 0;
+    let ready = 0;
+    let none = 0;
+    for (const s of students) {
+      if (s.linkedUid) linked++;
+      else if (s.linkedEmail) ready++;
+      else none++;
+    }
+    return { linked, ready, none };
+  }, [students]);
+
   const filteredStudents = useMemo(() => {
     const q = search.trim().toLowerCase();
     return students.filter((s) => {
       const okC = clsFilter === "Semua" || s.className === clsFilter;
+      const okA =
+        accountFilter === "ALL" ||
+        (accountFilter === "LINKED" && Boolean(s.linkedUid)) ||
+        (accountFilter === "READY" && !s.linkedUid && Boolean(s.linkedEmail)) ||
+        (accountFilter === "NONE" && !s.linkedUid && !s.linkedEmail);
       const okQ =
         !q ||
         (s.name || "").toLowerCase().includes(q) ||
         (s.nis || "").toLowerCase().includes(q) ||
         (s.nisn || "").toLowerCase().includes(q) ||
+        (s.linkedEmail || "").toLowerCase().includes(q) ||
         (s.examNumber || "").toLowerCase().includes(q) ||
         (s.examRoom || "").toLowerCase().includes(q);
-      return okC && okQ;
+      return okC && okA && okQ;
     });
-  }, [students, search, clsFilter]);
+  }, [students, search, clsFilter, accountFilter]);
 
   return html`
     <div>
@@ -571,14 +592,27 @@ export function AdminView({
                     if (f) onBulkPrelinkStudents(parseStudentEmailsCsv(await f.text()));
                   }} />
                 </label>
+                <button className="btn sm outline" onClick=${() => {
+                  const samples = students.slice(0, 3).map((s, i) => `${s.nis},siswa${i + 1}@gmail.com`);
+                  const csv = ["NIPD,Email", ...(samples.length ? samples : ["24.25.10.001,siswa1@gmail.com"])].join("\n");
+                  downloadText("contoh_email_siswa.csv", csv);
+                  onNotify("Contoh CSV email siswa diunduh.");
+                }}>Contoh CSV Email</button>
               `}
               <button className="btn sm soft" disabled=${!students.length} onClick=${() => { downloadText("data_siswa_hadirku.csv", exportStudentsCsv(students)); onNotify("CSV siswa diunduh."); }}>Ekspor CSV</button>
               <input
                 style=${{ flex: 1, minWidth: 180, border: "1px solid var(--border)", borderRadius: 10, padding: "8px 12px" }}
                 value=${search}
                 onInput=${(e) => setSearch(e.target.value)}
-                placeholder="Cari nama, NIPD, atau NISN..."
+                placeholder="Cari nama, NIPD, NISN, atau email..."
               />
+            </div>
+
+            <div className="chip-row" style=${{ marginBottom: 8 }}>
+              <button className=${`chip ${accountFilter === "ALL" ? "active" : ""}`} onClick=${() => setAccountFilter("ALL")}>Semua Akun (${students.length})</button>
+              <button className=${`chip ${accountFilter === "LINKED" ? "active" : ""}`} onClick=${() => setAccountFilter("LINKED")}>Tertaut (${accountCounts.linked})</button>
+              <button className=${`chip ${accountFilter === "READY" ? "active" : ""}`} onClick=${() => setAccountFilter("READY")}>Siap Auto-Login (${accountCounts.ready})</button>
+              <button className=${`chip ${accountFilter === "NONE" ? "active" : ""}`} onClick=${() => setAccountFilter("NONE")}>Belum Diatur (${accountCounts.none})</button>
             </div>
 
             <div className="chip-row">
@@ -614,9 +648,9 @@ export function AdminView({
                       </td>
                       <td>
                         <div className="btn-row">
+                          <button className="btn sm" onClick=${() => setAccountModal(s)}>Atur Akun</button>
                           <button className="btn sm soft" onClick=${() => onShowQr(s)}>QR</button>
                           ${onShowExamCard && html`<button className="btn sm outline" onClick=${() => onShowExamCard(s, "Semua")}>Kartu Ujian</button>`}
-                          ${s.linkedEmail && html`<button className="btn sm outline" onClick=${() => onResetStudentLink(s)}>Reset Akun</button>`}
                           <button className="btn sm outline" onClick=${() => setStuModal({ existing: s })}>Ubah</button>
                           <button className="btn sm danger" onClick=${() => onDeleteStudent(s)}>Hapus</button>
                         </div>
@@ -732,6 +766,17 @@ export function AdminView({
                     if (f) onBulkSaveOfficers(parseOfficersCsv(await f.text()));
                   }} />
                 </label>
+                <button className="btn sm soft" onClick=${() => {
+                  const sampleClass = classes.find((c) => c !== "Semua") || "XII Asisten Farmasi";
+                  const csv = [
+                    "Nama,Email,Jabatan,Kelas",
+                    `Budi Santoso,budi.walas@gmail.com,WALAS,${sampleClass}`,
+                    `Siti Rahma,siti.ketua@gmail.com,KETUA_KELAS,${sampleClass}`,
+                    "Admin Sekolah,admin.sekolah@gmail.com,ADMIN,"
+                  ].join("\n");
+                  downloadText("contoh_impor_petugas.csv", csv);
+                  onNotify("Contoh CSV petugas diunduh.");
+                }}>Unduh Contoh CSV</button>
               `}
             </div>
             <p className="muted" style=${{ fontSize: 12, marginTop: -4, marginBottom: 10 }}>
@@ -771,6 +816,26 @@ export function AdminView({
           onSave=${(data) => onSaveStudent(stuModal.existing, data, () => setStuModal(null))}
         />
       `}
+      ${accountModal && html`
+        <${StudentAccountModal}
+          student=${accountModal}
+          schoolName=${settings.schoolName || "Sekolah"}
+          schoolCode=${ws.schoolCode || ""}
+          busy=${busy}
+          onClose=${() => setAccountModal(null)}
+          onSaveEmail=${(email) => {
+            if (onSetStudentAccountEmail) {
+              onSetStudentAccountEmail(accountModal, email, () => setAccountModal(null));
+            }
+          }}
+          onResetLink=${() => {
+            const target = accountModal;
+            setAccountModal(null);
+            onResetStudentLink(target);
+          }}
+          onNotify=${onNotify}
+        />
+      `}
       ${tchModal && html`
         <${TeacherFormModal}
           key=${tchModal.existing?.id || "new"}
@@ -788,6 +853,83 @@ export function AdminView({
           onSave=${(data) => onSaveOfficer(data, () => setOffModal(false))}
         />
       `}
+    </div>
+  `;
+}
+
+function StudentAccountModal({ student, schoolName, schoolCode, busy, onClose, onSaveEmail, onResetLink, onNotify }) {
+  const [email, setEmail] = useState(student?.linkedEmail || "");
+  const [err, setErr] = useState("");
+  const isLinked = Boolean(student?.linkedUid);
+  const hasPrelink = !isLinked && Boolean(student?.linkedEmail);
+  const statusLabel = isLinked ? "Akun Google Tertaut" : hasPrelink ? "Siap Auto-Login" : "Belum Diatur";
+  const shareText = [
+    `Info Login Portal Siswa - ${schoolName} (HadirKu)`,
+    `Nama: ${student.name} (${student.className})`,
+    `NIPD: ${student.nis}`,
+    student.nisn ? `NISN: ${student.nisn}` : "",
+    schoolCode ? `Kode Sekolah: ${schoolCode}` : "",
+    email.trim().includes("@")
+      ? `\nCara Cepat (Auto-Login):\nMasuk dengan Google memakai email: ${email.trim().toLowerCase()}`
+      : "\nCara Masuk:\nLogin Google -> Gabung Sekolah -> tab Siswa -> masukkan Kode Sekolah, NIPD, dan NISN."
+  ].filter(Boolean).join("\n");
+
+  return html`
+    <div className="modal-backdrop" onClick=${() => !busy && onClose()}>
+      <div className="modal" onClick=${(e) => e.stopPropagation()}>
+        <h3>Atur Akun Siswa</h3>
+        <div style=${{ marginBottom: 12 }}>
+          <strong style=${{ display: "block", fontSize: 15 }}>${student.name}</strong>
+          <span className="muted" style=${{ fontSize: 12 }}>${student.className} • NIPD ${student.nis}</span>
+          <div style=${{ marginTop: 6 }}>
+            <span className=${isLinked ? "pill ok" : hasPrelink ? "badge TERLAMBAT" : "pill"}>${statusLabel}</span>
+          </div>
+        </div>
+        <div className="field">
+          <label>Email Google Siswa (Auto-Login)</label>
+          <input
+            type="email"
+            value=${email}
+            onInput=${(e) => { setEmail(e.target.value); setErr(""); }}
+            placeholder="siswa@gmail.com"
+          />
+          <small className="muted">
+            ${isLinked
+              ? "Jika email diubah dan disimpan, tautan Google lama akan diputuskan otomatis dan diganti ke email baru."
+              : "Saat siswa login dengan Google memakai email ini, langsung masuk ke Portal Siswa tanpa mengetik Kode Sekolah."}
+          </small>
+        </div>
+        <div className="card soft-primary" style=${{ padding: 12, marginBottom: 12 }}>
+          <strong style=${{ display: "block", fontSize: 12, marginBottom: 4 }}>Info Login Alternatif</strong>
+          <div className="mono" style=${{ fontSize: 12 }}>
+            Kode: ${schoolCode || "-"} • NIPD: ${student.nis}${student.nisn ? ` • NISN: ${student.nisn}` : ""}
+          </div>
+          <div className="btn-row" style=${{ marginTop: 8 }}>
+            <button className="btn sm outline" onClick=${async () => {
+              await navigator.clipboard.writeText(shareText);
+              onNotify(`Info login ${student.name} disalin.`);
+            }}>Salin Info Login</button>
+          </div>
+        </div>
+        ${err && html`<p style=${{ color: "var(--danger)", fontSize: 13 }}>${err}</p>`}
+        <div className="btn-row" style=${{ justifyContent: "space-between", flexWrap: "wrap" }}>
+          <div>
+            ${(isLinked || student.linkedEmail) && html`
+              <button className="btn danger sm" disabled=${busy} onClick=${onResetLink}>Putuskan / Reset Akun</button>
+            `}
+          </div>
+          <div className="btn-row">
+            <button className="btn outline sm" disabled=${busy} onClick=${onClose}>Tutup</button>
+            <button className="btn sm" disabled=${busy} onClick=${() => {
+              const clean = email.trim().toLowerCase();
+              if (clean && (!clean.includes("@") || clean.length < 5)) {
+                return setErr("Format email Google belum valid.");
+              }
+              onSaveEmail(clean);
+            }}>${busy ? "Menyimpan..." : "Simpan Akun"}</button>
+          </div>
+        </div>
+      </div>
     </div>
   `;
 }

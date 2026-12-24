@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Laptop
 import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.ManageAccounts
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Remove
@@ -128,6 +129,7 @@ fun AdminScreen(
     onUpdateStudent: (Student, String, String?, String, String, String, String?, String?, String?, () -> Unit) -> Unit,
     onDeleteStudent: (Student) -> Unit,
     onResetStudentLink: (Student) -> Unit,
+    onSetStudentAccountEmail: (Student, String, () -> Unit) -> Unit,
     onLoadInitialStudents: () -> Unit,
     onImportStudents: (List<StudentSeedRow>) -> Unit,
     onBulkPrelinkStudentEmails: (List<StudentEmailSeedRow>) -> Unit,
@@ -258,6 +260,7 @@ fun AdminScreen(
             )
             1 -> AdminStudentsSection(
                 schoolName = settings.schoolName,
+                schoolCode = schoolCode,
                 settings = settings,
                 students = students,
                 examSchedules = examSchedules,
@@ -266,6 +269,7 @@ fun AdminScreen(
                 onUpdateStudent = onUpdateStudent,
                 onDeleteStudent = onDeleteStudent,
                 onResetStudentLink = onResetStudentLink,
+                onSetStudentAccountEmail = onSetStudentAccountEmail,
                 onLoadInitialStudents = onLoadInitialStudents,
                 onImportStudents = onImportStudents,
                 onBulkPrelinkStudentEmails = onBulkPrelinkStudentEmails,
@@ -1073,6 +1077,7 @@ private fun AdminSchoolSection(
 @Composable
 private fun AdminStudentsSection(
     schoolName: String,
+    schoolCode: String,
     settings: SchoolSettings,
     students: List<Student>,
     examSchedules: List<ExamSchedule>,
@@ -1081,6 +1086,7 @@ private fun AdminStudentsSection(
     onUpdateStudent: (Student, String, String?, String, String, String, String?, String?, String?, () -> Unit) -> Unit,
     onDeleteStudent: (Student) -> Unit,
     onResetStudentLink: (Student) -> Unit,
+    onSetStudentAccountEmail: (Student, String, () -> Unit) -> Unit,
     onLoadInitialStudents: () -> Unit,
     onImportStudents: (List<StudentSeedRow>) -> Unit,
     onBulkPrelinkStudentEmails: (List<StudentEmailSeedRow>) -> Unit,
@@ -1089,8 +1095,10 @@ private fun AdminStudentsSection(
     val context = LocalContext.current
     var search by remember { mutableStateOf("") }
     var selectedClass by remember { mutableStateOf("Semua") }
+    var accountFilter by remember { mutableStateOf("ALL") } // ALL | LINKED | READY | NONE
     var showForm by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Student?>(null) }
+    var accountTarget by remember { mutableStateOf<Student?>(null) }
     var qrPreview by remember { mutableStateOf<Student?>(null) }
     var examCardPreview by remember { mutableStateOf<Student?>(null) }
     var deleteTarget by remember { mutableStateOf<Student?>(null) }
@@ -1138,20 +1146,53 @@ private fun AdminStudentsSection(
         }
     }
 
+    val emailTemplateLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val csv = buildString {
+                    appendLine("NIPD,Email")
+                    students.take(3).forEachIndexed { idx, stu ->
+                        appendLine("${stu.nis},siswa${idx + 1}@gmail.com")
+                    }
+                    if (students.isEmpty()) {
+                        appendLine("24.25.10.001,siswa1@gmail.com")
+                    }
+                }
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(csv) }
+                onNotify("Contoh template CSV email siswa disimpan.")
+            } catch (e: Exception) {
+                onNotify("Gagal menyimpan contoh CSV: ${e.localizedMessage ?: "error"}")
+            }
+        }
+    }
+
+    val linkedCount = remember(students) { students.count { !it.linkedUid.isNullOrBlank() } }
+    val readyCount = remember(students) { students.count { it.linkedUid.isNullOrBlank() && !it.linkedEmail.isNullOrBlank() } }
+    val noneCount = remember(students) { students.count { it.linkedUid.isNullOrBlank() && it.linkedEmail.isNullOrBlank() } }
+
     val classes = remember(students) {
         listOf("Semua") + students.map { it.className }.distinct().sorted()
     }
-    val filtered = remember(students, search, selectedClass) {
+    val filtered = remember(students, search, selectedClass, accountFilter) {
         val q = search.trim().lowercase()
         students.filter { s ->
             val okClass = selectedClass == "Semua" || s.className == selectedClass
+            val okAccount = when (accountFilter) {
+                "LINKED" -> !s.linkedUid.isNullOrBlank()
+                "READY" -> s.linkedUid.isNullOrBlank() && !s.linkedEmail.isNullOrBlank()
+                "NONE" -> s.linkedUid.isNullOrBlank() && s.linkedEmail.isNullOrBlank()
+                else -> true
+            }
             val okQuery = q.isEmpty() ||
                 s.name.lowercase().contains(q) ||
                 s.nis.lowercase().contains(q) ||
                 (s.nisn?.lowercase()?.contains(q) == true) ||
+                (s.linkedEmail?.lowercase()?.contains(q) == true) ||
                 (s.examNumber?.lowercase()?.contains(q) == true) ||
                 (s.examRoom?.lowercase()?.contains(q) == true)
-            okClass && okQuery
+            okClass && okAccount && okQuery
         }
     }
 
@@ -1250,26 +1291,45 @@ private fun AdminStudentsSection(
             }
         }
 
-        OutlinedButton(
-            onClick = {
-                prelinkLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain"))
-            },
-            enabled = !isBusy && students.isNotEmpty(),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .testTag("prelink_student_emails_csv_button")
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Gabungkan Email Siswa Massal (CSV: NIPD, Email)", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            OutlinedButton(
+                onClick = {
+                    prelinkLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain"))
+                },
+                enabled = !isBusy && students.isNotEmpty(),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("prelink_student_emails_csv_button")
+            ) {
+                Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Email Siswa Massal (CSV)", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            }
+            OutlinedButton(
+                onClick = { emailTemplateLauncher.launch("contoh_email_siswa.csv") },
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("download_student_email_template_button")
+            ) {
+                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Contoh", maxLines = 1, softWrap = false)
+            }
         }
 
         OutlinedTextField(
             value = search,
             onValueChange = { search = it },
-            placeholder = { Text("Cari nama, NIPD, NISN, peserta, ruang…") },
+            placeholder = { Text("Cari nama, NIPD, email, ruang…") },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             trailingIcon = {
                 if (search.isNotEmpty()) {
@@ -1282,6 +1342,37 @@ private fun AdminStudentsSection(
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth()
         )
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            item {
+                FilterChip(
+                    selected = accountFilter == "ALL",
+                    onClick = { accountFilter = "ALL" },
+                    label = { Text("Semua (${students.size})", maxLines = 1, softWrap = false) }
+                )
+            }
+            item {
+                FilterChip(
+                    selected = accountFilter == "LINKED",
+                    onClick = { accountFilter = "LINKED" },
+                    label = { Text("Tertaut ($linkedCount)", maxLines = 1, softWrap = false) }
+                )
+            }
+            item {
+                FilterChip(
+                    selected = accountFilter == "READY",
+                    onClick = { accountFilter = "READY" },
+                    label = { Text("Siap ($readyCount)", maxLines = 1, softWrap = false) }
+                )
+            }
+            item {
+                FilterChip(
+                    selected = accountFilter == "NONE",
+                    onClick = { accountFilter = "NONE" },
+                    label = { Text("Belum ($noneCount)", maxLines = 1, softWrap = false) }
+                )
+            }
+        }
 
         if (classes.size > 1) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1381,15 +1472,20 @@ private fun AdminStudentsSection(
                                 )
                             }
                         }
-                        if (!s.linkedEmail.isNullOrBlank()) {
-                            IconButton(onClick = { resetLinkTarget = s }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.LinkOff,
-                                    contentDescription = "Reset tautan akun siswa",
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                        IconButton(
+                            onClick = { accountTarget = s },
+                            modifier = Modifier.testTag("student_manage_account_${s.nis}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ManageAccounts,
+                                contentDescription = "Atur akun siswa",
+                                tint = when {
+                                    !s.linkedUid.isNullOrBlank() -> MaterialTheme.colorScheme.tertiary
+                                    !s.linkedEmail.isNullOrBlank() -> MaterialTheme.colorScheme.secondary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                         if (s.faceEnrolled) {
                             Icon(
@@ -1431,6 +1527,24 @@ private fun AdminStudentsSection(
                 if (target == null) onAddStudent(nis, nisn, name, cls, qr, examRoom, examNumber, linkedEmail) { showForm = false }
                 else onUpdateStudent(target, nis, nisn, name, cls, qr, examRoom, examNumber, linkedEmail) { showForm = false }
             }
+        )
+    }
+
+    accountTarget?.let { student ->
+        StudentAccountDialog(
+            student = student,
+            schoolName = schoolName,
+            schoolCode = schoolCode,
+            isBusy = isBusy,
+            onDismiss = { accountTarget = null },
+            onSaveEmail = { newEmail ->
+                onSetStudentAccountEmail(student, newEmail) { accountTarget = null }
+            },
+            onResetLink = {
+                accountTarget = null
+                resetLinkTarget = student
+            },
+            onNotify = onNotify
         )
     }
 

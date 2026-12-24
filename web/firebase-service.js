@@ -703,6 +703,50 @@ export async function resetStudentAccountLink(ownerId, student) {
   }
 }
 
+export async function setStudentAccountEmail(ws, student, rawEmail, schoolName) {
+  const cleanEmail = String(rawEmail || "").trim().toLowerCase().slice(0, 100);
+  if (!cleanEmail) {
+    await resetStudentAccountLink(ws.ownerId, student);
+    return "";
+  }
+  if (!cleanEmail.includes("@") || cleanEmail.length < 5) {
+    throw new Error("Masukkan alamat email Google yang valid.");
+  }
+  const prevEmail = String(student.linkedEmail || "").trim().toLowerCase();
+  const oldUid = String(student.linkedUid || "").trim();
+  const emailChanged = prevEmail !== cleanEmail;
+
+  if (emailChanged && oldUid) {
+    try { await deleteDoc(doc(dbInstance, "users", ws.ownerId, "studentMembers", oldUid)); } catch {}
+  }
+  if (emailChanged && prevEmail) {
+    await deleteEmailInvite(prevEmail);
+  }
+
+  const updates = {
+    linkedEmail: cleanEmail,
+    updatedAt: serverTimestamp()
+  };
+  if (emailChanged || !oldUid) {
+    updates.linkedUid = "";
+  }
+  await updateDoc(doc(dbInstance, "users", ws.ownerId, "students", student.id), updates);
+
+  await upsertEmailInvite(ws.ownerId, {
+    schoolCode: ws.schoolCode,
+    schoolName,
+    email: cleanEmail,
+    role: "STUDENT",
+    title: "SISWA",
+    displayName: student.name,
+    studentId: student.id,
+    studentNis: student.nis,
+    assignedClass: student.className,
+    active: true
+  });
+  return cleanEmail;
+}
+
 export async function upsertTeacher(ownerId, existing, input) {
   const nip = String(input.nip || "").trim().slice(0, 40);
   const name = String(input.name || "").trim().slice(0, 80);

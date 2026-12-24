@@ -458,6 +458,9 @@ class AttendanceRepository(
                 "homeBannerNote" to settings.homeBannerNote.trim().take(220),
                 "homeBannerUrl" to cleanHomeBanner,
                 "loginBannerUrl" to cleanLoginBanner,
+                "academicYear" to settings.academicYear.trim().take(30),
+                "defaultExamTitle" to settings.defaultExamTitle.trim().take(80),
+                "defaultExamRoom" to settings.defaultExamRoom.trim().take(40),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
 
@@ -2145,6 +2148,188 @@ class AttendanceRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateAttendance(
+        recordId: String,
+        dateKey: String,
+        timeText: String,
+        status: AttendanceStatus,
+        notes: String?,
+        ownerId: String = requireUserId()
+    ): Result<Unit> {
+        var docPath = "users/$ownerId/attendance/$recordId"
+        return try {
+            requireUserId()
+            val cleanDate = dateKey.trim()
+            val cleanTime = timeText.trim()
+            require(recordId.isNotBlank()) { "ID riwayat tidak valid." }
+            require(cleanDate.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$"))) { "Format tanggal harus YYYY-MM-DD." }
+            require(cleanTime.matches(Regex("^\\d{2}:\\d{2}$"))) { "Format jam harus HH:MM (mis. 07:15)." }
+            val docRef = attendanceCollection(ownerId).document(recordId)
+            docPath = docRef.path
+            val payload = mutableMapOf<String, Any>(
+                "dateKey" to cleanDate,
+                "timeText" to cleanTime,
+                "status" to status.name,
+                "notes" to (notes?.trim()?.take(200) ?: ""),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.update(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteAttendanceBatch(
+        recordIds: List<String>,
+        ownerId: String = requireUserId()
+    ): Result<Int> {
+        val docPath = "users/$ownerId/attendance"
+        return try {
+            requireUserId()
+            val ids = recordIds.filter { it.isNotBlank() }.distinct()
+            if (ids.isEmpty()) return Result.success(0)
+            var deleted = 0
+            ids.chunked(380).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { id ->
+                    batch.delete(attendanceCollection(ownerId).document(id))
+                }
+                batch.commit().await()
+                deleted += chunk.size
+            }
+            Result.success(deleted)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun bulkRecordAttendance(
+        students: List<Student>,
+        existingRecords: List<AttendanceRecord>,
+        dateKey: String,
+        timeText: String,
+        status: AttendanceStatus,
+        notes: String?,
+        ownerId: String = requireUserId(),
+        recordedByName: String? = null,
+        recordedByRole: String? = null
+    ): Result<Int> {
+        val docPath = "users/$ownerId/attendance"
+        return try {
+            val actorUid = requireUserId()
+            val cleanDate = dateKey.trim()
+            val cleanTime = timeText.trim()
+            require(students.isNotEmpty()) { "Pilih minimal 1 siswa." }
+            require(cleanDate.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$"))) { "Format tanggal harus YYYY-MM-DD." }
+            require(cleanTime.matches(Regex("^\\d{2}:\\d{2}$"))) { "Format jam harus HH:MM (mis. 07:15)." }
+
+            val existingByStudent = existingRecords
+                .filter { it.dateKey == cleanDate }
+                .associateBy { it.studentId }
+            val cleanNotes = notes?.trim()?.take(200) ?: ""
+            var saved = 0
+
+            students.distinctBy { it.id }.chunked(350).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { stu ->
+                    val existing = existingByStudent[stu.id]
+                    if (existing != null && existing.id.isNotBlank()) {
+                        val ref = attendanceCollection(ownerId).document(existing.id)
+                        val upd = mutableMapOf<String, Any>(
+                            "studentName" to stu.name.trim().take(80),
+                            "studentNis" to stu.nis.trim().take(30),
+                            "className" to stu.className.trim().take(40),
+                            "dateKey" to cleanDate,
+                            "timeText" to cleanTime,
+                            "status" to status.name,
+                            "method" to CheckInMethod.MANUAL.name,
+                            "notes" to cleanNotes,
+                            "recordedByUid" to actorUid,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                        recordedByName?.trim()?.take(80)?.ifBlank { null }?.let { upd["recordedByName"] = it }
+                        recordedByRole?.trim()?.take(40)?.ifBlank { null }?.let { upd["recordedByRole"] = it }
+                        batch.update(ref, upd)
+                    } else {
+                        val docRef = attendanceCollection(ownerId).document()
+                        val rawMap = mutableMapOf<String, Any?>(
+                            "userId" to ownerId,
+                            "studentId" to stu.id,
+                            "studentName" to stu.name.trim().take(80),
+                            "studentNis" to stu.nis.trim().take(30),
+                            "className" to stu.className.trim().take(40),
+                            "dateKey" to cleanDate,
+                            "timeText" to cleanTime,
+                            "status" to status.name,
+                            "method" to CheckInMethod.MANUAL.name,
+                            "locationVerified" to false,
+                            "faceVerified" to false,
+                            "qrVerified" to false,
+                            "notes" to cleanNotes.ifBlank { null },
+                            "recordedByUid" to actorUid,
+                            "recordedByName" to recordedByName?.trim()?.take(80)?.ifBlank { null },
+                            "recordedByRole" to recordedByRole?.trim()?.take(40)?.ifBlank { null },
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                        @Suppress("UNCHECKED_CAST")
+                        val payload = rawMap.filterValues { it != null } as Map<String, Any>
+                        batch.set(docRef, payload)
+                    }
+                    saved++
+                }
+                batch.commit().await()
+            }
+            Result.success(saved)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun bulkAssignExamRoom(
+        students: List<Student>,
+        room: String,
+        ownerId: String = requireUserId()
+    ): Result<Int> {
+        val docPath = "users/$ownerId/students"
+        return try {
+            requireUserId()
+            val cleanRoom = room.trim().take(40)
+            require(students.isNotEmpty()) { "Tidak ada siswa pada filter saat ini." }
+            var updated = 0
+            students.distinctBy { it.id }.chunked(350).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { stu ->
+                    batch.update(
+                        studentsCollection(ownerId).document(stu.id),
+                        mapOf(
+                            "examRoom" to cleanRoom,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                batch.commit().await()
+                updated += chunk.size
+            }
+            Result.success(updated)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
     }

@@ -52,6 +52,7 @@ export function AdminView({
   onBulkPrelinkStudents,
   onToggleOfficer,
   onDeleteOfficer,
+  onBulkAssignExamRoom,
   onRequestLocation,
   onSignOut,
   onNotify
@@ -150,7 +151,10 @@ export function AdminView({
       homeSubtitle,
       homeBannerNote,
       homeBannerUrl,
-      loginBannerUrl
+      loginBannerUrl,
+      academicYear: settings.academicYear ?? "2026/2027",
+      defaultExamTitle: settings.defaultExamTitle ?? "PAS Ganjil",
+      defaultExamRoom: settings.defaultExamRoom ?? ""
     };
   };
 
@@ -731,6 +735,8 @@ export function AdminView({
           examSchedules=${examSchedules}
           classes=${classes.filter((c) => c !== "Semua")}
           busy=${busy}
+          onSaveSettings=${onSaveSettings}
+          onBulkAssignExamRoom=${onBulkAssignExamRoom}
           onSaveExamSchedule=${onSaveExamSchedule}
           onDeleteExamSchedule=${onDeleteExamSchedule}
           onShowExamCard=${onShowExamCard}

@@ -149,7 +149,8 @@ fun AdminScreen(
     onDeleteOfficer: (Officer) -> Unit,
     onNotify: (String) -> Unit,
     onSignOut: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onBulkAssignExamRoom: ((List<Student>, String) -> Unit)? = null
 ) {
     var selectedSection by remember { mutableIntStateOf(0) } // 0=Sekolah, 1=Siswa, 2=Guru, 3=Mapel, 4=Ujian, 5=Petugas
     val availableClasses = remember(students) {
@@ -303,7 +304,9 @@ fun AdminScreen(
                 isBusy = isBusy,
                 onSaveExamSchedule = onSaveExamSchedule,
                 onDeleteExamSchedule = onDeleteExamSchedule,
-                onNotify = onNotify
+                onNotify = onNotify,
+                onSaveSettings = onSaveSettings,
+                onBulkAssignExamRoom = onBulkAssignExamRoom
             )
             5 -> AdminOfficersSection(
                 schoolName = settings.schoolName,

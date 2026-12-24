@@ -17,8 +17,13 @@ import {
   todayKey
 } from "./qr-csv.js";
 
-export function AttendanceTable({ records, canDelete, currentUid, isAdmin, onDelete }) {
+export function AttendanceTable({ records, canDelete, currentUid, isAdmin, isWalas, assignedClass, onEdit, onDelete }) {
   if (!records.length) return html`<p className="muted">Belum ada catatan absensi.</p>`;
+  const canModify = (r) =>
+    Boolean(isAdmin) ||
+    (Boolean(isWalas) && Boolean(assignedClass) && r.className === assignedClass) ||
+    (Boolean(currentUid) && r.recordedByUid === currentUid);
+
   return html`
     <div className="table-wrap">
       <table>
@@ -34,33 +39,39 @@ export function AttendanceTable({ records, canDelete, currentUid, isAdmin, onDel
           </tr>
         </thead>
         <tbody>
-          ${records.map((r) => html`
-            <tr key=${r.id}>
-              <td className="mono">${r.dateKey}<br /><span className="muted">${r.timeText}</span></td>
-              <td>
-                <strong>${r.studentName}</strong><br />
-                <span className="mono muted">NIPD ${r.studentNis}</span>
-                ${r.notes && html`<div className="muted" style=${{ fontSize: 11 }}>${r.notes}</div>`}
-              </td>
-              <td>${r.className}</td>
-              <td><${StatusBadge} status=${r.status} /></td>
-              <td>
-                <${VerificationPills} qr=${r.qrVerified} gps=${r.locationVerified} face=${r.faceVerified} />
-                ${r.distanceMeters != null && html`<span className="muted" style=${{ fontSize: 11 }}>${formatDistance(r.distanceMeters)}</span>`}
-              </td>
-              <td>
-                ${r.recordedByName || "-"}
-                ${r.recordedByRole && html`<div className="muted" style=${{ fontSize: 11 }}>${r.recordedByRole}</div>`}
-              </td>
-              ${canDelete && html`
+          ${records.map((r) => {
+            const allowed = canModify(r);
+            return html`
+              <tr key=${r.id}>
+                <td className="mono">${r.dateKey}<br /><span className="muted">${r.timeText}</span></td>
                 <td>
-                  ${(isAdmin || r.recordedByUid === currentUid)
-                    ? html`<button className="btn sm danger" onClick=${() => onDelete(r)}>Hapus</button>`
-                    : "-"}
+                  <strong>${r.studentName}</strong><br />
+                  <span className="mono muted">NIPD ${r.studentNis}</span>
+                  ${r.notes && html`<div className="muted" style=${{ fontSize: 11 }}>${r.notes}</div>`}
                 </td>
-              `}
-            </tr>
-          `)}
+                <td>${r.className}</td>
+                <td><${StatusBadge} status=${r.status} /></td>
+                <td>
+                  <${VerificationPills} qr=${r.qrVerified} gps=${r.locationVerified} face=${r.faceVerified} />
+                  ${r.distanceMeters != null && html`<span className="muted" style=${{ fontSize: 11 }}>${formatDistance(r.distanceMeters)}</span>`}
+                </td>
+                <td>
+                  ${r.recordedByName || "-"}
+                  ${r.recordedByRole && html`<div className="muted" style=${{ fontSize: 11 }}>${r.recordedByRole}</div>`}
+                </td>
+                ${canDelete && html`
+                  <td>
+                    ${allowed
+                      ? html`<div className="btn-row" style=${{ flexWrap: "nowrap" }}>
+                          ${onEdit && html`<button className="btn sm outline" onClick=${() => onEdit(r)}>Ubah</button>`}
+                          <button className="btn sm danger" onClick=${() => onDelete(r)}>Hapus</button>
+                        </div>`
+                      : "-"}
+                  </td>
+                `}
+              </tr>
+            `;
+          })}
         </tbody>
       </table>
     </div>
@@ -152,12 +163,13 @@ export function HomeView({ ws, settings, students, records, locationState, onNav
   `;
 }
 
-export function WalasView({ settings, students, teachers, records, selectedClass, onSelectClass, onQuickMark, onShowQr, onShowExamCard, onNotify }) {
+export function WalasView({ settings, students, teachers, records, selectedClass, onSelectClass, onQuickMark, onBulkMark, onShowQr, onShowExamCard, onNotify, busy }) {
   const today = todayKey();
   const [exportRange, setExportRange] = useState("MONTH");
   const [customStart, setCustomStart] = useState(today.slice(0, 7) + "-01");
   const [customEnd, setCustomEnd] = useState(today);
   const [statusFilter, setStatusFilter] = useState("Semua");
+  const [showBulkModal, setShowBulkModal] = useState(false);
 
   const classes = useMemo(
     () => Array.from(new Set([...DISTINCT_CLASSES, ...students.map((s) => s.className)])).sort(),
@@ -207,6 +219,9 @@ export function WalasView({ settings, students, teachers, records, selectedClass
           <p>${walas ? `Wali Kelas: ${walas.name}` : "Pilih kelas binaan untuk absen cepat & rekap"}</p>
         </div>
         <div className="btn-row no-print">
+          ${onBulkMark && classStudents.length > 0 && html`
+            <button className="btn sm" onClick=${() => setShowBulkModal(true)}>Absen Massal Kelas</button>
+          `}
           <button className="btn sm soft" onClick=${() => exportClass("csv")}>CSV Kelas</button>
           <button className="btn sm outline" onClick=${() => exportClass("html")}>HTML Kelas</button>
         </div>
@@ -282,6 +297,18 @@ export function WalasView({ settings, students, teachers, records, selectedClass
           `;
         })}
       </div>
+
+      ${showBulkModal && onBulkMark && html`
+        <${BulkAttendanceModal}
+          students=${classStudents}
+          isAdmin=${false}
+          assignedClass=${activeClass}
+          defaultClass=${activeClass}
+          busy=${busy}
+          onClose=${() => setShowBulkModal(false)}
+          onSubmit=${(targets, opts) => onBulkMark(targets, opts, () => setShowBulkModal(false))}
+        />
+      `}
     </div>
   `;
 }
@@ -468,18 +495,49 @@ export function ReportsView({ settings, students, records, onNotify }) {
   `;
 }
 
-export function HistoryView({ records, currentUid, isAdmin, onDeleteRecord }) {
+export function HistoryView({
+  records,
+  students = [],
+  currentUid,
+  isAdmin,
+  isWalas,
+  assignedClass,
+  busy,
+  onEditRecord,
+  onDeleteRecord,
+  onDeleteAllRecords,
+  onBulkRecordAttendance
+}) {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("Semua");
+  const [classFilter, setClassFilter] = useState("Semua");
+  const [editing, setEditing] = useState(null);
+  const [showBulkModal, setShowBulkModal] = useState(false);
+
+  const classes = useMemo(() => {
+    if (!isAdmin && assignedClass) return [assignedClass];
+    return ["Semua", ...Array.from(new Set((records || []).map((r) => r.className).filter(Boolean))).sort()];
+  }, [records, isAdmin, assignedClass]);
+
+  const canModify = (r) =>
+    Boolean(isAdmin) ||
+    (Boolean(isWalas) && Boolean(assignedClass) && r.className === assignedClass) ||
+    (Boolean(currentUid) && r.recordedByUid === currentUid);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return records.filter((r) => {
       const okS = statusFilter === "Semua" || r.status === statusFilter;
+      const okC = classFilter === "Semua" || r.className === classFilter;
       const okQ = !q || (r.studentName || "").toLowerCase().includes(q) || (r.studentNis || "").toLowerCase().includes(q) || (r.className || "").toLowerCase().includes(q);
-      return okS && okQ;
+      return okS && okC && okQ;
     });
-  }, [records, search, statusFilter]);
+  }, [records, search, statusFilter, classFilter]);
+
+  const deletableFiltered = useMemo(
+    () => filtered.filter(canModify),
+    [filtered, isAdmin, isWalas, assignedClass, currentUid]
+  );
 
   return html`
     <div>
@@ -488,10 +546,37 @@ export function HistoryView({ records, currentUid, isAdmin, onDeleteRecord }) {
           <h2>Riwayat Absensi</h2>
           <p>${filtered.length} catatan tersinkron real-time dengan audit petugas.</p>
         </div>
+        <div className="btn-row no-print">
+          ${onBulkRecordAttendance && students.length > 0 && html`
+            <button className="btn sm" onClick=${() => setShowBulkModal(true)}>+ Absen Manual / Massal</button>
+          `}
+          ${onDeleteAllRecords && html`
+            <button
+              className="btn sm danger"
+              disabled=${busy || !deletableFiltered.length}
+              onClick=${() => {
+                if (confirm(`Hapus semua ${deletableFiltered.length} catatan absensi yang sedang ditampilkan? Tindakan ini tidak dapat dibatalkan.`)) {
+                  onDeleteAllRecords(deletableFiltered);
+                }
+              }}
+            >Hapus Semua (${deletableFiltered.length})</button>
+          `}
+        </div>
       </div>
       <div className="card">
-        <div className="field">
-          <input value=${search} onInput=${(e) => setSearch(e.target.value)} placeholder="Cari nama, NIPD, atau kelas..." />
+        <div className="filter-grid" style=${{ marginBottom: 10 }}>
+          <div className="field" style=${{ marginBottom: 0 }}>
+            <label>Cari Siswa / Kelas</label>
+            <input value=${search} onInput=${(e) => setSearch(e.target.value)} placeholder="Cari nama, NIPD, atau kelas..." />
+          </div>
+          ${classes.length > 1 && html`
+            <div className="field" style=${{ marginBottom: 0 }}>
+              <label>Filter Kelas</label>
+              <select value=${classFilter} onChange=${(e) => setClassFilter(e.target.value)}>
+                ${classes.map((c) => html`<option key=${c} value=${c}>${c === "Semua" ? "Semua Kelas" : c}</option>`)}
+              </select>
+            </div>
+          `}
         </div>
         <div className="chip-row">
           ${["Semua", "HADIR", "TERLAMBAT", "IZIN", "SAKIT", "ALPA"].map((st) => html`
@@ -503,8 +588,215 @@ export function HistoryView({ records, currentUid, isAdmin, onDeleteRecord }) {
           canDelete=${true}
           currentUid=${currentUid}
           isAdmin=${isAdmin}
+          isWalas=${isWalas}
+          assignedClass=${assignedClass}
+          onEdit=${onEditRecord ? (r) => setEditing(r) : null}
           onDelete=${onDeleteRecord}
         />
+      </div>
+
+      ${editing && onEditRecord && html`
+        <${EditAttendanceModal}
+          record=${editing}
+          busy=${busy}
+          onClose=${() => setEditing(null)}
+          onSave=${(fields) => onEditRecord(editing, fields, () => setEditing(null))}
+        />
+      `}
+
+      ${showBulkModal && onBulkRecordAttendance && html`
+        <${BulkAttendanceModal}
+          students=${students}
+          isAdmin=${isAdmin}
+          assignedClass=${assignedClass}
+          defaultClass=${classFilter !== "Semua" ? classFilter : assignedClass}
+          busy=${busy}
+          onClose=${() => setShowBulkModal(false)}
+          onSubmit=${(targets, opts) => onBulkRecordAttendance(targets, opts, () => setShowBulkModal(false))}
+        />
+      `}
+    </div>
+  `;
+}
+
+function EditAttendanceModal({ record, busy, onClose, onSave }) {
+  const [dateKey, setDateKey] = useState(record.dateKey || todayKey());
+  const [timeText, setTimeText] = useState(record.timeText || "07:00");
+  const [status, setStatus] = useState(record.status || "HADIR");
+  const [notes, setNotes] = useState(record.notes || "");
+  const [err, setErr] = useState("");
+
+  return html`
+    <div className="modal-backdrop" onClick=${onClose}>
+      <div className="modal" onClick=${(e) => e.stopPropagation()}>
+        <h3>Ubah Catatan Absensi</h3>
+        <div className="card soft-primary" style=${{ padding: "10px 12px", marginBottom: 12 }}>
+          <strong>${record.studentName}</strong>
+          <div className="muted" style=${{ fontSize: 12 }}>${record.className} • NIPD ${record.studentNis}</div>
+        </div>
+        <div className="two-col">
+          <div className="field">
+            <label>Tanggal</label>
+            <input type="date" value=${dateKey} onInput=${(e) => { setDateKey(e.target.value); setErr(""); }} />
+          </div>
+          <div className="field">
+            <label>Waktu / Jam</label>
+            <input type="time" value=${timeText} onInput=${(e) => { setTimeText(e.target.value); setErr(""); }} />
+          </div>
+        </div>
+        <div className="field">
+          <label>Status</label>
+          <div className="chip-row" style=${{ marginBottom: 0 }}>
+            ${["HADIR", "TERLAMBAT", "IZIN", "SAKIT", "ALPA"].map((st) => html`
+              <button key=${st} type="button" className=${`chip ${status === st ? "active" : ""}`} onClick=${() => setStatus(st)}>${st}</button>
+            `)}
+          </div>
+        </div>
+        <div className="field">
+          <label>Keterangan (opsional)</label>
+          <input value=${notes} onInput=${(e) => setNotes(e.target.value)} placeholder="Mis. Surat dokter, koreksi jam masuk..." />
+        </div>
+        ${err && html`<p style=${{ color: "var(--danger)", fontSize: 13 }}>${err}</p>`}
+        <div className="btn-row" style=${{ justifyContent: "flex-end" }}>
+          <button className="btn outline sm" onClick=${onClose}>Batal</button>
+          <button className="btn sm" disabled=${busy} onClick=${() => {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return setErr("Tanggal wajib diisi (YYYY-MM-DD).");
+            if (!/^\d{2}:\d{2}$/.test(timeText)) return setErr("Jam wajib diisi (HH:MM).");
+            onSave({ dateKey, timeText, status, notes });
+          }}>Simpan Perubahan</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function BulkAttendanceModal({ students, isAdmin, assignedClass, defaultClass, busy, onClose, onSubmit }) {
+  const scopedStudents = useMemo(
+    () => (!isAdmin && assignedClass ? (students || []).filter((s) => s.className === assignedClass) : (students || [])),
+    [students, isAdmin, assignedClass]
+  );
+  const availableClasses = useMemo(
+    () => (!isAdmin && assignedClass ? [assignedClass] : Array.from(new Set(scopedStudents.map((s) => s.className).filter(Boolean))).sort()),
+    [scopedStudents, isAdmin, assignedClass]
+  );
+  const nowHm = () => {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  };
+
+  const [scope, setScope] = useState(defaultClass ? "CLASS" : isAdmin ? "ALL" : "CLASS"); // ALL | CLASS | PICK
+  const [selectedClass, setSelectedClass] = useState(
+    !isAdmin && assignedClass
+      ? assignedClass
+      : defaultClass && availableClasses.includes(defaultClass)
+      ? defaultClass
+      : availableClasses[0] || ""
+  );
+  const [dateKey, setDateKey] = useState(todayKey());
+  const [timeText, setTimeText] = useState(nowHm());
+  const [status, setStatus] = useState("HADIR");
+  const [notes, setNotes] = useState("");
+  const [search, setSearch] = useState("");
+  const [pickedIds, setPickedIds] = useState([]);
+
+  const pickerList = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return scopedStudents.filter((s) => !q || (s.name || "").toLowerCase().includes(q) || (s.nis || "").toLowerCase().includes(q) || (s.className || "").toLowerCase().includes(q));
+  }, [scopedStudents, search]);
+
+  const targets = useMemo(() => {
+    if (scope === "ALL" && isAdmin) return scopedStudents;
+    if (scope === "CLASS") return scopedStudents.filter((s) => s.className === selectedClass);
+    const idSet = new Set(pickedIds);
+    return scopedStudents.filter((s) => idSet.has(s.id));
+  }, [scope, isAdmin, scopedStudents, selectedClass, pickedIds]);
+
+  const togglePick = (id) => {
+    setPickedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  return html`
+    <div className="modal-backdrop" onClick=${onClose}>
+      <div className="modal" style=${{ maxWidth: 640 }} onClick=${(e) => e.stopPropagation()}>
+        <h3>Absen Manual / Massal</h3>
+        <p className="muted" style=${{ fontSize: 12, marginTop: -6 }}>
+          ${isAdmin
+            ? "Admin dapat mengabsen semua siswa sekaligus, per kelas, atau memilih siswa tertentu."
+            : `Terkunci untuk kelas ${assignedClass || selectedClass} (bisa sekelas atau per orang).`}
+        </p>
+
+        <div className="chip-row">
+          ${isAdmin && html`<button type="button" className=${`chip ${scope === "ALL" ? "active" : ""}`} onClick=${() => setScope("ALL")}>Semua Siswa (${scopedStudents.length})</button>`}
+          <button type="button" className=${`chip ${scope === "CLASS" ? "active" : ""}`} onClick=${() => setScope("CLASS")}>${isAdmin ? "Per Kelas" : "Sekelas"}</button>
+          <button type="button" className=${`chip ${scope === "PICK" ? "active" : ""}`} onClick=${() => setScope("PICK")}>${isAdmin ? "Pilih Siswa" : "Per Orang"}</button>
+        </div>
+
+        ${scope === "CLASS" && availableClasses.length > 0 && html`
+          <div className="field">
+            <label>Pilih Kelas</label>
+            <select value=${selectedClass} disabled=${!isAdmin && Boolean(assignedClass)} onChange=${(e) => setSelectedClass(e.target.value)}>
+              ${availableClasses.map((c) => html`<option key=${c} value=${c}>${c}</option>`)}
+            </select>
+          </div>
+        `}
+
+        ${scope === "PICK" && html`
+          <div>
+            <div className="field" style=${{ marginBottom: 8 }}>
+              <input value=${search} onInput=${(e) => setSearch(e.target.value)} placeholder="Cari nama, NIPD, atau kelas..." />
+            </div>
+            <div style=${{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, marginBottom: 6 }}>
+              <span className="muted">Dipilih: <strong>${pickedIds.length}</strong> siswa</span>
+              <div className="btn-row">
+                <button type="button" className="btn sm outline" onClick=${() => setPickedIds(pickerList.map((s) => s.id))}>Pilih Semua</button>
+                ${pickedIds.length > 0 && html`<button type="button" className="btn sm soft" onClick=${() => setPickedIds([])}>Bersihkan</button>`}
+              </div>
+            </div>
+            <div style=${{ maxHeight: 190, overflowY: "auto", border: "1px solid var(--border)", borderRadius: 10, padding: 6 }}>
+              ${pickerList.map((s) => {
+                const checked = pickedIds.includes(s.id);
+                return html`
+                  <label key=${s.id} style=${{ display: "flex", alignItems: "center", gap: 8, padding: "6px 8px", borderRadius: 8, cursor: "pointer", background: checked ? "var(--primary-soft)" : "transparent" }}>
+                    <input type="checkbox" checked=${checked} onChange=${() => togglePick(s.id)} style=${{ width: 16, height: 16 }} />
+                    <span style=${{ flex: 1 }}>
+                      <strong style=${{ fontSize: 13 }}>${s.name}</strong>
+                      <span className="muted mono" style=${{ fontSize: 11, marginLeft: 6 }}>${s.className} • ${s.nis}</span>
+                    </span>
+                  </label>
+                `;
+              })}
+              ${!pickerList.length && html`<div className="muted" style=${{ padding: 8, fontSize: 12 }}>Tidak ada siswa cocok.</div>`}
+            </div>
+          </div>
+        `}
+
+        <div className="two-col" style=${{ marginTop: 10 }}>
+          <div className="field"><label>Tanggal</label><input type="date" value=${dateKey} onInput=${(e) => setDateKey(e.target.value)} /></div>
+          <div className="field"><label>Waktu / Jam</label><input type="time" value=${timeText} onInput=${(e) => setTimeText(e.target.value)} /></div>
+        </div>
+        <div className="field">
+          <label>Status</label>
+          <div className="chip-row" style=${{ marginBottom: 0 }}>
+            ${["HADIR", "TERLAMBAT", "IZIN", "SAKIT", "ALPA"].map((st) => html`
+              <button key=${st} type="button" className=${`chip ${status === st ? "active" : ""}`} onClick=${() => setStatus(st)}>${st}</button>
+            `)}
+          </div>
+        </div>
+        <div className="field">
+          <label>Keterangan (opsional)</label>
+          <input value=${notes} onInput=${(e) => setNotes(e.target.value)} placeholder="Mis. Upacara / Absen massal pagi" />
+        </div>
+        <p className="muted" style=${{ fontSize: 11, marginTop: -4 }}>
+          Siswa yang sudah memiliki catatan di tanggal ${dateKey} akan diperbarui otomatis agar tidak ganda.
+        </p>
+        <div className="btn-row" style=${{ justifyContent: "flex-end" }}>
+          <button className="btn outline sm" onClick=${onClose}>Batal</button>
+          <button
+            className="btn sm"
+            disabled=${busy || !targets.length}
+            onClick=${() => onSubmit(targets, { dateKey, timeText, status, notes })}
+          >Simpan Absen (${targets.length} Siswa)</button>
+        </div>
       </div>
     </div>
   `;

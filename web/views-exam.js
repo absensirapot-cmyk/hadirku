@@ -134,11 +134,20 @@ export function ExamSchedulesManager({
   onSaveExamSchedule,
   onDeleteExamSchedule,
   onShowExamCard,
+  onSaveSettings,
+  onBulkAssignExamRoom,
   onNotify
 }) {
   const [titleFilter, setTitleFilter] = useState("Semua");
   const [clsFilter, setClsFilter] = useState("Semua");
   const [roomFilter, setRoomFilter] = useState("Semua");
+  const [printScope, setPrintScope] = useState("Semua Kelas"); // "Satuan" | "Per Kelas" | "Semua Kelas"
+  const [singleStudentId, setSingleStudentId] = useState("");
+  const [cardsPerPage, setCardsPerPage] = useState(1);
+  const [showExamConfig, setShowExamConfig] = useState(false);
+  const [cfgExamTitle, setCfgExamTitle] = useState(settings?.defaultExamTitle || "PAS Ganjil");
+  const [cfgAcademicYear, setCfgAcademicYear] = useState(settings?.academicYear || "2026/2027");
+  const [cfgDefaultRoom, setCfgDefaultRoom] = useState(settings?.defaultExamRoom || "");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [studentQuery, setStudentQuery] = useState("");
@@ -154,11 +163,12 @@ export function ExamSchedulesManager({
       ...Array.from(
         new Set([
           ...(examSchedules || []).map((e) => e.room),
-          ...(students || []).map((s) => s.examRoom)
+          ...(students || []).map((s) => s.examRoom),
+          cfgDefaultRoom.trim()
         ].filter(Boolean))
       ).sort()
     ],
-    [examSchedules, students]
+    [examSchedules, students, cfgDefaultRoom]
   );
   const filtered = useMemo(() => {
     return (examSchedules || []).filter((e) => {
@@ -170,10 +180,10 @@ export function ExamSchedulesManager({
     });
   }, [examSchedules, titleFilter, clsFilter, roomFilter, dateFrom, dateTo]);
 
-  const studentsInFilter = useMemo(() => {
+  const studentsBase = useMemo(() => {
     const q = studentQuery.trim().toLowerCase();
     return (students || []).filter((s) => {
-      const okC = clsFilter === "Semua" || s.className === clsFilter;
+      const okC = printScope === "Semua Kelas" ? true : (clsFilter === "Semua" || s.className === clsFilter);
       const okR =
         roomFilter === "Semua" ||
         (s.examRoom || "").trim().toLowerCase() === roomFilter.toLowerCase() ||
@@ -185,8 +195,17 @@ export function ExamSchedulesManager({
         (s.examNumber || "").toLowerCase().includes(q);
       return okC && okR && okQ;
     });
-  }, [students, clsFilter, roomFilter, studentQuery, filtered]);
+  }, [students, printScope, clsFilter, roomFilter, studentQuery, filtered]);
 
+  const studentsInFilter = useMemo(() => {
+    if (printScope === "Satuan") {
+      const picked = studentsBase.find((s) => s.id === singleStudentId) || studentsBase[0];
+      return picked ? [picked] : [];
+    }
+    return studentsBase;
+  }, [printScope, studentsBase, singleStudentId]);
+
+  const totalSheets = studentsInFilter.length ? Math.ceil(studentsInFilter.length / cardsPerPage) : 0;
   const hasFilter = titleFilter !== "Semua" || clsFilter !== "Semua" || roomFilter !== "Semua" || Boolean(dateFrom) || Boolean(dateTo) || Boolean(studentQuery.trim());
 
   const exportBatch = () => {
@@ -194,28 +213,127 @@ export function ExamSchedulesManager({
     const htmlStr = exportExamCardsHtml(studentsInFilter, examSchedules, settings, titleFilter, {
       dateFrom,
       dateTo,
-      roomFilter
+      roomFilter,
+      academicYear: cfgAcademicYear,
+      defaultRoom: cfgDefaultRoom,
+      cardsPerPage,
+      examTitleOverride: titleFilter === "Semua" ? cfgExamTitle : ""
     });
-    const label = clsFilter === "Semua" ? "semua_kelas" : clsFilter.replace(/\s+/g, "_");
-    downloadText(`kartu_ujian_${label}.html`, htmlStr, "text/html;charset=utf-8");
-    onNotify(`Kartu ujian HTML untuk ${studentsInFilter.length} siswa diunduh.`);
+    const label =
+      printScope === "Satuan"
+        ? (studentsInFilter[0].nis || "satuan").replace(/[^A-Za-z0-9_-]/g, "_")
+        : printScope === "Semua Kelas" || clsFilter === "Semua"
+        ? "semua_kelas"
+        : clsFilter.replace(/\s+/g, "_");
+    downloadText(`kartu_ujian_${label}_${cardsPerPage}perhal.html`, htmlStr, "text/html;charset=utf-8");
+    onNotify(`Kartu ujian HTML untuk ${studentsInFilter.length} siswa (${totalSheets} lembar A4) diunduh.`);
   };
 
   return html`
     <div>
       <div className="card soft-primary">
-        <div style=${{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+        <div style=${{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 10 }}>
           <div>
-            <strong>Cetak Kartu Ujian Massal (${studentsInFilter.length} Siswa)</strong>
-            <div className="muted" style=${{ fontSize: 12 }}>Berisi Kop (Logo Sekolah kiri, Yayasan kanan), Identitas Siswa, Ruang, QR & Jadwal Ujian sesuai filter.</div>
+            <strong>Cetak Kartu Ujian (${studentsInFilter.length} Siswa • ${totalSheets} Lembar A4)</strong>
+            <div className="muted" style=${{ fontSize: 12 }}>
+              ${cfgExamTitle || "Ujian Sekolah"} • TP ${cfgAcademicYear || "-"}${cfgDefaultRoom ? ` • ${cfgDefaultRoom}` : ""} • ${cardsPerPage} kartu / kertas
+            </div>
           </div>
           <div className="btn-row">
-            <button className="btn sm" disabled=${!studentsInFilter.length} onClick=${exportBatch}>Unduh Kartu Ujian (HTML/PDF)</button>
+            <button className="btn sm outline" onClick=${() => setShowExamConfig((v) => !v)}>
+              ${showExamConfig ? "Tutup Pengaturan" : "Atur Ruang, Ujian & TP"}
+            </button>
+            <button className="btn sm" disabled=${!studentsInFilter.length} onClick=${exportBatch}>
+              Unduh Kartu (${cardsPerPage}/Kertas)
+            </button>
             ${studentsInFilter[0] && html`
-              <button className="btn sm outline" onClick=${() => onShowExamCard(studentsInFilter[0], titleFilter)}>Pratinjau 1 Kartu</button>
+              <button className="btn sm soft" onClick=${() => onShowExamCard(studentsInFilter[0], titleFilter)}>Pratinjau</button>
             `}
           </div>
         </div>
+
+        ${showExamConfig && html`
+          <div style=${{ marginTop: 12, paddingTop: 12, borderTop: "1px dashed var(--border)" }}>
+            <div className="filter-grid">
+              <div className="field" style=${{ marginBottom: 0 }}>
+                <label>Jenis Ujian (Default)</label>
+                <input value=${cfgExamTitle} onInput=${(e) => setCfgExamTitle(e.target.value)} placeholder="Mis. PAS Ganjil / PTS / US" />
+              </div>
+              <div className="field" style=${{ marginBottom: 0 }}>
+                <label>Tahun Pelajaran</label>
+                <input value=${cfgAcademicYear} onInput=${(e) => setCfgAcademicYear(e.target.value)} placeholder="2026/2027" />
+              </div>
+              <div className="field" style=${{ marginBottom: 0 }}>
+                <label>Ruang Ujian (Default / Massal)</label>
+                <input value=${cfgDefaultRoom} onInput=${(e) => setCfgDefaultRoom(e.target.value)} placeholder="Mis. Ruang 01" />
+              </div>
+            </div>
+            <div className="btn-row" style=${{ marginTop: 10 }}>
+              ${onSaveSettings && html`
+                <button
+                  className="btn sm"
+                  disabled=${busy}
+                  onClick=${() => onSaveSettings({
+                    ...settings,
+                    defaultExamTitle: cfgExamTitle.trim(),
+                    academicYear: cfgAcademicYear.trim(),
+                    defaultExamRoom: cfgDefaultRoom.trim()
+                  })}
+                >Simpan Pengaturan Ujian</button>
+              `}
+              ${onBulkAssignExamRoom && html`
+                <button
+                  className="btn sm outline"
+                  disabled=${busy || !studentsInFilter.length || !cfgDefaultRoom.trim()}
+                  onClick=${() => {
+                    if (confirm(`Terapkan ruang "${cfgDefaultRoom.trim()}" ke ${studentsInFilter.length} siswa yang sedang dipilih?`)) {
+                      onBulkAssignExamRoom(studentsInFilter, cfgDefaultRoom.trim());
+                    }
+                  }}
+                >Terapkan Ruang ke ${studentsInFilter.length} Siswa</button>
+              `}
+            </div>
+          </div>
+        `}
+
+        <div style=${{ marginTop: 12, display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
+          <div>
+            <div className="muted" style=${{ fontSize: 11, fontWeight: 700, marginBottom: 4 }}>CAKUPAN CETAK</div>
+            <div className="chip-row" style=${{ marginBottom: 0 }}>
+              ${["Satuan", "Per Kelas", "Semua Kelas"].map((sc) => html`
+                <button
+                  key=${sc}
+                  className=${`chip ${printScope === sc ? "active" : ""}`}
+                  onClick=${() => {
+                    setPrintScope(sc);
+                    if (sc === "Per Kelas" && clsFilter === "Semua" && classes.length) setClsFilter(classes[0]);
+                  }}
+                >${sc}</button>
+              `)}
+            </div>
+          </div>
+          <div>
+            <div className="muted" style=${{ fontSize: 11, fontWeight: 700, marginBottom: 4 }}>KARTU PER KERTAS A4</div>
+            <div className="chip-row" style=${{ marginBottom: 0 }}>
+              ${[1, 2, 3].map((n) => html`
+                <button
+                  key=${n}
+                  className=${`chip ${cardsPerPage === n ? "active" : ""}`}
+                  onClick=${() => setCardsPerPage(n)}
+                >${n} Orang / Kertas</button>
+              `)}
+            </div>
+          </div>
+        </div>
+
+        ${printScope === "Satuan" && studentsBase.length > 0 && html`
+          <div className="field" style=${{ marginTop: 10, marginBottom: 0, maxWidth: 360 }}>
+            <label>Pilih Siswa (Cetak Satuan)</label>
+            <select value=${singleStudentId || studentsBase[0]?.id || ""} onChange=${(e) => setSingleStudentId(e.target.value)}>
+              ${studentsBase.map((s) => html`<option key=${s.id} value=${s.id}>${s.name} — ${s.className} (NIPD ${s.nis})</option>`)}
+            </select>
+          </div>
+        `}
       </div>
 
       <div className="card">
@@ -399,6 +517,7 @@ export function ExamCardContent({ student, settings, examSchedules, examTitleFil
   const [roomFilter, setRoomFilter] = useState("Semua");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [cardsPerPage, setCardsPerPage] = useState(1);
   const [showFilters, setShowFilters] = useState(false);
 
   const titles = useMemo(
@@ -413,10 +532,11 @@ export function ExamCardContent({ student, settings, examSchedules, examTitleFil
     () => getSchedulesForStudent(examSchedules, student, selectedTitle, { dateFrom, dateTo, roomFilter }),
     [examSchedules, student, selectedTitle, dateFrom, dateTo, roomFilter]
   );
-  const room = deriveStudentExamRoom(student, stuSchedules);
+  const room = deriveStudentExamRoom(student, stuSchedules, settings?.defaultExamRoom || "");
   const examNo = deriveStudentExamNumber(student);
   const qrValue = effectiveQr(student.qrCode, student.nis);
-  const headerTitle = selectedTitle !== "Semua" ? selectedTitle : stuSchedules[0]?.examTitle || "UJIAN SEKOLAH";
+  const rawTitle = selectedTitle !== "Semua" ? selectedTitle : stuSchedules[0]?.examTitle || settings?.defaultExamTitle || "UJIAN SEKOLAH";
+  const headerTitle = settings?.academicYear ? `${rawTitle} • TP ${settings.academicYear}` : rawTitle;
 
   return html`
     <div>
@@ -496,25 +616,38 @@ export function ExamCardContent({ student, settings, examSchedules, examTitleFil
         </div>
       </div>
 
-      <div className="btn-row no-print" style=${{ justifyContent: "center", marginTop: 14 }}>
+      <div className="btn-row no-print" style=${{ justifyContent: "center", marginTop: 12, alignItems: "center" }}>
+        ${[1, 2, 3].map((n) => html`
+          <button
+            key=${n}
+            className=${`chip ${cardsPerPage === n ? "active" : ""}`}
+            onClick=${() => setCardsPerPage(n)}
+          >${n} / Kertas</button>
+        `)}
+      </div>
+      <div className="btn-row no-print" style=${{ justifyContent: "center", marginTop: 10 }}>
         <button
           className="btn"
           onClick=${() => {
             const htmlStr = exportExamCardsHtml([student], examSchedules, settings, selectedTitle, {
               dateFrom,
               dateTo,
-              roomFilter
+              roomFilter,
+              academicYear: settings?.academicYear || "",
+              defaultRoom: settings?.defaultExamRoom || "",
+              cardsPerPage,
+              examTitleOverride: selectedTitle === "Semua" ? (settings?.defaultExamTitle || "") : ""
             });
             const safeName = String(student.nis || "siswa").replace(/[^A-Za-z0-9_-]/g, "_");
             downloadText(`kartu_ujian_${safeName}.html`, htmlStr, "text/html;charset=utf-8");
             if (onNotify) onNotify("Kartu Ujian HTML diunduh. Buka file lalu pilih Cetak / Simpan PDF.");
           }}
-        >Unduh / Cetak Kartu Ujian (HTML/PDF)</button>
+        >Unduh / Cetak Kartu Ujian (${cardsPerPage}/Kertas)</button>
         <button
           className="btn outline"
           onClick=${async () => {
             const lines = stuSchedules.map((sc) => `- ${sc.dateKey} ${sc.startTime}-${sc.endTime} | ${sc.subjectName} | ${sc.room}`).join("\n");
-            const txt = `KARTU PESERTA UJIAN - ${settings?.schoolName || ""}\nNama: ${student.name}\nNo. Peserta: ${examNo}\nNIPD: ${student.nis}\nKelas: ${student.className}\nRuang: ${room}\n\nJadwal:\n${lines || "(Belum ada jadwal)"}`;
+            const txt = `KARTU PESERTA UJIAN - ${settings?.schoolName || ""}\nUjian: ${headerTitle}\nNama: ${student.name}\nNo. Peserta: ${examNo}\nNIPD: ${student.nis}\nKelas: ${student.className}\nRuang: ${room}\n\nJadwal:\n${lines || "(Belum ada jadwal)"}`;
             try { await navigator.clipboard.writeText(txt); if (onNotify) onNotify("Data Kartu Ujian disalin."); } catch {}
           }}
         >Salin Ringkasan</button>

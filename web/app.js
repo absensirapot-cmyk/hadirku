@@ -6,10 +6,13 @@ import {
   DEFAULT_SETTINGS,
   TITLE_LABELS,
   autoJoinByEmail,
+  bulkAssignExamRoom,
   bulkPrelinkStudentEmails,
+  bulkRecordAttendance,
   bulkSaveOfficers,
   clearLocalConfig,
   computeWorkspace,
+  deleteAttendanceRecordsBatch,
   deleteEntity,
   deleteOfficer,
   importStudentsBatch,
@@ -35,6 +38,7 @@ import {
   subscribeProfile,
   subscribeWorkspace,
   toggleOfficerActive,
+  updateAttendanceRecord,
   updateOwnStudentProfile,
   upsertExamSchedule,
   upsertStudent,
@@ -513,6 +517,7 @@ function App() {
                     : notify("CSV petugas tidak valid. Format: Nama, Email, Jabatan, Kelas")}
                   onToggleOfficer=${(o) => runBusy(() => toggleOfficerActive(ws.ownerId, o, { schoolCode: ws.schoolCode, schoolName: settings.schoolName }), "Status petugas diperbarui.")}
                   onDeleteOfficer=${(o) => { if (confirm(`Hapus petugas "${o.name}"?`)) runBusy(() => deleteOfficer(ws.ownerId, o), "Petugas dihapus."); }}
+                  onBulkAssignExamRoom=${(targets, room) => runBusy(() => bulkAssignExamRoom(ws.ownerId, targets, room), (n) => `Ruang ujian ${n} siswa berhasil diperbarui.`)}
                   onRequestLocation=${requestLocation}
                   onSignOut=${logoutGoogle}
                   onNotify=${notify}
@@ -525,6 +530,7 @@ function App() {
                   teachers=${teachers}
                   records=${visibleRecords}
                   selectedClass=${ws.isClassScoped && ws.assignedClass ? ws.assignedClass : selectedClass}
+                  busy=${busy}
                   onSelectClass=${(cls) => { if (!ws.isClassScoped) setSelectedClass(cls); }}
                   onQuickMark=${(s, status) =>
                     runBusy(() => recordAttendance(ws, user, s, {
@@ -536,6 +542,11 @@ function App() {
                       notes: `Dicatat oleh ${TITLE_LABELS[ws.title] || ws.title}`
                     }), `${s.name} tercatat (${status}).`)
                   }
+                  onBulkMark=${(targets, opts, onDone) => runBusy(async () => {
+                    const n = await bulkRecordAttendance(ws, user, targets, opts, attendance);
+                    if (onDone) onDone();
+                    return n;
+                  }, (n) => `Absen manual tersimpan untuk ${n} siswa.`)}
                   onShowQr=${setQrStudent}
                   onShowExamCard=${(student, titleFilter = "Semua") => setExamCardTarget({ student, titleFilter })}
                   onNotify=${notify}
@@ -555,9 +566,23 @@ function App() {
         ${!ws.isStudentPortal && activeTab === "history" && html`
           <${HistoryView}
             records=${visibleRecords}
+            students=${visibleStudents}
             currentUid=${user.uid}
             isAdmin=${ws.canManageSchool}
+            isWalas=${ws.title === "WALAS"}
+            assignedClass=${ws.assignedClass}
+            busy=${busy}
             onDeleteRecord=${(r) => { if (confirm("Hapus riwayat absensi ini?")) runBusy(() => deleteEntity(ws.ownerId, "attendance", r.id), "Riwayat dihapus."); }}
+            onDeleteAllRecords=${(list) => runBusy(() => deleteAttendanceRecordsBatch(ws.ownerId, list.map((r) => r.id)), (n) => `${n} catatan absensi berhasil dihapus.`)}
+            onEditRecord=${(rec, fields, onDone) => runBusy(async () => {
+              await updateAttendanceRecord(ws.ownerId, rec.id, fields);
+              if (onDone) onDone();
+            }, `Absensi ${rec.studentName} diperbarui.`)}
+            onBulkRecordAttendance=${(targets, opts, onDone) => runBusy(async () => {
+              const n = await bulkRecordAttendance(ws, user, targets, opts, attendance);
+              if (onDone) onDone();
+              return n;
+            }, (n) => `Absen manual tersimpan untuk ${n} siswa.`)}
           />
         `}
       </main>

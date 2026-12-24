@@ -11,12 +11,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.PlaylistAddCheck
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -27,6 +32,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AttendanceRecord
 import com.example.data.AttendanceStatus
+import com.example.data.Student
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.VerificationSummaryRow
 import com.example.util.QrAndGeoUtils
@@ -52,16 +59,44 @@ fun HistoryScreen(
     records: List<AttendanceRecord>,
     onDeleteRecord: (AttendanceRecord) -> Unit,
     onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    students: List<Student> = emptyList(),
+    currentUid: String = "",
+    isAdmin: Boolean = true,
+    isWalas: Boolean = false,
+    assignedClass: String? = null,
+    onEditRecord: ((AttendanceRecord, String, String, AttendanceStatus, String, () -> Unit) -> Unit)? = null,
+    onDeleteAllRecords: ((List<AttendanceRecord>) -> Unit)? = null,
+    onBulkRecordAttendance: ((List<Student>, String, String, AttendanceStatus, String, () -> Unit) -> Unit)? = null
 ) {
     val todayKey = remember { QrAndGeoUtils.todayDateKey() }
     val yesterdayKey = remember { QrAndGeoUtils.yesterdayDateKey() }
 
-    var dateFilter by remember { mutableStateOf("Hari Ini") }
+    var dateFilter by remember { mutableStateOf("Semua") }
     var statusFilter by remember { mutableStateOf<AttendanceStatus?>(null) }
+    var classFilter by remember { mutableStateOf("Semua") }
     var confirmDelete by remember { mutableStateOf<AttendanceRecord?>(null) }
+    var confirmDeleteAll by remember { mutableStateOf(false) }
+    var editingRecord by remember { mutableStateOf<AttendanceRecord?>(null) }
+    var showBulkDialog by remember { mutableStateOf(false) }
 
-    val filtered = remember(records, dateFilter, statusFilter, todayKey, yesterdayKey) {
+    val availableClasses = remember(records, assignedClass, isAdmin) {
+        if (!isAdmin && !assignedClass.isNullOrBlank()) {
+            listOf(assignedClass)
+        } else {
+            listOf("Semua") + records.map { it.className }.filter { it.isNotBlank() }.distinct().sorted()
+        }
+    }
+
+    val canModifyRecord: (AttendanceRecord) -> Boolean = remember(isAdmin, isWalas, assignedClass, currentUid) {
+        { rec ->
+            isAdmin ||
+                (isWalas && !assignedClass.isNullOrBlank() && rec.className == assignedClass) ||
+                (currentUid.isNotBlank() && rec.recordedByUid == currentUid)
+        }
+    }
+
+    val filtered = remember(records, dateFilter, statusFilter, classFilter, todayKey, yesterdayKey) {
         records.filter { rec ->
             val matchDate = when (dateFilter) {
                 "Hari Ini" -> rec.dateKey == todayKey
@@ -69,8 +104,12 @@ fun HistoryScreen(
                 else -> true
             }
             val matchStatus = statusFilter == null || rec.parsedStatus == statusFilter
-            matchDate && matchStatus
+            val matchClass = classFilter == "Semua" || rec.className == classFilter
+            matchDate && matchStatus && matchClass
         }
+    }
+    val deletableFiltered = remember(filtered, isAdmin, isWalas, assignedClass, currentUid) {
+        filtered.filter(canModifyRecord)
     }
 
     Column(
@@ -108,7 +147,56 @@ fun HistoryScreen(
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        if (onBulkRecordAttendance != null || onDeleteAllRecords != null) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (onBulkRecordAttendance != null && students.isNotEmpty()) {
+                    Button(
+                        onClick = { showBulkDialog = true },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("history_bulk_attendance_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlaylistAddCheck,
+                            contentDescription = stringResource(R.string.cd_bulk_attendance),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Absen Manual", maxLines = 1, softWrap = false)
+                    }
+                }
+                if (onDeleteAllRecords != null) {
+                    OutlinedButton(
+                        onClick = { confirmDeleteAll = true },
+                        enabled = deletableFiltered.isNotEmpty(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("history_delete_all_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteSweep,
+                            contentDescription = stringResource(R.string.cd_delete_all_records),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Hapus Semua (${deletableFiltered.size})", maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(listOf("Hari Ini", "Kemarin", "Semua")) { label ->
                 FilterChip(
@@ -119,7 +207,20 @@ fun HistoryScreen(
             }
         }
 
-        Spacer(Modifier.height(4.dp))
+        if (availableClasses.size > 2) {
+            Spacer(Modifier.height(2.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(availableClasses) { cls ->
+                    FilterChip(
+                        selected = classFilter == cls,
+                        onClick = { classFilter = cls },
+                        label = { Text(if (cls == "Semua") "Semua Kelas" else cls, maxLines = 1, softWrap = false) }
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(2.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 FilterChip(
@@ -171,6 +272,7 @@ fun HistoryScreen(
                 modifier = Modifier.fillMaxSize()
             ) {
                 items(filtered, key = { it.id }) { rec ->
+                    val allowModify = canModifyRecord(rec)
                     Card(
                         shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -197,15 +299,31 @@ fun HistoryScreen(
                                     )
                                 }
                                 StatusBadge(rec.parsedStatus)
-                                IconButton(
-                                    onClick = { confirmDelete = rec }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = stringResource(R.string.cd_delete_record),
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                if (allowModify && onEditRecord != null) {
+                                    IconButton(
+                                        onClick = { editingRecord = rec },
+                                        modifier = Modifier.testTag("edit_attendance_${rec.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = stringResource(R.string.cd_edit_record),
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
+                                }
+                                if (allowModify) {
+                                    IconButton(
+                                        onClick = { confirmDelete = rec },
+                                        modifier = Modifier.testTag("delete_attendance_${rec.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = stringResource(R.string.cd_delete_record),
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
                             }
                             Spacer(Modifier.height(6.dp))
@@ -258,6 +376,33 @@ fun HistoryScreen(
         }
     }
 
+    editingRecord?.let { rec ->
+        EditAttendanceDialog(
+            record = rec,
+            onDismiss = { editingRecord = null },
+            onSave = { dKey, tText, st, nts ->
+                onEditRecord?.invoke(rec, dKey, tText, st, nts) {
+                    editingRecord = null
+                }
+            }
+        )
+    }
+
+    if (showBulkDialog && onBulkRecordAttendance != null) {
+        BulkManualAttendanceDialog(
+            students = students,
+            isAdmin = isAdmin,
+            assignedClass = assignedClass,
+            defaultClass = if (classFilter != "Semua") classFilter else assignedClass,
+            onDismiss = { showBulkDialog = false },
+            onSubmit = { targets, dKey, tText, st, nts ->
+                onBulkRecordAttendance(targets, dKey, tText, st, nts) {
+                    showBulkDialog = false
+                }
+            }
+        )
+    }
+
     confirmDelete?.let { rec ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
@@ -281,6 +426,23 @@ fun HistoryScreen(
                 TextButton(onClick = { confirmDelete = null }) {
                     Text(stringResource(R.string.btn_cancel))
                 }
+            }
+        )
+    }
+
+    if (confirmDeleteAll && onDeleteAllRecords != null) {
+        val scopeLabel = buildList {
+            add("Tanggal: $dateFilter")
+            if (classFilter != "Semua") add("Kelas: $classFilter")
+            statusFilter?.let { add("Status: ${it.label}") }
+        }.joinToString(" • ")
+        DeleteAllAttendanceDialog(
+            count = deletableFiltered.size,
+            scopeLabel = scopeLabel,
+            onDismiss = { confirmDeleteAll = false },
+            onConfirm = {
+                onDeleteAllRecords(deletableFiltered)
+                confirmDeleteAll = false
             }
         )
     }

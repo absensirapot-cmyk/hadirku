@@ -140,6 +140,9 @@ service cloud.firestore {
              (!('homeBannerNote' in data) || (data.homeBannerNote is string && data.homeBannerNote.size() <= 220)) &&
              (!('homeBannerUrl' in data) || isValidLogoUrl(data.homeBannerUrl)) &&
              (!('loginBannerUrl' in data) || isValidLogoUrl(data.loginBannerUrl)) &&
+             (!('academicYear' in data) || (data.academicYear is string && data.academicYear.size() <= 30)) &&
+             (!('defaultExamTitle' in data) || (data.defaultExamTitle is string && data.defaultExamTitle.size() <= 80)) &&
+             (!('defaultExamRoom' in data) || (data.defaultExamRoom is string && data.defaultExamRoom.size() <= 40)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -436,6 +439,7 @@ service cloud.firestore {
                          'departments', 'fontFamily', 'fontScalePercent',
                          'homeHeadline', 'homeSubtitle', 'homeBannerNote',
                          'homeBannerUrl', 'loginBannerUrl',
+                         'academicYear', 'defaultExamTitle', 'defaultExamRoom',
                          'createdAt', 'updatedAt'
                        ]);
 
@@ -451,6 +455,7 @@ service cloud.firestore {
                          'departments', 'fontFamily', 'fontScalePercent',
                          'homeHeadline', 'homeSubtitle', 'homeBannerNote',
                          'homeBannerUrl', 'loginBannerUrl',
+                         'academicYear', 'defaultExamTitle', 'defaultExamRoom',
                          'updatedAt'
                        ]);
 

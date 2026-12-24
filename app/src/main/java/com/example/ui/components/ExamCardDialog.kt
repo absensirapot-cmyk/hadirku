@@ -155,6 +155,7 @@ fun ExamCardBody(
     var dateFrom by remember { mutableStateOf("") }
     var dateTo by remember { mutableStateOf("") }
     var roomFilter by remember { mutableStateOf("Semua") }
+    var cardsPerPage by remember { mutableStateOf(1) }
     val hasExtraFilter = dateFrom.isNotBlank() || dateTo.isNotBlank() || roomFilter != "Semua"
 
     val stuSchedules = remember(examSchedules, student, selectedTitle, dateFrom, dateTo, roomFilter) {
@@ -167,8 +168,8 @@ fun ExamCardBody(
             roomFilter = roomFilter
         )
     }
-    val room = remember(student, stuSchedules) {
-        ExamCardHtmlUtils.deriveStudentExamRoom(student, stuSchedules)
+    val room = remember(student, stuSchedules, settings.defaultExamRoom) {
+        ExamCardHtmlUtils.deriveStudentExamRoom(student, stuSchedules, settings.defaultExamRoom)
     }
     val examNo = remember(student) {
         ExamCardHtmlUtils.deriveStudentExamNumber(student)
@@ -179,11 +180,13 @@ fun ExamCardBody(
     val qrBitmap = remember(qrValue) {
         QrAndGeoUtils.generateQrBitmap(qrValue, 320)
     }
-    val bannerTitle = when {
+    val baseBannerTitle = when {
         selectedTitle != "Semua" -> selectedTitle
         stuSchedules.isNotEmpty() -> stuSchedules.first().examTitle
+        settings.defaultExamTitle.isNotBlank() -> settings.defaultExamTitle
         else -> "UJIAN SEKOLAH"
     }
+    val bannerTitle = if (settings.academicYear.isNotBlank()) "$baseBannerTitle • TP ${settings.academicYear}" else baseBannerTitle
     val safeFileName = remember(student.nis) {
         "kartu_ujian_${student.nis.replace(Regex("[^A-Za-z0-9_-]"), "_")}.html"
     }
@@ -200,7 +203,11 @@ fun ExamCardBody(
                     examTitleFilter = selectedTitle,
                     dateFrom = dateFrom,
                     dateTo = dateTo,
-                    roomFilter = roomFilter
+                    roomFilter = roomFilter,
+                    academicYear = settings.academicYear,
+                    defaultRoom = settings.defaultExamRoom,
+                    cardsPerPage = cardsPerPage,
+                    examTitleOverride = if (selectedTitle == "Semua" && settings.defaultExamTitle.isNotBlank()) settings.defaultExamTitle else ""
                 )
                 context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(html) }
                 onNotify("Kartu Ujian HTML disimpan ($safeFileName). Buka file lalu pilih Cetak / Simpan PDF.")
@@ -547,6 +554,21 @@ fun ExamCardBody(
             }
         }
 
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Cetak:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            listOf(1, 2, 3).forEach { n ->
+                FilterChip(
+                    selected = cardsPerPage == n,
+                    onClick = { cardsPerPage = n },
+                    label = { Text("$n / Kertas", maxLines = 1, softWrap = false) }
+                )
+            }
+        }
+
         Button(
             onClick = { saveHtmlLauncher.launch(safeFileName) },
             shape = RoundedCornerShape(14.dp),
@@ -557,7 +579,7 @@ fun ExamCardBody(
         ) {
             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Unduh / Cetak Kartu Ujian (HTML/PDF)")
+            Text("Unduh / Cetak Kartu Ujian ($cardsPerPage/Kertas)")
         }
 
         OutlinedButton(

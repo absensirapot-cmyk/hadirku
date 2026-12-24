@@ -26,7 +26,9 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Html
+import androidx.compose.material.icons.rounded.PlaylistAddCheck
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -80,12 +82,14 @@ fun WalasScreen(
     onQuickMark: (Student, AttendanceStatus) -> Unit,
     onNotify: (String) -> Unit,
     modifier: Modifier = Modifier,
-    examSchedules: List<ExamSchedule> = emptyList()
+    examSchedules: List<ExamSchedule> = emptyList(),
+    onBulkMark: ((List<Student>, String, String, AttendanceStatus, String, () -> Unit) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val todayKey = remember { QrAndGeoUtils.todayDateKey() }
     var qrStudent by remember { mutableStateOf<Student?>(null) }
     var examCardStudent by remember { mutableStateOf<Student?>(null) }
+    var showBulkDialog by remember { mutableStateOf(false) }
 
     val classes = remember(students) {
         (InitialStudentData.distinctClasses + students.map { it.className }).distinct().sorted()
@@ -255,6 +259,18 @@ fun WalasScreen(
         }
 
         Spacer(Modifier.height(10.dp))
+        if (onBulkMark != null && classStudents.isNotEmpty()) {
+            Button(
+                onClick = { showBulkDialog = true },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Icon(Icons.Rounded.PlaylistAddCheck, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Absen Massal Kelas $activeClass (${classStudents.size} Siswa)", maxLines = 1, softWrap = false)
+            }
+            Spacer(Modifier.height(8.dp))
+        }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(ReportRange.entries) { r ->
                 FilterChip(
@@ -485,6 +501,21 @@ fun WalasScreen(
             examSchedules = examSchedules,
             onNotify = onNotify,
             onDismiss = { examCardStudent = null }
+        )
+    }
+
+    if (showBulkDialog && onBulkMark != null) {
+        BulkManualAttendanceDialog(
+            students = classStudents,
+            isAdmin = false,
+            assignedClass = activeClass,
+            defaultClass = activeClass,
+            onDismiss = { showBulkDialog = false },
+            onSubmit = { targets, dKey, tText, st, nts ->
+                onBulkMark(targets, dKey, tText, st, nts) {
+                    showBulkDialog = false
+                }
+            }
         )
     }
 }

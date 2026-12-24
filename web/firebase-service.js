@@ -142,7 +142,10 @@ export const DEFAULT_SETTINGS = {
   homeSubtitle: "",
   homeBannerNote: "",
   homeBannerUrl: "",
-  loginBannerUrl: ""
+  loginBannerUrl: "",
+  academicYear: "2026/2027",
+  defaultExamTitle: "PAS Ganjil",
+  defaultExamRoom: ""
 };
 
 export function saveLoginBrandingCache(loginBannerUrl, schoolName) {
@@ -455,6 +458,9 @@ export async function saveSchoolSettings(ownerId, data) {
     homeBannerNote: String(data.homeBannerNote || "").trim().slice(0, 220),
     homeBannerUrl: cleanHomeBanner,
     loginBannerUrl: cleanLoginBanner,
+    academicYear: String(data.academicYear ?? "2026/2027").trim().slice(0, 30),
+    defaultExamTitle: String(data.defaultExamTitle ?? "PAS Ganjil").trim().slice(0, 80),
+    defaultExamRoom: String(data.defaultExamRoom ?? "").trim().slice(0, 40),
     updatedAt: serverTimestamp()
   };
   if (snap.exists()) await updateDoc(ref, payload);
@@ -495,6 +501,129 @@ export async function recordAttendance(ws, user, student, opts) {
       updatedAt: serverTimestamp()
     });
   }
+}
+
+export async function updateAttendanceRecord(ownerId, recordId, fields) {
+  const dateKey = String(fields.dateKey || "").trim();
+  const timeText = String(fields.timeText || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) throw new Error("Format tanggal harus YYYY-MM-DD.");
+  if (!/^\d{2}:\d{2}$/.test(timeText)) throw new Error("Format jam harus HH:MM (mis. 07:15).");
+  const status = ["HADIR", "TERLAMBAT", "IZIN", "SAKIT", "ALPA"].includes(fields.status) ? fields.status : "HADIR";
+  const notes = String(fields.notes || "").trim().slice(0, 200);
+  await updateDoc(doc(dbInstance, "users", ownerId, "attendance", recordId), {
+    dateKey,
+    timeText,
+    status,
+    notes,
+    updatedAt: serverTimestamp()
+  });
+}
+
+export async function deleteAttendanceRecordsBatch(ownerId, recordIds) {
+  const ids = Array.from(new Set((recordIds || []).filter(Boolean)));
+  let deleted = 0;
+  for (let i = 0; i < ids.length; i += 380) {
+    const batch = writeBatch(dbInstance);
+    const chunk = ids.slice(i, i + 380);
+    chunk.forEach((id) => batch.delete(doc(dbInstance, "users", ownerId, "attendance", id)));
+    await batch.commit();
+    deleted += chunk.length;
+  }
+  return deleted;
+}
+
+export async function bulkRecordAttendance(ws, user, targetStudents, opts, existingRecords = []) {
+  const dateKey = String(opts.dateKey || todayKey()).trim();
+  const timeText = String(opts.timeText || nowTimeText()).trim();
+  if (!targetStudents || !targetStudents.length) throw new Error("Pilih minimal 1 siswa.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) throw new Error("Format tanggal harus YYYY-MM-DD.");
+  if (!/^\d{2}:\d{2}$/.test(timeText)) throw new Error("Format jam harus HH:MM.");
+  const status = ["HADIR", "TERLAMBAT", "IZIN", "SAKIT", "ALPA"].includes(opts.status) ? opts.status : "HADIR";
+  const roleLabel = String(TITLE_LABELS[ws.title] || ws.title).slice(0, 40);
+  const notes = (String(opts.notes || "").trim() || `Dicatat manual oleh ${roleLabel}`).slice(0, 200);
+  const existingMap = new Map();
+  (existingRecords || []).forEach((r) => {
+    if (r.dateKey === dateKey && r.studentId) existingMap.set(r.studentId, r);
+  });
+
+  const uniqueStudents = [];
+  const seen = new Set();
+  for (const stu of targetStudents) {
+    if (stu?.id && !seen.has(stu.id)) {
+      seen.add(stu.id);
+      uniqueStudents.push(stu);
+    }
+  }
+
+  let saved = 0;
+  for (let i = 0; i < uniqueStudents.length; i += 350) {
+    const batch = writeBatch(dbInstance);
+    const chunk = uniqueStudents.slice(i, i + 350);
+    chunk.forEach((student, idx) => {
+      const existing = existingMap.get(student.id);
+      if (existing?.id) {
+        batch.update(doc(dbInstance, "users", ws.ownerId, "attendance", existing.id), {
+          studentName: String(student.name || "").slice(0, 80),
+          studentNis: String(student.nis || "").slice(0, 30),
+          className: String(student.className || "").slice(0, 40),
+          dateKey,
+          timeText,
+          status,
+          method: "MANUAL",
+          notes,
+          recordedByUid: user.uid,
+          recordedByName: String(ws.officerName || "Petugas").slice(0, 80),
+          recordedByRole: roleLabel,
+          updatedAt: serverTimestamp()
+        });
+      } else {
+        const id = sanitizeDocId("att", `${dateKey}_${student.nis}_${Date.now()}_${i + idx}`);
+        batch.set(doc(dbInstance, "users", ws.ownerId, "attendance", id), {
+          userId: ws.ownerId,
+          studentId: student.id,
+          studentName: String(student.name || "").slice(0, 80),
+          studentNis: String(student.nis || "").slice(0, 30),
+          className: String(student.className || "").slice(0, 40),
+          dateKey,
+          timeText,
+          status,
+          method: "MANUAL",
+          locationVerified: false,
+          faceVerified: false,
+          qrVerified: false,
+          notes,
+          recordedByUid: user.uid,
+          recordedByName: String(ws.officerName || "Petugas").slice(0, 80),
+          recordedByRole: roleLabel,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      }
+      saved++;
+    });
+    await batch.commit();
+  }
+  return saved;
+}
+
+export async function bulkAssignExamRoom(ownerId, targetStudents, room) {
+  const cleanRoom = String(room || "").trim().slice(0, 40);
+  const unique = Array.from(new Map((targetStudents || []).filter((s) => s?.id).map((s) => [s.id, s])).values());
+  if (!unique.length) throw new Error("Tidak ada siswa yang dipilih.");
+  let updated = 0;
+  for (let i = 0; i < unique.length; i += 350) {
+    const batch = writeBatch(dbInstance);
+    const chunk = unique.slice(i, i + 350);
+    chunk.forEach((stu) => {
+      batch.update(doc(dbInstance, "users", ownerId, "students", stu.id), {
+        examRoom: cleanRoom,
+        updatedAt: serverTimestamp()
+      });
+    });
+    await batch.commit();
+    updated += chunk.length;
+  }
+  return updated;
 }
 
 export async function upsertStudent(ownerId, existing, input, inviteCtx = null) {

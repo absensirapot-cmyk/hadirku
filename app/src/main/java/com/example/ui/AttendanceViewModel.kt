@@ -1158,6 +1158,128 @@ class AttendanceViewModel(
         }
     }
 
+    fun updateAttendance(
+        record: AttendanceRecord,
+        dateKey: String,
+        timeText: String,
+        status: AttendanceStatus,
+        notes: String?,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.updateAttendance(
+                recordId = record.id,
+                dateKey = dateKey,
+                timeText = timeText,
+                status = status,
+                notes = notes,
+                ownerId = currentOwnerId()
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = {
+                    _events.tryEmit("Riwayat ${record.studentName} diperbarui.")
+                    onDone()
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal memperbarui absensi.")
+                }
+            )
+        }
+    }
+
+    fun deleteAttendanceBatch(recordsToDelete: List<AttendanceRecord>) {
+        if (recordsToDelete.isEmpty()) return
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.deleteAttendanceBatch(
+                recordIds = recordsToDelete.map { it.id },
+                ownerId = currentOwnerId()
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = { count ->
+                    _events.tryEmit("$count catatan absensi berhasil dihapus.")
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal menghapus riwayat massal.")
+                }
+            )
+        }
+    }
+
+    fun bulkRecordAttendance(
+        targetStudents: List<Student>,
+        existingRecords: List<AttendanceRecord>,
+        dateKey: String,
+        timeText: String,
+        status: AttendanceStatus,
+        notes: String?,
+        onDone: () -> Unit = {}
+    ) {
+        val ws = activeWorkspace.value
+        if (targetStudents.isEmpty()) {
+            _events.tryEmit("Pilih minimal 1 siswa.")
+            return
+        }
+        viewModelScope.launch {
+            _busy.value = true
+            val finalNotes = notes?.trim()?.takeIf { it.isNotEmpty() } ?: "Dicatat manual oleh ${ws.title.label}"
+            val result = repository.bulkRecordAttendance(
+                students = targetStudents,
+                existingRecords = existingRecords,
+                dateKey = dateKey,
+                timeText = timeText,
+                status = status,
+                notes = finalNotes,
+                ownerId = ws.ownerId,
+                recordedByName = ws.officerName,
+                recordedByRole = ws.title.label
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = { count ->
+                    _events.tryEmit("Absen manual berhasil disimpan untuk $count siswa (${status.label}).")
+                    onDone()
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal menyimpan absen manual.")
+                }
+            )
+        }
+    }
+
+    fun bulkAssignExamRoom(
+        targetStudents: List<Student>,
+        room: String,
+        onDone: () -> Unit = {}
+    ) {
+        if (targetStudents.isEmpty()) {
+            _events.tryEmit("Tidak ada siswa yang dipilih.")
+            return
+        }
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.bulkAssignExamRoom(
+                students = targetStudents,
+                room = room,
+                ownerId = currentOwnerId()
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = { count ->
+                    val label = if (room.trim().isEmpty()) "dikosongkan" else "diatur ke ${room.trim()}"
+                    _events.tryEmit("Ruang ujian $count siswa berhasil $label.")
+                    onDone()
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal mengatur ruang ujian massal.")
+                }
+            )
+        }
+    }
+
     private companion object {
         const val TAG = "AttendanceVM"
         const val STOP_TIMEOUT_MILLIS = 5000L

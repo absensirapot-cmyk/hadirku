@@ -577,7 +577,19 @@ private fun AuthenticatedShell(
                                 2 -> if (!workspace.canViewReports) {
                                     HistoryScreen(
                                         records = records,
+                                        students = students,
+                                        currentUid = currentUserId,
+                                        isAdmin = workspace.canManageSchool,
+                                        isWalas = workspace.title.isWalas,
+                                        assignedClass = workspace.assignedClass,
                                         onDeleteRecord = { rec -> viewModel.deleteAttendance(rec) },
+                                        onEditRecord = { rec, dKey, tText, st, nts, onDone ->
+                                            viewModel.updateAttendance(rec, dKey, tText, st, nts, onDone)
+                                        },
+                                        onDeleteAllRecords = { list -> viewModel.deleteAttendanceBatch(list) },
+                                        onBulkRecordAttendance = { targets, dKey, tText, st, nts, onDone ->
+                                            viewModel.bulkRecordAttendance(targets, records, dKey, tText, st, nts, onDone)
+                                        },
                                         onOpenSettings = { showSettings = true }
                                     )
                                 } else if (effectiveAppMode == AppMode.ADMIN) {
@@ -637,6 +649,9 @@ private fun AuthenticatedShell(
                                         onNotify = viewModel::emitMessage,
                                         onSignOut = {
                                             signOut(credentialManager = credentialManager, scope = scope)
+                                        },
+                                        onBulkAssignExamRoom = { targets, room ->
+                                            viewModel.bulkAssignExamRoom(targets, room)
                                         }
                                     )
                                 } else {
@@ -663,6 +678,9 @@ private fun AuthenticatedShell(
                                                 notes = "Dicatat oleh ${workspace.title.label}"
                                             )
                                         },
+                                        onBulkMark = { targets, dKey, tText, st, nts, onDone ->
+                                            viewModel.bulkRecordAttendance(targets, records, dKey, tText, st, nts, onDone)
+                                        },
                                         onNotify = viewModel::emitMessage
                                     )
                                 }
@@ -676,7 +694,19 @@ private fun AuthenticatedShell(
 
                                 4 -> HistoryScreen(
                                     records = records,
+                                    students = if (workspace.canManageSchool) allStudents else students,
+                                    currentUid = currentUserId,
+                                    isAdmin = workspace.canManageSchool,
+                                    isWalas = workspace.title.isWalas,
+                                    assignedClass = workspace.assignedClass,
                                     onDeleteRecord = { rec -> viewModel.deleteAttendance(rec) },
+                                    onEditRecord = { rec, dKey, tText, st, nts, onDone ->
+                                        viewModel.updateAttendance(rec, dKey, tText, st, nts, onDone)
+                                    },
+                                    onDeleteAllRecords = { list -> viewModel.deleteAttendanceBatch(list) },
+                                    onBulkRecordAttendance = { targets, dKey, tText, st, nts, onDone ->
+                                        viewModel.bulkRecordAttendance(targets, records, dKey, tText, st, nts, onDone)
+                                    },
                                     onOpenSettings = { showSettings = true }
                                 )
                             }

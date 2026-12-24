@@ -41,7 +41,10 @@
     <string name="cd_delete_student">Hapus siswa</string>
     <string name="cd_edit_teacher">Ubah data guru</string>
     <string name="cd_delete_teacher">Hapus guru</string>
+    <string name="cd_edit_record">Ubah riwayat absensi</string>
     <string name="cd_delete_record">Hapus riwayat absensi</string>
+    <string name="cd_delete_all_records">Hapus semua riwayat yang ditampilkan</string>
+    <string name="cd_bulk_attendance">Absen manual atau massal</string>
     <string name="cd_refresh_location">Perbarui lokasi GPS</string>
     <string name="cd_center_school">Pusatkan peta ke sekolah</string>
     <string name="cd_exam_card">Lihat kartu ujian siswa</string>

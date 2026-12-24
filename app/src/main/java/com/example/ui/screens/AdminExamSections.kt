@@ -416,15 +416,24 @@ fun AdminExamSchedulesSection(
         onDone: () -> Unit
     ) -> Unit,
     onDeleteExamSchedule: (ExamSchedule) -> Unit,
-    onNotify: (String) -> Unit
+    onNotify: (String) -> Unit,
+    onSaveSettings: ((SchoolSettings) -> Unit)? = null,
+    onBulkAssignExamRoom: ((List<Student>, String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     var titleFilter by remember { mutableStateOf("Semua") }
     var classFilter by remember { mutableStateOf("Semua") }
     var roomFilter by remember { mutableStateOf("Semua") }
+    var printScope by remember { mutableStateOf("Semua Kelas") } // "Satuan", "Per Kelas", "Semua Kelas"
+    var cardsPerPage by remember { mutableStateOf(1) }
     var dateFrom by remember { mutableStateOf("") }
     var dateTo by remember { mutableStateOf("") }
     var studentQuery by remember { mutableStateOf("") }
+    var showExamConfig by remember { mutableStateOf(false) }
+    var cfgExamTitle by remember(settings.defaultExamTitle) { mutableStateOf(settings.defaultExamTitle) }
+    var cfgAcademicYear by remember(settings.academicYear) { mutableStateOf(settings.academicYear) }
+    var cfgDefaultRoom by remember(settings.defaultExamRoom) { mutableStateOf(settings.defaultExamRoom) }
+    var selectedSingleStudentId by remember { mutableStateOf<String?>(null) }
     var showForm by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ExamSchedule?>(null) }
     var deleteTarget by remember { mutableStateOf<ExamSchedule?>(null) }
@@ -434,10 +443,11 @@ fun AdminExamSchedulesSection(
         listOf("Semua") + examSchedules.map { it.examTitle }.filter { it.isNotBlank() }.distinct().sorted()
     }
     val classes = remember(availableClasses) { listOf("Semua") + availableClasses }
-    val rooms = remember(examSchedules, students) {
+    val rooms = remember(examSchedules, students, cfgDefaultRoom) {
         val fromSchedules = examSchedules.map { it.room.trim() }.filter { it.isNotEmpty() }
         val fromStudents = students.mapNotNull { it.examRoom?.trim() }.filter { it.isNotEmpty() }
-        listOf("Semua") + (fromSchedules + fromStudents).distinct().sorted()
+        val fromCfg = listOf(cfgDefaultRoom.trim()).filter { it.isNotEmpty() }
+        listOf("Semua") + (fromSchedules + fromStudents + fromCfg).distinct().sorted()
     }
 
     val hasFilter = titleFilter != "Semua" ||
@@ -459,19 +469,33 @@ fun AdminExamSchedulesSection(
             okT && okC && okR && okD
         }
     }
-    val studentsInFilter = remember(students, classFilter, roomFilter, studentQuery) {
+    val studentsInFilter = remember(students, classFilter, roomFilter, studentQuery, printScope, selectedSingleStudentId) {
         val q = studentQuery.trim().lowercase()
-        students.filter { st ->
-            val okC = classFilter == "Semua" || st.className == classFilter
+        val base = students.filter { st ->
+            val okC = when (printScope) {
+                "Semua Kelas" -> true
+                else -> classFilter == "Semua" || st.className == classFilter
+            }
             val okR = roomFilter == "Semua" || st.examRoom.isNullOrBlank() || st.examRoom.equals(roomFilter, ignoreCase = true)
             val okQ = q.isEmpty() || st.name.lowercase().contains(q) || st.nis.lowercase().contains(q) || st.nisn.orEmpty().lowercase().contains(q)
             okC && okR && okQ
         }
+        if (printScope == "Satuan") {
+            val chosen = base.firstOrNull { it.id == selectedSingleStudentId } ?: base.firstOrNull()
+            if (chosen != null) listOf(chosen) else emptyList()
+        } else base
+    }
+    val totalSheets = remember(studentsInFilter.size, cardsPerPage) {
+        if (studentsInFilter.isEmpty()) 0 else (studentsInFilter.size + cardsPerPage - 1) / cardsPerPage
     }
 
-    val batchFileName = remember(classFilter) {
-        val label = if (classFilter == "Semua") "semua_kelas" else classFilter.replace(Regex("[^A-Za-z0-9_-]"), "_")
-        "kartu_ujian_$label.html"
+    val batchFileName = remember(printScope, classFilter, studentsInFilter, cardsPerPage) {
+        val label = when {
+            printScope == "Satuan" && studentsInFilter.isNotEmpty() -> studentsInFilter.first().nis.replace(Regex("[^A-Za-z0-9_-]"), "_")
+            printScope == "Semua Kelas" || classFilter == "Semua" -> "semua_kelas"
+            else -> classFilter.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        }
+        "kartu_ujian_${label}_${cardsPerPage}perhal.html"
     }
     val exportBatchLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/html")
@@ -485,10 +509,14 @@ fun AdminExamSchedulesSection(
                     examTitleFilter = titleFilter,
                     dateFrom = dateFrom,
                     dateTo = dateTo,
-                    roomFilter = roomFilter
+                    roomFilter = roomFilter,
+                    academicYear = cfgAcademicYear,
+                    defaultRoom = cfgDefaultRoom,
+                    cardsPerPage = cardsPerPage,
+                    examTitleOverride = if (titleFilter == "Semua") cfgExamTitle else ""
                 )
                 context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(html) }
-                onNotify("Kartu Ujian HTML untuk ${studentsInFilter.size} siswa disimpan ($batchFileName).")
+                onNotify("Kartu Ujian HTML untuk ${studentsInFilter.size} siswa ($totalSheets lembar A4) disimpan.")
             } catch (e: Exception) {
                 onNotify("Gagal ekspor Kartu Ujian: ${e.localizedMessage ?: "error"}")
             }
@@ -508,16 +536,127 @@ fun AdminExamSchedulesSection(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(12.dp)
             ) {
-                Text(
-                    text = "Kartu Ujian Massal (${studentsInFilter.size} Siswa)",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                Text(
-                    text = "Berisi Kop (Logo Sekolah kiri, Yayasan kanan), Identitas Siswa, Ruang, QR & Jadwal Ujian sesuai kelas.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Cetak Kartu Ujian (${studentsInFilter.size} Siswa • $totalSheets Lembar A4)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = "${cfgExamTitle.ifBlank { "Ujian Sekolah" }} • TP ${cfgAcademicYear.ifBlank { "-" }}${if (cfgDefaultRoom.isNotBlank()) " • $cfgDefaultRoom" else ""}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                        )
+                    }
+                    TextButton(onClick = { showExamConfig = !showExamConfig }) {
+                        Text(if (showExamConfig) "Tutup" else "Atur Ujian")
+                    }
+                }
+
+                if (showExamConfig) {
+                    OutlinedTextField(
+                        value = cfgExamTitle,
+                        onValueChange = { cfgExamTitle = it.take(80) },
+                        label = { Text("Jenis Ujian (Default)") },
+                        placeholder = { Text("Mis. PAS Ganjil / PTS / US") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = cfgAcademicYear,
+                            onValueChange = { cfgAcademicYear = it.take(30) },
+                            label = { Text("Tahun Pelajaran") },
+                            placeholder = { Text("2026/2027") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = cfgDefaultRoom,
+                            onValueChange = { cfgDefaultRoom = it.take(40) },
+                            label = { Text("Ruang Default") },
+                            placeholder = { Text("Ruang 01") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        if (onSaveSettings != null) {
+                            Button(
+                                onClick = {
+                                    onSaveSettings(
+                                        settings.copy(
+                                            defaultExamTitle = cfgExamTitle.trim(),
+                                            academicYear = cfgAcademicYear.trim(),
+                                            defaultExamRoom = cfgDefaultRoom.trim()
+                                        )
+                                    )
+                                },
+                                enabled = !isBusy,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f).height(48.dp)
+                            ) {
+                                Text("Simpan Pengaturan", maxLines = 1, softWrap = false)
+                            }
+                        }
+                        if (onBulkAssignExamRoom != null) {
+                            OutlinedButton(
+                                onClick = { onBulkAssignExamRoom(studentsInFilter, cfgDefaultRoom.trim()) },
+                                enabled = !isBusy && studentsInFilter.isNotEmpty() && cfgDefaultRoom.isNotBlank(),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f).height(48.dp)
+                            ) {
+                                Text("Atur Ruang (${studentsInFilter.size})", maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                }
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(listOf("Satuan", "Per Kelas", "Semua Kelas")) { sc ->
+                        FilterChip(
+                            selected = printScope == sc,
+                            onClick = {
+                                printScope = sc
+                                if (sc == "Per Kelas" && classFilter == "Semua" && availableClasses.isNotEmpty()) {
+                                    classFilter = availableClasses.first()
+                                }
+                            },
+                            label = { Text(sc, maxLines = 1, softWrap = false) }
+                        )
+                    }
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(listOf(1, 2, 3)) { n ->
+                        FilterChip(
+                            selected = cardsPerPage == n,
+                            onClick = { cardsPerPage = n },
+                            label = { Text("$n Kartu / Kertas", maxLines = 1, softWrap = false) }
+                        )
+                    }
+                }
+                if (printScope == "Satuan" && students.isNotEmpty()) {
+                    val quickList = students.filter {
+                        val q = studentQuery.trim().lowercase()
+                        (classFilter == "Semua" || it.className == classFilter) &&
+                            (q.isEmpty() || it.name.lowercase().contains(q) || it.nis.lowercase().contains(q))
+                    }.take(15)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(quickList, key = { it.id }) { stu ->
+                            FilterChip(
+                                selected = selectedSingleStudentId == stu.id || (selectedSingleStudentId == null && stu == quickList.firstOrNull()),
+                                onClick = { selectedSingleStudentId = stu.id },
+                                label = { Text("${stu.name} (${stu.nis})", maxLines = 1, softWrap = false) }
+                            )
+                        }
+                    }
+                }
+
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = { exportBatchLauncher.launch(batchFileName) },
@@ -527,7 +666,7 @@ fun AdminExamSchedulesSection(
                     ) {
                         Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Unduh HTML", maxLines = 1, softWrap = false)
+                        Text("Unduh ($cardsPerPage/Kertas)", maxLines = 1, softWrap = false)
                     }
                     OutlinedButton(
                         onClick = { previewStudent = studentsInFilter.firstOrNull() },

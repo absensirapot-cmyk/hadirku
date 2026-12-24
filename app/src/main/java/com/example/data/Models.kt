@@ -101,6 +101,9 @@ data class SchoolSettings(
     val homeBannerNote: String = "",
     val homeBannerUrl: String = "",
     val loginBannerUrl: String = "",
+    val academicYear: String = "2026/2027",
+    val defaultExamTitle: String = "PAS Ganjil",
+    val defaultExamRoom: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {

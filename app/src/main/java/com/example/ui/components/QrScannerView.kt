@@ -68,6 +68,7 @@ import java.util.concurrent.Executors
 @Composable
 fun QrScannerView(
     onQrDetected: (String) -> Unit,
+    useFrontCamera: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -167,9 +168,14 @@ fun QrScannerView(
                                     }
                                 }
                             cameraProvider.unbindAll()
+                            val selector = if (useFrontCamera) {
+                                CameraSelector.DEFAULT_FRONT_CAMERA
+                            } else {
+                                CameraSelector.DEFAULT_BACK_CAMERA
+                            }
                             cameraRef = cameraProvider.bindToLifecycle(
                                 lifecycleOwner,
-                                CameraSelector.DEFAULT_BACK_CAMERA,
+                                selector,
                                 preview,
                                 analysis
                             )

@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import com.example.R
+import com.example.util.QrAndGeoUtils
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -85,6 +86,67 @@ class AttendanceRepository(
 
     private fun schoolCodeDoc(code: String) =
         db.collection("schoolCodes").document(code.trim().uppercase())
+
+    private fun emailInviteDoc(email: String) =
+        db.collection("emailInvites").document(QrAndGeoUtils.emailInviteId(email))
+
+    private fun normalizedSchoolCode(raw: String): String {
+        val clean = raw.trim().uppercase()
+        return if (clean.length in 4..16 && clean.matches(Regex("^[A-Z0-9]+$"))) clean else "AUTO"
+    }
+
+    private suspend fun upsertEmailInvite(
+        ownerId: String,
+        schoolCode: String,
+        schoolName: String,
+        email: String,
+        role: String,
+        title: OfficerTitle,
+        displayName: String,
+        officerId: String? = null,
+        studentId: String? = null,
+        studentNis: String? = null,
+        assignedClass: String? = null,
+        active: Boolean = true
+    ) {
+        val cleanEmail = email.trim().lowercase().take(100)
+        if (!cleanEmail.contains("@") || cleanEmail.length < 5) return
+        val docRef = emailInviteDoc(cleanEmail)
+        val safeCode = normalizedSchoolCode(schoolCode)
+        val safeSchoolName = schoolName.trim().take(100).ifBlank { "Sekolah HadirKu" }
+        val safeName = displayName.trim().take(80).ifBlank { "Pengguna" }
+        val existing = runCatching { docRef.get().await() }.getOrNull()
+        @Suppress("UNCHECKED_CAST")
+        val payload = mutableMapOf<String, Any?>(
+            "ownerId" to ownerId,
+            "schoolCode" to safeCode,
+            "schoolName" to safeSchoolName,
+            "email" to cleanEmail,
+            "role" to role,
+            "title" to title.name,
+            "displayName" to safeName,
+            "officerId" to officerId?.takeIf { it.isNotBlank() },
+            "studentId" to studentId?.takeIf { it.isNotBlank() },
+            "studentNis" to studentNis?.trim()?.take(30)?.ifBlank { null },
+            "assignedClass" to assignedClass?.trim()?.take(40)?.ifBlank { null },
+            "active" to active,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        ).filterValues { it != null } as Map<String, Any>
+        runCatching {
+            if (existing?.exists() == true) {
+                docRef.update(payload - "createdAt" - "ownerId").await()
+            } else {
+                docRef.set(payload).await()
+            }
+        }
+    }
+
+    private suspend fun deleteEmailInvite(email: String?) {
+        val clean = email?.trim()?.lowercase().orEmpty()
+        if (!clean.contains("@") || clean.length < 5) return
+        runCatching { emailInviteDoc(clean).delete().await() }
+    }
 
     private fun generateRandomSchoolCode(): String {
         val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -456,6 +518,9 @@ class AttendanceRepository(
         faceEnrolled: Boolean = false,
         examRoom: String? = null,
         examNumber: String? = null,
+        linkedEmail: String? = null,
+        schoolCode: String = "",
+        schoolName: String = "Sekolah HadirKu",
         ownerId: String = requireUserId()
     ): Result<String> {
         var docPath = "users/$ownerId/students"
@@ -469,6 +534,8 @@ class AttendanceRepository(
             val cleanQr = qrCode.trim().take(80).ifBlank { cleanNis }
             val cleanExamRoom = examRoom?.trim()?.take(40)?.ifBlank { null }
             val cleanExamNumber = examNumber?.trim()?.take(40)?.ifBlank { null }
+            val cleanEmail = linkedEmail?.trim()?.lowercase()?.take(100)
+                ?.takeIf { it.contains("@") && it.length >= 5 }
 
             require(cleanNis.isNotEmpty()) { "NIPD / NIS wajib diisi." }
             require(cleanName.length >= 2) { "Nama siswa minimal 2 karakter." }
@@ -488,6 +555,8 @@ class AttendanceRepository(
                 "faceEnrolled" to faceEnrolled,
                 "examRoom" to cleanExamRoom,
                 "examNumber" to cleanExamNumber,
+                "linkedEmail" to cleanEmail,
+                "linkedUid" to if (cleanEmail != null) "" else null,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             ).filterValues { it != null } as Map<String, Any>
@@ -506,6 +575,21 @@ class AttendanceRepository(
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
+            }
+            if (cleanEmail != null) {
+                upsertEmailInvite(
+                    ownerId = uid,
+                    schoolCode = schoolCode,
+                    schoolName = schoolName,
+                    email = cleanEmail,
+                    role = "STUDENT",
+                    title = OfficerTitle.SISWA,
+                    displayName = cleanName,
+                    studentId = docRef.id,
+                    studentNis = cleanNis,
+                    assignedClass = cleanClass,
+                    active = true
+                )
             }
             Result.success(docRef.id)
         } catch (e: CancellationException) {
@@ -526,6 +610,11 @@ class AttendanceRepository(
         faceEnrolled: Boolean,
         examRoom: String? = null,
         examNumber: String? = null,
+        linkedEmail: String? = null,
+        previousLinkedEmail: String? = null,
+        hasLinkedUid: Boolean = false,
+        schoolCode: String = "",
+        schoolName: String = "Sekolah HadirKu",
         ownerId: String = requireUserId()
     ): Result<Unit> {
         var docPath = "users/$ownerId/students/$studentId"
@@ -540,6 +629,9 @@ class AttendanceRepository(
             val cleanQr = qrCode.trim().take(80).ifBlank { cleanNis }
             val cleanExamRoom = examRoom?.trim()?.take(40).orEmpty()
             val cleanExamNumber = examNumber?.trim()?.take(40).orEmpty()
+            val cleanEmail = linkedEmail?.trim()?.lowercase()?.take(100)
+                ?.takeIf { it.contains("@") && it.length >= 5 }
+            val prevEmail = previousLinkedEmail?.trim()?.lowercase()?.takeIf { it.contains("@") }
 
             require(cleanNis.isNotEmpty()) { "NIPD / NIS wajib diisi." }
             require(cleanName.length >= 2) { "Nama siswa minimal 2 karakter." }
@@ -559,6 +651,10 @@ class AttendanceRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             if (cleanNisn != null) updateMap["nisn"] = cleanNisn
+            if (!hasLinkedUid && linkedEmail != null) {
+                updateMap["linkedEmail"] = cleanEmail.orEmpty()
+                updateMap["linkedUid"] = ""
+            }
             @Suppress("UNCHECKED_CAST")
             docRef.update(updateMap.filterValues { it != null } as Map<String, Any>).await()
             if (!cleanNisn.isNullOrBlank()) {
@@ -580,6 +676,26 @@ class AttendanceRepository(
                     regRef.set(regData).await()
                 }
             }
+            if (!hasLinkedUid && linkedEmail != null) {
+                if (prevEmail != null && prevEmail != cleanEmail) {
+                    deleteEmailInvite(prevEmail)
+                }
+                if (cleanEmail != null) {
+                    upsertEmailInvite(
+                        ownerId = uid,
+                        schoolCode = schoolCode,
+                        schoolName = schoolName,
+                        email = cleanEmail,
+                        role = "STUDENT",
+                        title = OfficerTitle.SISWA,
+                        displayName = cleanName,
+                        studentId = studentId,
+                        studentNis = cleanNis,
+                        assignedClass = cleanClass,
+                        active = true
+                    )
+                }
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -591,7 +707,9 @@ class AttendanceRepository(
 
     suspend fun importStudentsBatch(
         rows: List<StudentSeedRow>,
-        ownerId: String = requireUserId()
+        ownerId: String = requireUserId(),
+        schoolCode: String = "",
+        schoolName: String = "Sekolah HadirKu"
     ): Result<Int> {
         var colPath = "users/$ownerId/students"
         return try {
@@ -605,6 +723,7 @@ class AttendanceRepository(
             val existingByNis = existingSnap.documents.associateBy { it.getString("nis") ?: "" }
 
             var written = 0
+            val pendingEmailInvites = mutableListOf<Triple<StudentSeedRow, String, String>>()
             rows.chunked(170).forEach { chunk ->
                 val batch = db.batch()
                 val regCol = studentRegistryCollection(uid)
@@ -613,12 +732,15 @@ class AttendanceRepository(
                     val cleanNisn = row.nisn.trim().take(30).ifBlank { null }
                     val cleanName = row.name.trim().take(80)
                     val cleanClass = row.className.trim().take(40)
+                    val cleanEmail = row.email?.trim()?.lowercase()?.take(100)
+                        ?.takeIf { it.contains("@") && it.length >= 5 }
                     if (cleanNis.isEmpty() || cleanName.length < 2 || cleanClass.isEmpty()) return@forEach
 
                     val existingDoc = existingByNis[cleanNis]
                     val targetStudentId: String
                     if (existingDoc != null) {
                         targetStudentId = existingDoc.id
+                        val existingLinkedUid = existingDoc.getString("linkedUid").orEmpty()
                         val updateData = mutableMapOf<String, Any>(
                             "nis" to cleanNis,
                             "name" to cleanName,
@@ -627,6 +749,11 @@ class AttendanceRepository(
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                         if (cleanNisn != null) updateData["nisn"] = cleanNisn
+                        if (cleanEmail != null && existingLinkedUid.isBlank()) {
+                            updateData["linkedEmail"] = cleanEmail
+                            updateData["linkedUid"] = ""
+                            pendingEmailInvites.add(Triple(row, targetStudentId, cleanEmail))
+                        }
                         batch.update(existingDoc.reference, updateData)
                     } else {
                         val docRef = col.document(sanitizeDocId("stu", cleanNis))
@@ -640,10 +767,15 @@ class AttendanceRepository(
                             "className" to cleanClass,
                             "qrCode" to cleanNis,
                             "faceEnrolled" to false,
+                            "linkedEmail" to cleanEmail,
+                            "linkedUid" to if (cleanEmail != null) "" else null,
                             "createdAt" to FieldValue.serverTimestamp(),
                             "updatedAt" to FieldValue.serverTimestamp()
                         ).filterValues { it != null } as Map<String, Any>
                         batch.set(docRef, createData)
+                        if (cleanEmail != null) {
+                            pendingEmailInvites.add(Triple(row, targetStudentId, cleanEmail))
+                        }
                     }
                     if (!cleanNisn.isNullOrBlank()) {
                         val regRef = regCol.document(studentRegistryKey(cleanNis, cleanNisn))
@@ -664,6 +796,21 @@ class AttendanceRepository(
                     written++
                 }
                 batch.commit().await()
+            }
+            pendingEmailInvites.forEach { (row, stuId, email) ->
+                upsertEmailInvite(
+                    ownerId = uid,
+                    schoolCode = schoolCode,
+                    schoolName = schoolName,
+                    email = email,
+                    role = "STUDENT",
+                    title = OfficerTitle.SISWA,
+                    displayName = row.name,
+                    studentId = stuId,
+                    studentNis = row.nipd,
+                    assignedClass = row.className,
+                    active = true
+                )
             }
             Result.success(written)
         } catch (e: CancellationException) {
@@ -1202,7 +1349,9 @@ class AttendanceRepository(
         title: OfficerTitle,
         assignedClass: String?,
         studentId: String?,
-        ownerId: String = requireUserId()
+        ownerId: String = requireUserId(),
+        schoolCode: String = "",
+        schoolName: String = "Sekolah HadirKu"
     ): Result<String> {
         var docPath = "users/$ownerId/officers"
         return try {
@@ -1245,6 +1394,18 @@ class AttendanceRepository(
                 ).filterValues { it != null } as Map<String, Any>
                 docRef.set(payload).await()
             }
+            upsertEmailInvite(
+                ownerId = ownerId,
+                schoolCode = schoolCode,
+                schoolName = schoolName,
+                email = cleanEmail,
+                role = "OFFICER",
+                title = title,
+                displayName = cleanName,
+                officerId = docRef.id,
+                assignedClass = cleanClass,
+                active = true
+            )
             Result.success(docRef.id)
         } catch (e: CancellationException) {
             throw e
@@ -1254,19 +1415,60 @@ class AttendanceRepository(
         }
     }
 
+    suspend fun bulkAddOfficers(
+        rows: List<OfficerSeedRow>,
+        ownerId: String = requireUserId(),
+        schoolCode: String = "",
+        schoolName: String = "Sekolah HadirKu"
+    ): Result<Int> {
+        return try {
+            requireUserId()
+            var count = 0
+            rows.forEach { row ->
+                val res = addOfficer(
+                    name = row.name,
+                    email = row.email,
+                    title = row.title,
+                    assignedClass = row.assignedClass,
+                    studentId = null,
+                    ownerId = ownerId,
+                    schoolCode = schoolCode,
+                    schoolName = schoolName
+                )
+                if (res.isSuccess) count++
+            }
+            Result.success(count)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun toggleOfficerActive(
-        officerId: String,
+        officer: Officer,
         active: Boolean,
         ownerId: String = requireUserId()
     ): Result<Unit> {
         return try {
             requireUserId()
-            officersCollection(ownerId).document(officerId).update(
+            officersCollection(ownerId).document(officer.id).update(
                 mapOf(
                     "active" to active,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            runCatching {
+                val invRef = emailInviteDoc(officer.email)
+                if (invRef.get().await().exists()) {
+                    invRef.update(
+                        mapOf(
+                            "active" to active,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1276,13 +1478,244 @@ class AttendanceRepository(
     }
 
     suspend fun deleteOfficer(
-        officerId: String,
+        officer: Officer,
         ownerId: String = requireUserId()
     ): Result<Unit> {
         return try {
             requireUserId()
-            officersCollection(ownerId).document(officerId).delete().await()
+            officersCollection(ownerId).document(officer.id).delete().await()
+            deleteEmailInvite(officer.email)
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun bulkPrelinkStudentEmails(
+        rows: List<StudentEmailSeedRow>,
+        students: List<Student>,
+        ownerId: String = requireUserId(),
+        schoolCode: String = "",
+        schoolName: String = "Sekolah HadirKu"
+    ): Result<Int> {
+        return try {
+            requireUserId()
+            val byNipd = students.associateBy { it.nis.trim().lowercase() }
+            var linked = 0
+            rows.forEach { row ->
+                val student = byNipd[row.nipd.trim().lowercase()] ?: return@forEach
+                if (!student.linkedUid.isNullOrBlank()) return@forEach
+                val cleanEmail = row.email.trim().lowercase().take(100)
+                if (!cleanEmail.contains("@") || cleanEmail.length < 5) return@forEach
+                val prevEmail = student.linkedEmail?.trim()?.lowercase()
+                if (!prevEmail.isNullOrBlank() && prevEmail != cleanEmail) {
+                    deleteEmailInvite(prevEmail)
+                }
+                studentsCollection(ownerId).document(student.id).update(
+                    mapOf(
+                        "linkedEmail" to cleanEmail,
+                        "linkedUid" to "",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+                upsertEmailInvite(
+                    ownerId = ownerId,
+                    schoolCode = schoolCode,
+                    schoolName = schoolName,
+                    email = cleanEmail,
+                    role = "STUDENT",
+                    title = OfficerTitle.SISWA,
+                    displayName = student.name,
+                    studentId = student.id,
+                    studentNis = student.nis,
+                    assignedClass = student.className,
+                    active = true
+                )
+                linked++
+            }
+            Result.success(linked)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun hasOwnSchoolData(uid: String): Boolean {
+        return try {
+            if (settingsDoc(uid).get().await().exists()) return true
+            if (!studentsCollection(uid).limit(1).get().await().isEmpty) return true
+            if (!officersCollection(uid).limit(1).get().await().isEmpty) return true
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun autoJoinByRegisteredEmail(
+        forceManualCheck: Boolean = false
+    ): Result<WorkspaceProfile?> {
+        return try {
+            val uid = requireUserId()
+            val myEmail = auth.currentUser?.email?.trim()?.lowercase().orEmpty()
+            if (!myEmail.contains("@") || myEmail.length < 5) {
+                return Result.success(null)
+            }
+            if (!forceManualCheck) {
+                val existingProf = runCatching { profileDoc(uid).get().await() }.getOrNull()
+                if (existingProf?.exists() == true) {
+                    return Result.success(null)
+                }
+                if (hasOwnSchoolData(uid)) {
+                    return Result.success(null)
+                }
+            }
+
+            val inviteId = QrAndGeoUtils.emailInviteId(myEmail)
+            val inviteSnap = emailInviteDoc(myEmail).get().await()
+            if (!inviteSnap.exists() || inviteSnap.getBoolean("active") != true) {
+                return Result.success(null)
+            }
+            val ownerId = inviteSnap.getString("ownerId")?.takeIf { it.isNotBlank() }
+                ?: return Result.success(null)
+            if (ownerId == uid) return Result.success(null)
+
+            val role = inviteSnap.getString("role").orEmpty()
+            val titleRaw = inviteSnap.getString("title") ?: OfficerTitle.PENGURUS.name
+            val code = normalizedSchoolCode(inviteSnap.getString("schoolCode").orEmpty())
+            val displayName = inviteSnap.getString("displayName")
+                ?: (auth.currentUser?.displayName ?: "Pengguna")
+            val assignedClass = inviteSnap.getString("assignedClass")?.ifBlank { null }
+
+            if (role == "STUDENT") {
+                val studentId = inviteSnap.getString("studentId")?.takeIf { it.isNotBlank() }
+                    ?: return Result.success(null)
+                val studentNis = inviteSnap.getString("studentNis").orEmpty()
+                val existingMember = studentMembersCollection(ownerId).document(uid).get().await()
+                if (!existingMember.exists()) {
+                    val batch = db.batch()
+                    val memberRef = studentMembersCollection(ownerId).document(uid)
+                    val studentRef = studentsCollection(ownerId).document(studentId)
+                    batch.set(
+                        memberRef,
+                        mapOf(
+                            "ownerId" to ownerId,
+                            "memberUid" to uid,
+                            "regKey" to inviteId,
+                            "studentId" to studentId,
+                            "nis" to studentNis.take(30).ifBlank { "-" },
+                            "name" to displayName.take(80),
+                            "className" to (assignedClass ?: "-").take(40),
+                            "email" to myEmail,
+                            "active" to true,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    batch.update(
+                        studentRef,
+                        mapOf(
+                            "linkedUid" to uid,
+                            "linkedEmail" to myEmail,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    batch.commit().await()
+                }
+
+                val profileRef = profileDoc(uid)
+                val profileData = mutableMapOf<String, Any>(
+                    "userId" to uid,
+                    "activeOwnerId" to ownerId,
+                    "schoolCode" to code,
+                    "officerId" to "student_$uid".take(100),
+                    "officerName" to displayName.take(80),
+                    "title" to OfficerTitle.SISWA.name,
+                    "assignedClass" to (assignedClass ?: "").take(40),
+                    "studentId" to studentId,
+                    "studentNis" to studentNis.take(30),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (profileRef.get().await().exists()) {
+                    profileRef.update(profileData - "createdAt").await()
+                } else {
+                    profileRef.set(profileData).await()
+                }
+                return Result.success(
+                    WorkspaceProfile(
+                        userId = uid,
+                        activeOwnerId = ownerId,
+                        schoolCode = code,
+                        officerId = "student_$uid".take(100),
+                        officerName = displayName,
+                        title = OfficerTitle.SISWA.name,
+                        assignedClass = assignedClass,
+                        studentId = studentId,
+                        studentNis = studentNis
+                    )
+                )
+            } else {
+                val officerId = inviteSnap.getString("officerId")?.takeIf { it.isNotBlank() }
+                    ?: sanitizeDocId("off", myEmail)
+                val offSnap = officersCollection(ownerId).document(officerId).get().await()
+                if (!offSnap.exists() || offSnap.getBoolean("active") != true) {
+                    return Result.success(null)
+                }
+                val effTitle = offSnap.getString("title") ?: titleRaw
+                val effClass = offSnap.getString("assignedClass")?.ifBlank { null }
+                val effName = offSnap.getString("name") ?: displayName
+
+                val memberRef = membersCollection(ownerId).document(uid)
+                if (!memberRef.get().await().exists()) {
+                    @Suppress("UNCHECKED_CAST")
+                    val memberData = mutableMapOf<String, Any?>(
+                        "ownerId" to ownerId,
+                        "memberUid" to uid,
+                        "officerId" to officerId,
+                        "email" to myEmail,
+                        "name" to effName.take(80),
+                        "title" to effTitle,
+                        "assignedClass" to effClass,
+                        "active" to true,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ).filterValues { it != null } as Map<String, Any>
+                    memberRef.set(memberData).await()
+                }
+
+                val profileRef = profileDoc(uid)
+                @Suppress("UNCHECKED_CAST")
+                val profileData = mutableMapOf<String, Any?>(
+                    "userId" to uid,
+                    "activeOwnerId" to ownerId,
+                    "schoolCode" to code,
+                    "officerId" to officerId,
+                    "officerName" to effName.take(80),
+                    "title" to effTitle,
+                    "assignedClass" to effClass,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null } as Map<String, Any>
+                if (profileRef.get().await().exists()) {
+                    profileRef.update(profileData - "createdAt").await()
+                } else {
+                    profileRef.set(profileData).await()
+                }
+                return Result.success(
+                    WorkspaceProfile(
+                        userId = uid,
+                        activeOwnerId = ownerId,
+                        schoolCode = code,
+                        officerId = officerId,
+                        officerName = effName,
+                        title = effTitle,
+                        assignedClass = effClass
+                    )
+                )
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1566,6 +1999,7 @@ class AttendanceRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            deleteEmailInvite(student.linkedEmail)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

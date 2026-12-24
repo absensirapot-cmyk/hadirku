@@ -99,6 +99,7 @@ fun CheckInScreen(
         onDone: () -> Unit
     ) -> Unit,
     onOpenStudents: () -> Unit,
+    onOpenKiosk: (() -> Unit)? = null,
     assignedClassFilter: String? = null,
     modifier: Modifier = Modifier
 ) {
@@ -174,19 +175,42 @@ fun CheckInScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            OutlinedButton(
-                onClick = { showManualDialog = true },
-                enabled = students.isNotEmpty(),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.testTag("manual_status_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.EditNote,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(4.dp))
-                Text("Izin")
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (onOpenKiosk != null) {
+                    OutlinedButton(
+                        onClick = onOpenKiosk,
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("checkin_open_kiosk_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.QrCodeScanner,
+                            contentDescription = "Mode Kios",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Kios")
+                    }
+                }
+                OutlinedButton(
+                    onClick = { showManualDialog = true },
+                    enabled = students.isNotEmpty(),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("manual_status_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.EditNote,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("Izin")
+                }
             }
         }
 

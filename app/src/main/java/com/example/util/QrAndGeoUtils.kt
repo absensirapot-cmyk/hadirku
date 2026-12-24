@@ -182,6 +182,43 @@ object QrAndGeoUtils {
         }
     }
 
+    private const val PREFS_AUTOJOIN = "hadirku_autojoin"
+
+    fun emailInviteId(rawEmail: String): String {
+        val clean = rawEmail.trim().lowercase(Locale.US)
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(clean.toByteArray(Charsets.UTF_8))
+        val hex = buildString(digest.size * 2) {
+            for (b in digest) {
+                val v = b.toInt() and 0xFF
+                append("0123456789abcdef"[v ushr 4])
+                append("0123456789abcdef"[v and 0x0F])
+            }
+        }
+        return "em_${hex.take(40)}"
+    }
+
+    fun saveAutoJoinDismissed(context: Context, uid: String, dismissed: Boolean) {
+        if (uid.isBlank()) return
+        try {
+            context.getSharedPreferences(PREFS_AUTOJOIN, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("dismissed_$uid", dismissed)
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun isAutoJoinDismissed(context: Context, uid: String): Boolean {
+        if (uid.isBlank()) return false
+        return try {
+            context.getSharedPreferences(PREFS_AUTOJOIN, Context.MODE_PRIVATE)
+                .getBoolean("dismissed_$uid", false)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun generatePrintableQrCardBitmap(
         studentName: String,
         nipd: String,

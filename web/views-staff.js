@@ -67,7 +67,7 @@ export function AttendanceTable({ records, canDelete, currentUid, isAdmin, onDel
   `;
 }
 
-export function HomeView({ ws, settings, students, records, locationState, onNavigate, onOpenJoin }) {
+export function HomeView({ ws, settings, students, records, locationState, onNavigate, onOpenJoin, onOpenKiosk }) {
   const today = todayKey();
   const todayRecs = useMemo(() => records.filter((r) => r.dateKey === today), [records, today]);
   const hadir = todayRecs.filter((r) => r.status === "HADIR").length;
@@ -135,6 +135,7 @@ export function HomeView({ ws, settings, students, records, locationState, onNav
       <div className="card">
         <div className="btn-row">
           <button className="btn" onClick=${() => onNavigate("checkin")}>Mulai Absensi (QR / Peta / Wajah)</button>
+          ${onOpenKiosk && html`<button className="btn soft" onClick=${onOpenKiosk}>Mode Kios (Absen Cepat)</button>`}
           ${ws.isOwner && html`<button className="btn outline" onClick=${onOpenJoin}>Gabung Sekolah (Petugas / Siswa)</button>`}
           ${ws.canViewReports && html`<button className="btn soft" onClick=${() => onNavigate("reports")}>Lihat Laporan & Persentase</button>`}
           <span className=${`pill ${locationState.withinRadius ? "ok" : ""}`}>

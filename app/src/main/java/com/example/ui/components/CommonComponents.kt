@@ -694,7 +694,8 @@ fun StudentFormDialog(
         className: String,
         qrCode: String,
         examRoom: String?,
-        examNumber: String?
+        examNumber: String?,
+        linkedEmail: String?
     ) -> Unit
 ) {
     var nis by remember(initialStudent) { mutableStateOf(initialStudent?.nis ?: "") }
@@ -708,6 +709,8 @@ fun StudentFormDialog(
     }
     var examNumber by remember(initialStudent) { mutableStateOf(initialStudent?.examNumber ?: "") }
     var examRoom by remember(initialStudent) { mutableStateOf(initialStudent?.examRoom ?: "") }
+    var linkedEmail by remember(initialStudent) { mutableStateOf(initialStudent?.linkedEmail ?: "") }
+    val alreadyClaimed = !initialStudent?.linkedUid.isNullOrBlank()
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
@@ -760,6 +763,28 @@ fun StudentFormDialog(
                         .testTag("student_class_input")
                 )
                 OutlinedTextField(
+                    value = linkedEmail,
+                    onValueChange = { if (!alreadyClaimed) { linkedEmail = it.take(100); errorMsg = null } },
+                    enabled = !alreadyClaimed,
+                    label = {
+                        Text(
+                            if (alreadyClaimed) "Email Google (Sudah Tertaut)"
+                            else "Email Google Siswa (Auto-Login, opsional)"
+                        )
+                    },
+                    placeholder = { Text("siswa@gmail.com") },
+                    supportingText = {
+                        Text(
+                            if (alreadyClaimed) "Untuk mengganti email, gunakan tombol Reset Tautan."
+                            else "Siswa langsung masuk ke Portal Siswa saat login dengan email ini."
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("student_email_input")
+                )
+                OutlinedTextField(
                     value = qrCode,
                     onValueChange = { qrCode = it; errorMsg = null },
                     label = { Text("Kode QR (otomatis NIPD)") },
@@ -808,11 +833,14 @@ fun StudentFormDialog(
                     val cleanQr = qrCode.trim().ifBlank { cleanNis }
                     val cleanExamRoom = examRoom.trim().ifBlank { null }
                     val cleanExamNumber = examNumber.trim().ifBlank { null }
+                    val cleanEmailRaw = linkedEmail.trim().lowercase()
                     when {
                         cleanNis.isEmpty() -> errorMsg = "NIPD / NIS wajib diisi."
                         cleanName.length < 2 -> errorMsg = "Nama siswa minimal 2 karakter."
                         cleanClass.isEmpty() -> errorMsg = "Kelas wajib diisi."
                         cleanQr.length < 3 -> errorMsg = "Kode QR minimal 3 karakter."
+                        !alreadyClaimed && cleanEmailRaw.isNotEmpty() && !cleanEmailRaw.contains("@") ->
+                            errorMsg = "Format email Google siswa tidak valid."
                         else -> onSave(
                             cleanNis,
                             cleanNisn,
@@ -820,7 +848,8 @@ fun StudentFormDialog(
                             cleanClass,
                             cleanQr,
                             cleanExamRoom,
-                            cleanExamNumber
+                            cleanExamNumber,
+                            if (alreadyClaimed) null else cleanEmailRaw
                         )
                     }
                 },

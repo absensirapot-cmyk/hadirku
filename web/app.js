@@ -5,12 +5,17 @@ import {
   DEFAULT_META,
   DEFAULT_SETTINGS,
   TITLE_LABELS,
+  autoJoinByEmail,
+  bulkPrelinkStudentEmails,
+  bulkSaveOfficers,
   clearLocalConfig,
   computeWorkspace,
   deleteEntity,
+  deleteOfficer,
   importStudentsBatch,
   importTeachersBatch,
   initFirebaseServices,
+  isAutoJoinDismissed,
   joinAsOfficer,
   joinAsStudent,
   leaveSchool,
@@ -25,6 +30,7 @@ import {
   saveLoginBrandingCache,
   saveOfficer,
   saveSchoolSettings,
+  setAutoJoinDismissed,
   subscribeProfile,
   subscribeWorkspace,
   toggleOfficerActive,
@@ -40,6 +46,7 @@ import { calculateDistanceMeters, resolveFontStack, safeLogoSrc } from "./qr-csv
 import { AdminView } from "./views-admin.js";
 import { CheckInView } from "./views-checkin.js";
 import { ExamCardModal } from "./views-exam.js";
+import { KioskView } from "./views-kiosk.js";
 import { HistoryView, HomeView, ReportsView, WalasView } from "./views-staff.js";
 import { StudentPortal } from "./views-student.js";
 
@@ -65,10 +72,12 @@ function App() {
   const [selectedClass, setSelectedClass] = useState(DISTINCT_CLASSES[0]);
   const [busy, setBusy] = useState(false);
   const [showJoin, setShowJoin] = useState(false);
+  const [showKiosk, setShowKiosk] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [qrStudent, setQrStudent] = useState(null);
   const [examCardTarget, setExamCardTarget] = useState(null);
   const [toastMsg, setToastMsg] = useState("");
+  const autoJoinTriedUid = useRef("");
   const [locationState, setLocationState] = useState({
     lat: null,
     lon: null,
@@ -112,6 +121,8 @@ function App() {
       setOwnStudent(null);
       setOwnAttendance([]);
       setExamCardTarget(null);
+      setShowKiosk(false);
+      autoJoinTriedUid.current = "";
       setTab("home");
     });
   }, [configReady]);
@@ -120,7 +131,19 @@ function App() {
     if (!configReady || !user) return;
     return subscribeProfile(
       user.uid,
-      (p) => setProfile(p),
+      (p) => {
+        setProfile(p);
+        if (!p && autoJoinTriedUid.current !== user.uid && !isAutoJoinDismissed(user.uid)) {
+          autoJoinTriedUid.current = user.uid;
+          autoJoinByEmail(user, false)
+            .then((res) => {
+              if (res) {
+                notify(`Terhubung otomatis sebagai ${TITLE_LABELS[res.title] || res.title} di ${res.schoolName}.`);
+              }
+            })
+            .catch(() => {});
+        }
+      },
       (err) => {
         console.warn("profile err", err);
         setProfile(null);
@@ -257,7 +280,10 @@ function App() {
               <div className="auth-pill">Peta GPS</div>
               <div className="auth-pill">Wajah</div>
             </div>
-            <button className="btn full" onClick=${() => runBusy(loginWithGoogle)}>Masuk dengan Google</button>
+            <button className="btn full" onClick=${() => runBusy(async () => {
+              await loginWithGoogle();
+              if (user?.uid) setAutoJoinDismissed(user.uid, false);
+            })}>Masuk dengan Google</button>
             <div style=${{ marginTop: 12, textAlign: "center" }}>
               <button className="btn outline sm" onClick=${() => { clearLocalConfig(); location.reload(); }}>Ubah Konfigurasi Firebase</button>
             </div>
@@ -294,6 +320,34 @@ function App() {
 
   const activeTab = navItems.some((n) => n.id === tab) ? tab : "home";
 
+  if (showKiosk && !ws.isStudentPortal) {
+    return html`
+      <div>
+        <${KioskView}
+          settings=${settings}
+          students=${visibleStudents}
+          records=${visibleRecords}
+          locationState=${locationState}
+          onRecordKiosk=${async (student, status, loc) => {
+            await recordAttendance(ws, user, student, {
+              status,
+              method: "QR",
+              qrVerified: true,
+              locationVerified: Boolean(loc?.withinRadius),
+              faceVerified: false,
+              latitude: loc?.lat ?? undefined,
+              longitude: loc?.lon ?? undefined,
+              distanceMeters: loc?.distanceMeters ?? undefined,
+              notes: "Mode Kios QR"
+            });
+          }}
+          onExit=${() => setShowKiosk(false)}
+        />
+        ${toastMsg && html`<div className="toast" role="status">${toastMsg}</div>`}
+      </div>
+    `;
+  }
+
   return html`
     <div className="app-shell">
       <aside className="sidebar">
@@ -326,7 +380,7 @@ function App() {
           </div>
           ${ws.isOwner
             ? html`<button className="btn soft sm" onClick=${() => setShowJoin(true)}>Gabung Sekolah</button>`
-            : html`<button className="btn outline sm" onClick=${() => runBusy(() => leaveSchool(user, ws), "Keluar dari sekolah.")}>Keluar dari Sekolah</button>`}
+            : html`<button className="btn outline sm" onClick=${() => runBusy(async () => { setAutoJoinDismissed(user.uid, true); await leaveSchool(user, ws); }, "Keluar dari sekolah.")}>Keluar dari Sekolah</button>`}
           <button className="btn danger sm" onClick=${logoutGoogle}>Keluar Akun</button>
         </div>
       </aside>
@@ -370,7 +424,7 @@ function App() {
             busy=${busy}
             onChangeTab=${setTab}
             onSaveProfile=${(fields) => runBusy(() => updateOwnStudentProfile(ws, fields), "Profil berhasil diperbarui.")}
-            onLeaveSchool=${() => runBusy(() => leaveSchool(user, ws), "Berhasil keluar dari sekolah.")}
+            onLeaveSchool=${() => runBusy(async () => { setAutoJoinDismissed(user.uid, true); await leaveSchool(user, ws); }, "Berhasil keluar dari sekolah.")}
             onSignOut=${logoutGoogle}
             onNotify=${notify}
           />
@@ -385,6 +439,7 @@ function App() {
             locationState=${locationState}
             onNavigate=${setTab}
             onOpenJoin=${() => setShowJoin(true)}
+            onOpenKiosk=${() => setShowKiosk(true)}
           />
         `}
 
@@ -402,6 +457,7 @@ function App() {
               }, `Absensi ${student.name} tercatat (${opts.status}).`)
             }
             onOpenStudents=${() => setTab(ws.canViewReports ? "panel" : "home")}
+            onOpenKiosk=${() => setShowKiosk(true)}
             onNotify=${notify}
           />
         `}
@@ -421,9 +477,15 @@ function App() {
                   locationState=${locationState}
                   busy=${busy}
                   onSaveSettings=${(data) => runBusy(() => saveSchoolSettings(ws.ownerId, data), "Pengaturan sekolah disimpan.")}
-                  onSeedStudents=${() => runBusy(() => importStudentsBatch(ws.ownerId, INITIAL_STUDENTS, students), `Berhasil memuat ${INITIAL_STUDENTS.length} siswa & registrasi akun.`)}
-                  onImportStudents=${(rows) => rows.length ? runBusy(() => importStudentsBatch(ws.ownerId, rows, students), `Berhasil impor ${rows.length} siswa.`) : notify("CSV siswa tidak valid.")}
-                  onSaveStudent=${(existing, data, onDone) => runBusy(async () => { await upsertStudent(ws.ownerId, existing, data); onDone(); }, "Data siswa disimpan.")}
+                  onSeedStudents=${() => runBusy(() => importStudentsBatch(ws.ownerId, INITIAL_STUDENTS, students, { schoolCode: ws.schoolCode, schoolName: settings.schoolName }), `Berhasil memuat ${INITIAL_STUDENTS.length} siswa & registrasi akun.`)}
+                  onImportStudents=${(rows) => rows.length ? runBusy(() => importStudentsBatch(ws.ownerId, rows, students, { schoolCode: ws.schoolCode, schoolName: settings.schoolName }), `Berhasil impor ${rows.length} siswa.`) : notify("CSV siswa tidak valid.")}
+                  onBulkPrelinkStudents=${(rows) => rows.length
+                    ? runBusy(
+                        () => bulkPrelinkStudentEmails(ws, rows, students, settings.schoolName),
+                        (r) => `Berhasil menyiapkan ${r.linkedCount} email auto-login siswa (${r.skippedCount} dilewati).`
+                      )
+                    : notify("CSV email siswa tidak valid. Format: NIPD, Email")}
+                  onSaveStudent=${(existing, data, onDone) => runBusy(async () => { await upsertStudent(ws.ownerId, existing, data, { schoolCode: ws.schoolCode, schoolName: settings.schoolName }); onDone(); }, "Data siswa disimpan.")}
                   onDeleteStudent=${(s) => { if (confirm(`Hapus siswa "${s.name}"?`)) runBusy(() => deleteEntity(ws.ownerId, "students", s.id), "Siswa dihapus."); }}
                   onResetStudentLink=${(s) => { if (confirm(`Reset tautan akun Google dari "${s.name}"?`)) runBusy(() => resetStudentAccountLink(ws.ownerId, s), "Tautan akun siswa direset."); }}
                   onShowQr=${setQrStudent}
@@ -436,9 +498,15 @@ function App() {
                   onSaveExamSchedule=${(existing, data, onDone) => runBusy(async () => { await upsertExamSchedule(ws.ownerId, existing, data); onDone(); }, "Jadwal ujian disimpan.")}
                   onDeleteExamSchedule=${(sc) => { if (confirm(`Hapus jadwal ujian "${sc.subjectName}" (${sc.dateKey})?`)) runBusy(() => deleteEntity(ws.ownerId, "examSchedules", sc.id), "Jadwal ujian dihapus."); }}
                   onRegenerateCode=${() => runBusy(() => regenerateSchoolCode(user, ws, settings.schoolName), (code) => `Kode Sekolah baru: ${code}`)}
-                  onSaveOfficer=${(data, onDone) => runBusy(async () => { await saveOfficer(ws.ownerId, data); onDone(); }, "Petugas disimpan.")}
-                  onToggleOfficer=${(o) => runBusy(() => toggleOfficerActive(ws.ownerId, o), "Status petugas diperbarui.")}
-                  onDeleteOfficer=${(o) => { if (confirm(`Hapus petugas "${o.name}"?`)) runBusy(() => deleteEntity(ws.ownerId, "officers", o.id), "Petugas dihapus."); }}
+                  onSaveOfficer=${(data, onDone) => runBusy(async () => { await saveOfficer(ws.ownerId, data, { schoolCode: ws.schoolCode, schoolName: settings.schoolName }); onDone(); }, "Petugas disimpan & siap auto-login.")}
+                  onBulkSaveOfficers=${(rows) => rows.length
+                    ? runBusy(
+                        () => bulkSaveOfficers(ws, rows, settings.schoolName),
+                        (count) => `Berhasil menyimpan ${count} petugas siap auto-login.`
+                      )
+                    : notify("CSV petugas tidak valid. Format: Nama, Email, Jabatan, Kelas")}
+                  onToggleOfficer=${(o) => runBusy(() => toggleOfficerActive(ws.ownerId, o, { schoolCode: ws.schoolCode, schoolName: settings.schoolName }), "Status petugas diperbarui.")}
+                  onDeleteOfficer=${(o) => { if (confirm(`Hapus petugas "${o.name}"?`)) runBusy(() => deleteOfficer(ws.ownerId, o), "Petugas dihapus."); }}
                   onRequestLocation=${requestLocation}
                   onSignOut=${logoutGoogle}
                   onNotify=${notify}
@@ -514,7 +582,7 @@ function App() {
             <div style=${{ display: "flex", flexDirection: "column", gap: 8 }}>
               ${ws.isOwner
                 ? html`<button className="btn soft full" onClick=${() => { setShowMobileMenu(false); setShowJoin(true); }}>Gabung Sekolah Lain</button>`
-                : html`<button className="btn outline full" onClick=${() => { setShowMobileMenu(false); runBusy(() => leaveSchool(user, ws), "Keluar dari sekolah."); }}>Keluar dari Sekolah</button>`}
+                : html`<button className="btn outline full" onClick=${() => { setShowMobileMenu(false); runBusy(async () => { setAutoJoinDismissed(user.uid, true); await leaveSchool(user, ws); }, "Keluar dari sekolah."); }}>Keluar dari Sekolah</button>`}
               <button className="btn danger full" onClick=${() => { setShowMobileMenu(false); logoutGoogle(); }}>
                 <${NavIcon} name="logout" size=${18} />
                 <span>Keluar Akun</span>
@@ -545,6 +613,18 @@ function App() {
               setTab("home");
               return reg;
             }, (reg) => `Selamat datang, ${reg.name}!`)
+          }
+          onCheckAutoJoin=${() =>
+            runBusy(async () => {
+              setAutoJoinDismissed(user.uid, false);
+              const res = await autoJoinByEmail(user, true);
+              if (!res) {
+                throw new Error("Belum ada undangan aktif untuk email Google ini.");
+              }
+              setShowJoin(false);
+              setTab("home");
+              return res;
+            }, (res) => `Terhubung otomatis sebagai ${TITLE_LABELS[res.title] || res.title} di ${res.schoolName}.`)
           }
         />
       `}

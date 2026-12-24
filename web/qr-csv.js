@@ -99,6 +99,17 @@ function splitCsvLine(line, delimiter) {
   return out;
 }
 
+export async function emailInviteId(rawEmail) {
+  const clean = String(rawEmail ?? "").trim().toLowerCase();
+  if (!clean || !clean.includes("@") || clean.length < 5) return null;
+  const buf = new TextEncoder().encode(clean);
+  const hash = await crypto.subtle.digest("SHA-256", buf);
+  const hex = Array.from(new Uint8Array(hash))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  return `em_${hex.slice(0, 40)}`;
+}
+
 export function parseStudentsCsv(raw) {
   const lines = String(raw ?? "")
     .split(/\r?\n/)
@@ -112,14 +123,84 @@ export function parseStudentsCsv(raw) {
   return dataLines.map((line) => {
     const cols = splitCsvLine(line, delim);
     if (cols.length >= 4) {
-      const [nipd, nisn, name, className] = cols;
+      const [nipd, nisn, name, className, rawEmail] = cols;
       if (nipd && name && name.length >= 2 && className) {
-        return { nipd: nipd.slice(0, 30), nisn: (nisn || "").slice(0, 30), name: name.slice(0, 80), className: className.slice(0, 40) };
+        const cleanEmail = String(rawEmail ?? "").trim().toLowerCase();
+        const email = cleanEmail.includes("@") && cleanEmail.length >= 5 ? cleanEmail.slice(0, 100) : "";
+        return {
+          nipd: nipd.slice(0, 30),
+          nisn: (nisn || "").slice(0, 30),
+          name: name.slice(0, 80),
+          className: className.slice(0, 40),
+          email
+        };
       }
     } else if (cols.length === 3) {
       const [nipd, name, className] = cols;
       if (nipd && name && name.length >= 2 && className) {
-        return { nipd: nipd.slice(0, 30), nisn: "", name: name.slice(0, 80), className: className.slice(0, 40) };
+        return { nipd: nipd.slice(0, 30), nisn: "", name: name.slice(0, 80), className: className.slice(0, 40), email: "" };
+      }
+    }
+    return null;
+  }).filter(Boolean);
+}
+
+export function parseStudentEmailsCsv(raw) {
+  const lines = String(raw ?? "")
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^\uFEFF/, "").trim())
+    .filter(Boolean);
+  if (!lines.length) return [];
+  const delim = detectDelimiter(lines[0]);
+  const head = splitCsvLine(lines[0], delim).map((c) => c.toLowerCase());
+  const hasHeader = head.some((c) => c.includes("nipd") || c.includes("nis") || c.includes("email"));
+  const dataLines = hasHeader ? lines.slice(1) : lines;
+  return dataLines.map((line) => {
+    const cols = splitCsvLine(line, delim);
+    if (cols.length >= 2) {
+      const nipd = String(cols[0] || "").trim().slice(0, 30);
+      const email = String(cols[1] || "").trim().toLowerCase().slice(0, 100);
+      if (nipd && email.includes("@") && email.length >= 5) {
+        return { nipd, email };
+      }
+    }
+    return null;
+  }).filter(Boolean);
+}
+
+export function parseOfficersCsv(raw) {
+  const lines = String(raw ?? "")
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^\uFEFF/, "").trim())
+    .filter(Boolean);
+  if (!lines.length) return [];
+  const delim = detectDelimiter(lines[0]);
+  const head = splitCsvLine(lines[0], delim).map((c) => c.toLowerCase());
+  const hasHeader = head.some((c) => c.includes("nama") || c.includes("email") || c.includes("jabatan") || c.includes("kelas"));
+  const dataLines = hasHeader ? lines.slice(1) : lines;
+  const allowedTitles = ["ADMIN", "WALAS", "KETUA_KELAS", "WAKIL_KETUA", "SEKRETARIS", "PENGURUS"];
+  return dataLines.map((line) => {
+    const cols = splitCsvLine(line, delim);
+    if (cols.length >= 2) {
+      const name = String(cols[0] || "").trim().slice(0, 80);
+      const email = String(cols[1] || "").trim().toLowerCase().slice(0, 100);
+      const rawTitle = String(cols[2] || "WALAS").trim().toUpperCase().replace(/\s+/g, "_");
+      const title = allowedTitles.includes(rawTitle)
+        ? rawTitle
+        : rawTitle.includes("KETUA") && rawTitle.includes("WAKIL")
+        ? "WAKIL_KETUA"
+        : rawTitle.includes("KETUA")
+        ? "KETUA_KELAS"
+        : rawTitle.includes("SEKRE")
+        ? "SEKRETARIS"
+        : rawTitle.includes("ADMIN")
+        ? "ADMIN"
+        : rawTitle.includes("PENGURUS")
+        ? "PENGURUS"
+        : "WALAS";
+      const assignedClass = title === "ADMIN" ? "" : String(cols[3] || "").trim().slice(0, 40);
+      if (name.length >= 2 && email.includes("@") && email.length >= 5) {
+        return { name, email, title, assignedClass };
       }
     }
     return null;

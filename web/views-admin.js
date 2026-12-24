@@ -10,6 +10,8 @@ import {
   exportTeachersCsv,
   initials,
   parseDepartments,
+  parseOfficersCsv,
+  parseStudentEmailsCsv,
   parseStudentsCsv,
   parseTeachersCsv,
   resolveFontStack,
@@ -45,6 +47,8 @@ export function AdminView({
   onDeleteExamSchedule,
   onRegenerateCode,
   onSaveOfficer,
+  onBulkSaveOfficers,
+  onBulkPrelinkStudents,
   onToggleOfficer,
   onDeleteOfficer,
   onRequestLocation,
@@ -558,6 +562,16 @@ export function AdminView({
                   if (f) onImportStudents(parseStudentsCsv(await f.text()));
                 }} />
               </label>
+              ${onBulkPrelinkStudents && html`
+                <label className="btn sm soft" style=${{ cursor: "pointer" }} title="Format CSV: NIPD, Email Google">
+                  Gabungkan Email (CSV)
+                  <input type="file" accept=".csv,text/csv,text/plain" hidden onChange=${async (e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) onBulkPrelinkStudents(parseStudentEmailsCsv(await f.text()));
+                  }} />
+                </label>
+              `}
               <button className="btn sm soft" disabled=${!students.length} onClick=${() => { downloadText("data_siswa_hadirku.csv", exportStudentsCsv(students)); onNotify("CSV siswa diunduh."); }}>Ekspor CSV</button>
               <input
                 style=${{ flex: 1, minWidth: 180, border: "1px solid var(--border)", borderRadius: 10, padding: "8px 12px" }}
@@ -591,7 +605,13 @@ export function AdminView({
                         `}
                       </td>
                       <td>${s.className}</td>
-                      <td>${s.linkedEmail ? html`<span className="pill ok">${s.linkedEmail}</span>` : html`<span className="muted">Belum</span>`}</td>
+                      <td>
+                        ${s.linkedUid
+                          ? html`<span className="pill ok" title="Akun Google sudah tertaut">${s.linkedEmail || "Tertaut"}</span>`
+                          : s.linkedEmail
+                          ? html`<span className="badge TERLAMBAT" title="Siap auto-login saat siswa masuk dengan email ini">Siap: ${s.linkedEmail}</span>`
+                          : html`<span className="muted">Belum</span>`}
+                      </td>
                       <td>
                         <div className="btn-row">
                           <button className="btn sm soft" onClick=${() => onShowQr(s)}>QR</button>
@@ -703,7 +723,20 @@ export function AdminView({
           <div className="card">
             <div className="btn-row" style=${{ marginBottom: 12 }}>
               <button className="btn sm" onClick=${() => setOffModal(true)}>+ Tambah Petugas (Ketua / Wakil / Walas)</button>
+              ${onBulkSaveOfficers && html`
+                <label className="btn sm outline" style=${{ cursor: "pointer" }} title="Format CSV: Nama, Email, Jabatan, Kelas">
+                  Impor Petugas (CSV)
+                  <input type="file" accept=".csv,text/csv,text/plain" hidden onChange=${async (e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) onBulkSaveOfficers(parseOfficersCsv(await f.text()));
+                  }} />
+                </label>
+              `}
             </div>
+            <p className="muted" style=${{ fontSize: 12, marginTop: -4, marginBottom: 10 }}>
+              Format CSV petugas: <span className="mono">Nama, Email, Jabatan, Kelas</span> (Jabatan: ADMIN, WALAS, KETUA_KELAS, WAKIL_KETUA, SEKRETARIS, PENGURUS). Petugas otomatis masuk tanpa Kode Sekolah.
+            </p>
             <div className="table-wrap">
               <table>
                 <thead><tr><th>Petugas</th><th>Email Google</th><th>Jabatan</th><th>Kelas</th><th>Status</th><th>Aksi</th></tr></thead>
@@ -766,7 +799,9 @@ function StudentFormModal({ existing, onClose, onSave }) {
   const [className, setClassName] = useState(existing?.className || "");
   const [examNumber, setExamNumber] = useState(existing?.examNumber || "");
   const [examRoom, setExamRoom] = useState(existing?.examRoom || "");
+  const [linkedEmail, setLinkedEmail] = useState(existing?.linkedEmail || "");
   const [err, setErr] = useState("");
+  const alreadyLinked = Boolean(existing?.linkedUid);
   return html`
     <div className="modal-backdrop" onClick=${onClose}>
       <div className="modal" onClick=${(e) => e.stopPropagation()}>
@@ -775,6 +810,17 @@ function StudentFormModal({ existing, onClose, onSave }) {
         <div className="field"><label>NISN</label><input value=${nisn} onInput=${(e) => setNisn(e.target.value)} /></div>
         <div className="field"><label>Nama Lengkap</label><input value=${name} onInput=${(e) => setName(e.target.value)} /></div>
         <div className="field"><label>Kelas</label><input value=${className} onInput=${(e) => setClassName(e.target.value)} placeholder="Mis. XII Asisten Farmasi" /></div>
+        <div className="field">
+          <label>Email Google Siswa (Auto-Login, opsional)</label>
+          <input
+            type="email"
+            disabled=${alreadyLinked}
+            value=${linkedEmail}
+            onInput=${(e) => setLinkedEmail(e.target.value)}
+            placeholder="siswa@gmail.com"
+          />
+          ${alreadyLinked && html`<small className="muted">Akun sudah tertaut. Gunakan Reset Akun untuk mengganti email.</small>`}
+        </div>
         <div className="two-col">
           <div className="field"><label>No. Peserta Ujian (opsional)</label><input value=${examNumber} onInput=${(e) => setExamNumber(e.target.value)} placeholder="Mis. PES-2026-001" /></div>
           <div className="field"><label>Ruang Ujian (opsional)</label><input value=${examRoom} onInput=${(e) => setExamRoom(e.target.value)} placeholder="Mis. Ruang 01" /></div>
@@ -784,7 +830,7 @@ function StudentFormModal({ existing, onClose, onSave }) {
           <button className="btn outline sm" onClick=${onClose}>Batal</button>
           <button className="btn sm" onClick=${() => {
             if (!nis.trim() || name.trim().length < 2 || !className.trim()) return setErr("NIPD, nama, dan kelas wajib diisi.");
-            onSave({ nis, nisn, name, className, qrCode: nis.trim(), examNumber, examRoom });
+            onSave({ nis, nisn, name, className, qrCode: nis.trim(), examNumber, examRoom, linkedEmail: linkedEmail.trim().toLowerCase() });
           }}>Simpan</button>
         </div>
       </div>

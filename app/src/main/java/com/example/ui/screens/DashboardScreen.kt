@@ -87,6 +87,7 @@ fun DashboardScreen(
     records: List<AttendanceRecord>,
     locationState: DeviceLocationState,
     onStartCheckIn: () -> Unit,
+    onOpenKiosk: () -> Unit,
     onOpenPanel: () -> Unit,
     onOpenReports: () -> Unit,
     onOpenHistory: () -> Unit,
@@ -505,6 +506,31 @@ fun DashboardScreen(
                             text = "Mulai Absensi QR, Peta & Wajah",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onOpenKiosk,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color.White.copy(alpha = 0.14f),
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("hero_open_kiosk_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.QrCodeScanner,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Mode Kios (Absen Cepat)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }

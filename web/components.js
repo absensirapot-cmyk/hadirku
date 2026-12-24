@@ -280,7 +280,7 @@ export function QrCardModal({ student, settings, schoolName, onClose, onNotify }
   `;
 }
 
-export function JoinSchoolModal({ userEmail, busy, onClose, onJoinOfficer, onJoinStudent }) {
+export function JoinSchoolModal({ userEmail, busy, onClose, onJoinOfficer, onJoinStudent, onCheckAutoJoin }) {
   const [mode, setMode] = useState("officer");
   const [code, setCode] = useState("");
   const [nipd, setNipd] = useState("");
@@ -306,6 +306,16 @@ export function JoinSchoolModal({ userEmail, busy, onClose, onJoinOfficer, onJoi
     <div className="modal-backdrop" onClick=${() => !busy && onClose()}>
       <div className="modal" onClick=${(e) => e.stopPropagation()}>
         <h3>Gabung Sekolah</h3>
+        ${onCheckAutoJoin && html`
+          <div className="card soft-primary" style=${{ padding: 12, marginBottom: 12 }}>
+            <p style=${{ margin: "0 0 8px", fontSize: 12, color: "var(--primary-dark)" }}>
+              Jika email Google <strong>${userEmail}</strong> sudah didaftarkan oleh Admin sekolah, Anda dapat masuk otomatis tanpa mengetik Kode Sekolah.
+            </p>
+            <button className="btn sm full" disabled=${busy} onClick=${onCheckAutoJoin}>
+              ${busy ? "Memeriksa..." : "Cek Undangan Email Otomatis"}
+            </button>
+          </div>
+        `}
         <div className="chip-row">
           <button className=${`chip ${mode === "officer" ? "active" : ""}`} onClick=${() => { setMode("officer"); setErr(""); }}>Petugas</button>
           <button className=${`chip ${mode === "student" ? "active" : ""}`} onClick=${() => { setMode("student"); setErr(""); }}>Siswa</button>

@@ -24,6 +24,7 @@ export function CheckInView({
   onRequestLocation,
   onSaveAttendance,
   onOpenStudents,
+  onOpenKiosk,
   onNotify
 }) {
   const [subTab, setSubTab] = useState("qr"); // qr | map | face
@@ -216,9 +217,16 @@ export function CheckInView({
           <h2>Absensi Siswa</h2>
           <p>Verifikasi multi-faktor lewat QR Code NIPD, Peta GPS Geofence, dan Kamera Wajah.</p>
         </div>
-        <button className="btn outline sm" disabled=${!students.length} onClick=${() => setIzinOpen(true)}>
-          Catat Izin / Sakit / Alpa
-        </button>
+        <div className="btn-row">
+          ${onOpenKiosk && html`
+            <button className="btn sm soft" disabled=${!students.length} onClick=${onOpenKiosk}>
+              Mode Kios
+            </button>
+          `}
+          <button className="btn outline sm" disabled=${!students.length} onClick=${() => setIzinOpen(true)}>
+            Catat Izin / Sakit / Alpa
+          </button>
+        </div>
       </div>
 
       <div className="card" style=${{ cursor: "pointer" }} onClick=${() => (students.length ? setPickerOpen(true) : onOpenStudents())}>

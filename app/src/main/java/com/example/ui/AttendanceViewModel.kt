@@ -13,9 +13,11 @@ import com.example.data.DeviceLocationState
 import com.example.data.ExamSchedule
 import com.example.data.InitialStudentData
 import com.example.data.Officer
+import com.example.data.OfficerSeedRow
 import com.example.data.OfficerTitle
 import com.example.data.SchoolSettings
 import com.example.data.Student
+import com.example.data.StudentEmailSeedRow
 import com.example.data.StudentSeedRow
 import com.example.data.Subject
 import com.example.data.Teacher
@@ -303,7 +305,52 @@ class AttendanceViewModel(
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 6)
     val events: SharedFlow<String> = _events.asSharedFlow()
 
+    private var autoJoinAttempted = false
+
     private fun currentOwnerId(): String = activeWorkspace.value.ownerId
+    private fun currentSchoolCode(): String = activeWorkspace.value.schoolCode
+    private fun currentSchoolName(): String =
+        (settingsState.value as? UiState.Success)?.data?.schoolName ?: "Sekolah HadirKu"
+
+    fun tryAutoJoin(
+        forceManual: Boolean = false,
+        isDismissed: Boolean = false,
+        onResult: (Boolean) -> Unit = {}
+    ) {
+        if (!forceManual && (autoJoinAttempted || isDismissed)) {
+            onResult(false)
+            return
+        }
+        autoJoinAttempted = true
+        viewModelScope.launch {
+            if (forceManual) _busy.value = true
+            val result = repository.autoJoinByRegisteredEmail(forceManualCheck = forceManual)
+            if (forceManual) _busy.value = false
+            result.fold(
+                onSuccess = { profile ->
+                    if (profile != null) {
+                        profile.assignedClass?.takeIf { it.isNotBlank() }?.let { cls ->
+                            _selectedHomeroomClass.value = cls
+                        }
+                        _appMode.value = if (profile.parsedTitle.isAdmin) AppMode.ADMIN else AppMode.WALAS
+                        _events.tryEmit("Terhubung otomatis sebagai ${profile.parsedTitle.label}: ${profile.officerName}")
+                        onResult(true)
+                    } else {
+                        if (forceManual) {
+                            _events.tryEmit("Belum ada undangan email terdaftar untuk akun Google ini.")
+                        }
+                        onResult(false)
+                    }
+                },
+                onFailure = { e ->
+                    if (forceManual) {
+                        _events.tryEmit(e.message ?: "Gagal memeriksa undangan email.")
+                    }
+                    onResult(false)
+                }
+            )
+        }
+    }
 
     fun setAppMode(mode: AppMode) {
         if (activeWorkspace.value.canManageSchool || mode == AppMode.WALAS) {
@@ -511,12 +558,14 @@ class AttendanceViewModel(
                 title = title,
                 assignedClass = assignedClass,
                 studentId = studentId,
-                ownerId = currentOwnerId()
+                ownerId = currentOwnerId(),
+                schoolCode = currentSchoolCode(),
+                schoolName = currentSchoolName()
             )
             _busy.value = false
             result.fold(
                 onSuccess = {
-                    _events.tryEmit("Petugas \"$name\" (${title.label}) disimpan.")
+                    _events.tryEmit("Petugas \"$name\" (${title.label}) disimpan & siap auto-login.")
                     onDone()
                 },
                 onFailure = { e ->
@@ -526,11 +575,36 @@ class AttendanceViewModel(
         }
     }
 
+    fun bulkAddOfficers(rows: List<OfficerSeedRow>) {
+        if (rows.isEmpty()) {
+            _events.tryEmit("Tidak ada baris petugas valid di file CSV.")
+            return
+        }
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.bulkAddOfficers(
+                rows = rows,
+                ownerId = currentOwnerId(),
+                schoolCode = currentSchoolCode(),
+                schoolName = currentSchoolName()
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = { count ->
+                    _events.tryEmit("Berhasil mendaftarkan $count petugas (siap auto-login).")
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal impor data petugas.")
+                }
+            )
+        }
+    }
+
     fun toggleOfficerActive(officer: Officer) {
         viewModelScope.launch {
             _busy.value = true
             val next = !officer.active
-            val result = repository.toggleOfficerActive(officer.id, next, currentOwnerId())
+            val result = repository.toggleOfficerActive(officer, next, currentOwnerId())
             _busy.value = false
             result.fold(
                 onSuccess = {
@@ -549,7 +623,7 @@ class AttendanceViewModel(
     fun deleteOfficer(officer: Officer) {
         viewModelScope.launch {
             _busy.value = true
-            val result = repository.deleteOfficer(officer.id, currentOwnerId())
+            val result = repository.deleteOfficer(officer, currentOwnerId())
             _busy.value = false
             result.fold(
                 onSuccess = { _events.tryEmit("Petugas \"${officer.name}\" dihapus.") },
@@ -617,6 +691,7 @@ class AttendanceViewModel(
         qrCode: String,
         examRoom: String? = null,
         examNumber: String? = null,
+        linkedEmail: String? = null,
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -629,6 +704,9 @@ class AttendanceViewModel(
                 qrCode = qrCode,
                 examRoom = examRoom,
                 examNumber = examNumber,
+                linkedEmail = linkedEmail,
+                schoolCode = currentSchoolCode(),
+                schoolName = currentSchoolName(),
                 ownerId = currentOwnerId()
             )
             _busy.value = false
@@ -653,6 +731,7 @@ class AttendanceViewModel(
         qrCode: String,
         examRoom: String? = null,
         examNumber: String? = null,
+        linkedEmail: String? = null,
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -667,6 +746,11 @@ class AttendanceViewModel(
                 faceEnrolled = student.faceEnrolled,
                 examRoom = examRoom,
                 examNumber = examNumber,
+                linkedEmail = linkedEmail,
+                previousLinkedEmail = student.linkedEmail,
+                hasLinkedUid = !student.linkedUid.isNullOrBlank(),
+                schoolCode = currentSchoolCode(),
+                schoolName = currentSchoolName(),
                 ownerId = currentOwnerId()
             )
             _busy.value = false
@@ -705,7 +789,12 @@ class AttendanceViewModel(
         }
         viewModelScope.launch {
             _busy.value = true
-            val result = repository.importStudentsBatch(rows, currentOwnerId())
+            val result = repository.importStudentsBatch(
+                rows = rows,
+                ownerId = currentOwnerId(),
+                schoolCode = currentSchoolCode(),
+                schoolName = currentSchoolName()
+            )
             _busy.value = false
             result.fold(
                 onSuccess = { count ->
@@ -713,6 +802,32 @@ class AttendanceViewModel(
                 },
                 onFailure = { e ->
                     _events.tryEmit(e.message ?: "Gagal impor data siswa.")
+                }
+            )
+        }
+    }
+
+    fun bulkPrelinkStudentEmails(rows: List<StudentEmailSeedRow>, students: List<Student>) {
+        if (rows.isEmpty()) {
+            _events.tryEmit("Tidak ada baris NIPD + email valid di file CSV.")
+            return
+        }
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.bulkPrelinkStudentEmails(
+                rows = rows,
+                students = students,
+                ownerId = currentOwnerId(),
+                schoolCode = currentSchoolCode(),
+                schoolName = currentSchoolName()
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = { count ->
+                    _events.tryEmit("Berhasil menautkan $count email siswa (siap auto-login).")
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal menautkan email siswa massal.")
                 }
             )
         }
@@ -963,6 +1078,39 @@ class AttendanceViewModel(
                 onFailure = { e ->
                     _events.tryEmit(e.message ?: "Gagal menyimpan absensi.")
                 }
+            )
+        }
+    }
+
+    fun recordKioskAttendance(
+        student: Student,
+        status: AttendanceStatus,
+        locationVerified: Boolean,
+        onResult: (ok: Boolean, message: String?) -> Unit
+    ) {
+        val ws = activeWorkspace.value
+        val loc = _locationState.value
+        viewModelScope.launch {
+            val result = repository.recordAttendance(
+                student = student,
+                dateKey = QrAndGeoUtils.todayDateKey(),
+                timeText = QrAndGeoUtils.currentTimeText(),
+                status = status,
+                method = QrAndGeoUtils.computeMethod(qr = true, location = locationVerified, face = false),
+                latitude = loc.latitude,
+                longitude = loc.longitude,
+                distanceMeters = loc.distanceToSchoolMeters,
+                locationVerified = locationVerified,
+                faceVerified = false,
+                qrVerified = true,
+                notes = "Mode Kios",
+                ownerId = ws.ownerId,
+                recordedByName = ws.officerName,
+                recordedByRole = ws.title.label
+            )
+            result.fold(
+                onSuccess = { onResult(true, null) },
+                onFailure = { e -> onResult(false, e.message ?: "Gagal menyimpan absensi.") }
             )
         }
     }

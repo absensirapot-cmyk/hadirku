@@ -6,8 +6,11 @@ import com.example.data.ClassReportSummary
 import com.example.data.ReportRange
 import com.example.data.SchoolSettings
 import com.example.data.Student
+import com.example.data.StudentEmailSeedRow
 import com.example.data.StudentReportRow
 import com.example.data.StudentSeedRow
+import com.example.data.OfficerSeedRow
+import com.example.data.OfficerTitle
 import com.example.data.Teacher
 import com.example.data.TeacherRole
 import com.example.data.TeacherSeedRow
@@ -105,8 +108,10 @@ object CsvAndReportUtils {
                     val nisn = cols[1].take(30)
                     val name = cols[2].take(80)
                     val cls = cols[3].take(40)
+                    val emailRaw = cols.getOrNull(4)?.trim()?.lowercase()?.take(100)
+                    val email = emailRaw?.takeIf { it.contains("@") && it.length >= 5 }
                     if (nipd.isNotEmpty() && name.length >= 2 && cls.isNotEmpty()) {
-                        StudentSeedRow(nipd, nisn, name, cls)
+                        StudentSeedRow(nipd, nisn, name, cls, email)
                     } else null
                 }
                 cols.size == 3 -> {
@@ -119,6 +124,68 @@ object CsvAndReportUtils {
                 }
                 else -> null
             }
+        }
+    }
+
+    fun parseStudentEmailsCsv(raw: String): List<StudentEmailSeedRow> {
+        val lines = raw.lineSequence()
+            .map { it.trim().removePrefix("\uFEFF") }
+            .filter { it.isNotBlank() }
+            .toList()
+        if (lines.isEmpty()) return emptyList()
+
+        val delimiter = detectDelimiter(lines.first())
+        val firstCols = splitCsvLine(lines.first(), delimiter).map { it.lowercase() }
+        val hasHeader = firstCols.any {
+            it.contains("nipd") || it.contains("nis") || it.contains("email")
+        }
+        val dataLines = if (hasHeader) lines.drop(1) else lines
+
+        return dataLines.mapNotNull { line ->
+            val cols = splitCsvLine(line, delimiter)
+            if (cols.size >= 2) {
+                val nipd = cols[0].trim().take(30)
+                val emailCol = cols.drop(1).firstOrNull { it.contains("@") }?.trim()?.lowercase()?.take(100)
+                if (nipd.isNotEmpty() && !emailCol.isNullOrBlank() && emailCol.length >= 5) {
+                    StudentEmailSeedRow(nipd, emailCol)
+                } else null
+            } else null
+        }
+    }
+
+    fun parseOfficersCsv(raw: String): List<OfficerSeedRow> {
+        val lines = raw.lineSequence()
+            .map { it.trim().removePrefix("\uFEFF") }
+            .filter { it.isNotBlank() }
+            .toList()
+        if (lines.isEmpty()) return emptyList()
+
+        val delimiter = detectDelimiter(lines.first())
+        val firstCols = splitCsvLine(lines.first(), delimiter).map { it.lowercase() }
+        val hasHeader = firstCols.any {
+            it.contains("nama") || it.contains("email") || it.contains("jabatan") || it.contains("role")
+        }
+        val dataLines = if (hasHeader) lines.drop(1) else lines
+
+        return dataLines.mapNotNull { line ->
+            val cols = splitCsvLine(line, delimiter)
+            if (cols.size >= 2) {
+                val name = cols[0].trim().take(80)
+                val email = cols[1].trim().lowercase().take(100)
+                val rawTitle = cols.getOrNull(2)?.trim()?.uppercase()?.replace(' ', '_').orEmpty()
+                val title = when {
+                    rawTitle.contains("ADMIN") -> OfficerTitle.ADMIN
+                    rawTitle.contains("WALAS") || rawTitle.contains("WALI") -> OfficerTitle.WALAS
+                    rawTitle.contains("KETUA") && !rawTitle.contains("WAKIL") -> OfficerTitle.KETUA_KELAS
+                    rawTitle.contains("WAKIL") -> OfficerTitle.WAKIL_KETUA
+                    rawTitle.contains("SEKRE") -> OfficerTitle.SEKRETARIS
+                    else -> OfficerTitle.PENGURUS
+                }
+                val assignedClass = cols.getOrNull(3)?.trim()?.take(40)?.ifBlank { null }
+                if (name.length >= 2 && email.contains("@") && email.length >= 5) {
+                    OfficerSeedRow(name, email, title, if (title.requiresClass) assignedClass else null)
+                } else null
+            } else null
         }
     }
 

@@ -93,7 +93,9 @@ import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.GroupAdd
 import com.example.data.ExamSchedule
 import com.example.data.Officer
+import com.example.data.OfficerSeedRow
 import com.example.data.OfficerTitle
+import com.example.data.StudentEmailSeedRow
 import com.example.data.Subject
 import com.example.data.TeacherSeedRow
 import com.example.ui.components.BannerImageView
@@ -122,12 +124,13 @@ fun AdminScreen(
     locationState: DeviceLocationState,
     isBusy: Boolean,
     onSaveSettings: (SchoolSettings) -> Unit,
-    onAddStudent: (String, String?, String, String, String, String?, String?, () -> Unit) -> Unit,
-    onUpdateStudent: (Student, String, String?, String, String, String, String?, String?, () -> Unit) -> Unit,
+    onAddStudent: (String, String?, String, String, String, String?, String?, String?, () -> Unit) -> Unit,
+    onUpdateStudent: (Student, String, String?, String, String, String, String?, String?, String?, () -> Unit) -> Unit,
     onDeleteStudent: (Student) -> Unit,
     onResetStudentLink: (Student) -> Unit,
     onLoadInitialStudents: () -> Unit,
     onImportStudents: (List<StudentSeedRow>) -> Unit,
+    onBulkPrelinkStudentEmails: (List<StudentEmailSeedRow>) -> Unit,
     onAddTeacher: (String, String, TeacherRole, String?, String?, String?, String?, () -> Unit) -> Unit,
     onUpdateTeacher: (Teacher, String, String, TeacherRole, String?, String?, String?, String?, () -> Unit) -> Unit,
     onDeleteTeacher: (Teacher) -> Unit,
@@ -139,6 +142,7 @@ fun AdminScreen(
     onEnsureSchoolCode: () -> Unit,
     onRegenerateSchoolCode: () -> Unit,
     onAddOfficer: (String, String, OfficerTitle, String?, String?, () -> Unit) -> Unit,
+    onBulkImportOfficers: (List<OfficerSeedRow>) -> Unit,
     onToggleOfficerActive: (Officer) -> Unit,
     onDeleteOfficer: (Officer) -> Unit,
     onNotify: (String) -> Unit,
@@ -264,6 +268,7 @@ fun AdminScreen(
                 onResetStudentLink = onResetStudentLink,
                 onLoadInitialStudents = onLoadInitialStudents,
                 onImportStudents = onImportStudents,
+                onBulkPrelinkStudentEmails = onBulkPrelinkStudentEmails,
                 onNotify = onNotify
             )
             2 -> AdminTeachersSection(
@@ -307,6 +312,7 @@ fun AdminScreen(
                 onEnsureSchoolCode = onEnsureSchoolCode,
                 onRegenerateSchoolCode = onRegenerateSchoolCode,
                 onAddOfficer = onAddOfficer,
+                onBulkImportOfficers = onBulkImportOfficers,
                 onToggleActive = onToggleOfficerActive,
                 onDeleteOfficer = onDeleteOfficer,
                 onNotify = onNotify
@@ -1071,12 +1077,13 @@ private fun AdminStudentsSection(
     students: List<Student>,
     examSchedules: List<ExamSchedule>,
     isBusy: Boolean,
-    onAddStudent: (String, String?, String, String, String, String?, String?, () -> Unit) -> Unit,
-    onUpdateStudent: (Student, String, String?, String, String, String, String?, String?, () -> Unit) -> Unit,
+    onAddStudent: (String, String?, String, String, String, String?, String?, String?, () -> Unit) -> Unit,
+    onUpdateStudent: (Student, String, String?, String, String, String, String?, String?, String?, () -> Unit) -> Unit,
     onDeleteStudent: (Student) -> Unit,
     onResetStudentLink: (Student) -> Unit,
     onLoadInitialStudents: () -> Unit,
     onImportStudents: (List<StudentSeedRow>) -> Unit,
+    onBulkPrelinkStudentEmails: (List<StudentEmailSeedRow>) -> Unit,
     onNotify: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -1099,6 +1106,20 @@ private fun AdminStudentsSection(
                 onImportStudents(rows)
             } catch (e: Exception) {
                 onNotify("Gagal membaca file CSV siswa: ${e.localizedMessage ?: "error"}")
+            }
+        }
+    }
+
+    val prelinkLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                val rows = CsvAndReportUtils.parseStudentEmailsCsv(text)
+                onBulkPrelinkStudentEmails(rows)
+            } catch (e: Exception) {
+                onNotify("Gagal membaca CSV email siswa: ${e.localizedMessage ?: "error"}")
             }
         }
     }
@@ -1229,6 +1250,22 @@ private fun AdminStudentsSection(
             }
         }
 
+        OutlinedButton(
+            onClick = {
+                prelinkLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain"))
+            },
+            enabled = !isBusy && students.isNotEmpty(),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("prelink_student_emails_csv_button")
+        ) {
+            Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Gabungkan Email Siswa Massal (CSV: NIPD, Email)", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        }
+
         OutlinedTextField(
             value = search,
             onValueChange = { search = it },
@@ -1326,10 +1363,19 @@ private fun AdminStudentsSection(
                                 )
                             }
                             if (!s.linkedEmail.isNullOrBlank()) {
+                                val linkedLabel = if (s.linkedUid.isNullOrBlank()) {
+                                    "Siap auto-login: ${s.linkedEmail}"
+                                } else {
+                                    "Akun tertaut: ${s.linkedEmail}"
+                                }
                                 Text(
-                                    text = "Akun: ${s.linkedEmail}",
+                                    text = linkedLabel,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.tertiary,
+                                    color = if (s.linkedUid.isNullOrBlank()) {
+                                        MaterialTheme.colorScheme.secondary
+                                    } else {
+                                        MaterialTheme.colorScheme.tertiary
+                                    },
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1380,10 +1426,10 @@ private fun AdminStudentsSection(
         StudentFormDialog(
             initialStudent = editing,
             onDismiss = { showForm = false },
-            onSave = { nis, nisn, name, cls, qr, examRoom, examNumber ->
+            onSave = { nis, nisn, name, cls, qr, examRoom, examNumber, linkedEmail ->
                 val target = editing
-                if (target == null) onAddStudent(nis, nisn, name, cls, qr, examRoom, examNumber) { showForm = false }
-                else onUpdateStudent(target, nis, nisn, name, cls, qr, examRoom, examNumber) { showForm = false }
+                if (target == null) onAddStudent(nis, nisn, name, cls, qr, examRoom, examNumber, linkedEmail) { showForm = false }
+                else onUpdateStudent(target, nis, nisn, name, cls, qr, examRoom, examNumber, linkedEmail) { showForm = false }
             }
         )
     }

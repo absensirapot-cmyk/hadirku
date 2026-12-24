@@ -13,6 +13,7 @@ import {
   getDoc,
   getDocs,
   getFirestore,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -23,6 +24,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import {
   effectiveQr,
+  emailInviteId,
   generateSchoolCode,
   nowTimeText,
   sanitizeDocId,
@@ -40,6 +42,76 @@ export const DEFAULT_META = {
 
 export const CONFIG_STORAGE_KEY = "hadirku_web_firebase_config_v1";
 export const LOGIN_BRANDING_KEY = "hadirku_login_branding_v1";
+export const AUTOJOIN_DISMISSED_PREFIX = "hadirku_autojoin_dismissed_";
+
+export function isAutoJoinDismissed(uid) {
+  if (!uid) return false;
+  try { return localStorage.getItem(`${AUTOJOIN_DISMISSED_PREFIX}${uid}`) === "1"; } catch { return false; }
+}
+
+export function setAutoJoinDismissed(uid, dismissed) {
+  if (!uid) return;
+  try {
+    if (dismissed) localStorage.setItem(`${AUTOJOIN_DISMISSED_PREFIX}${uid}`, "1");
+    else localStorage.removeItem(`${AUTOJOIN_DISMISSED_PREFIX}${uid}`);
+  } catch {}
+}
+
+function normalizedSchoolCode(raw) {
+  const clean = String(raw || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return /^[A-Z0-9]{4,16}$/.test(clean) ? clean : "AUTO";
+}
+
+async function upsertEmailInvite(ownerId, opts) {
+  const cleanEmail = String(opts.email || "").trim().toLowerCase().slice(0, 100);
+  const invId = await emailInviteId(cleanEmail);
+  if (!invId) return;
+  const ref = doc(dbInstance, "emailInvites", invId);
+  let snap = null;
+  try { snap = await getDoc(ref); } catch {}
+  const data = {
+    ownerId,
+    schoolCode: normalizedSchoolCode(opts.schoolCode),
+    schoolName: (String(opts.schoolName || "Sekolah").trim() || "Sekolah").slice(0, 100),
+    email: cleanEmail,
+    role: opts.role === "STUDENT" ? "STUDENT" : "OFFICER",
+    title: opts.title || (opts.role === "STUDENT" ? "SISWA" : "WALAS"),
+    displayName: (String(opts.displayName || "").trim() || cleanEmail.split("@")[0]).slice(0, 80),
+    active: opts.active !== false,
+    updatedAt: serverTimestamp()
+  };
+  if (opts.officerId) data.officerId = String(opts.officerId).slice(0, 100);
+  if (opts.studentId) data.studentId = String(opts.studentId).slice(0, 100);
+  if (opts.studentNis) data.studentNis = String(opts.studentNis).slice(0, 30);
+  if (opts.assignedClass) data.assignedClass = String(opts.assignedClass).slice(0, 40);
+  if (snap?.exists()) {
+    await updateDoc(ref, data);
+  } else {
+    await setDoc(ref, { ...data, createdAt: serverTimestamp() });
+  }
+}
+
+async function deleteEmailInvite(rawEmail) {
+  const invId = await emailInviteId(rawEmail);
+  if (!invId) return;
+  try { await deleteDoc(doc(dbInstance, "emailInvites", invId)); } catch {}
+}
+
+async function hasOwnSchoolData(uid) {
+  try {
+    const settingSnap = await getDoc(doc(dbInstance, "users", uid, "settings", "school"));
+    if (settingSnap.exists()) return true;
+  } catch {}
+  try {
+    const stuSnap = await getDocs(query(collection(dbInstance, "users", uid, "students"), limit(1)));
+    if (!stuSnap.empty) return true;
+  } catch {}
+  try {
+    const offSnap = await getDocs(query(collection(dbInstance, "users", uid, "officers"), limit(1)));
+    if (!offSnap.empty) return true;
+  } catch {}
+  return false;
+}
 
 export const TITLE_LABELS = {
   ADMIN: "Admin",
@@ -140,7 +212,11 @@ export function watchAuth(cb) {
 }
 
 export async function loginWithGoogle() {
-  await signInWithPopup(authInstance, new GoogleAuthProvider());
+  const cred = await signInWithPopup(authInstance, new GoogleAuthProvider());
+  if (cred?.user?.uid) {
+    setAutoJoinDismissed(cred.user.uid, false);
+  }
+  return cred?.user || null;
 }
 
 export async function logoutGoogle() {
@@ -421,13 +497,17 @@ export async function recordAttendance(ws, user, student, opts) {
   }
 }
 
-export async function upsertStudent(ownerId, existing, input) {
+export async function upsertStudent(ownerId, existing, input, inviteCtx = null) {
   const nis = String(input.nis || "").trim().slice(0, 30);
   const nisn = String(input.nisn || "").trim().slice(0, 30);
   const name = String(input.name || "").trim().slice(0, 80);
   const className = String(input.className || "").trim().slice(0, 40);
   const qrCode = effectiveQr(input.qrCode || "", nis).slice(0, 80);
   const sid = existing ? existing.id : sanitizeDocId("stu", nis);
+  const isAlreadyLinked = Boolean(existing?.linkedUid);
+  const rawLinkedEmail = String(input.linkedEmail ?? "").trim().toLowerCase().slice(0, 100);
+  const validNewEmail = rawLinkedEmail.includes("@") && rawLinkedEmail.length >= 5 ? rawLinkedEmail : "";
+  const prevEmail = String(existing?.linkedEmail || "").trim().toLowerCase();
 
   const stuRef = doc(dbInstance, "users", ownerId, "students", sid);
   const stuSnap = existing ? { exists: () => true } : await getDoc(stuRef);
@@ -448,6 +528,9 @@ export async function upsertStudent(ownerId, existing, input) {
     examNumber: String(input.examNumber || "").trim().slice(0, 40),
     updatedAt: serverTimestamp()
   };
+  if (!isAlreadyLinked && "linkedEmail" in input) {
+    stuData.linkedEmail = validNewEmail;
+  }
   if (stuSnap.exists()) batch.update(stuRef, stuData);
   else batch.set(stuRef, { ...stuData, createdAt: serverTimestamp() });
 
@@ -465,18 +548,43 @@ export async function upsertStudent(ownerId, existing, input) {
     else batch.set(regRef, { ...regData, createdAt: serverTimestamp() });
   }
   await batch.commit();
+
+  if (!isAlreadyLinked && "linkedEmail" in input) {
+    if (prevEmail && prevEmail !== validNewEmail) {
+      await deleteEmailInvite(prevEmail);
+    }
+    if (validNewEmail) {
+      await upsertEmailInvite(ownerId, {
+        schoolCode: inviteCtx?.schoolCode,
+        schoolName: inviteCtx?.schoolName,
+        email: validNewEmail,
+        role: "STUDENT",
+        title: "SISWA",
+        displayName: name,
+        studentId: sid,
+        studentNis: nis,
+        assignedClass: className,
+        active: true
+      });
+    }
+  }
 }
 
-export async function importStudentsBatch(ownerId, rows, existingStudents) {
+export async function importStudentsBatch(ownerId, rows, existingStudents, inviteCtx = null) {
+  const existingById = new Map(existingStudents.map((s) => [s.id, s]));
   const existingIds = new Set(existingStudents.map((s) => s.id));
   const regSnap = await getDocs(collection(dbInstance, "users", ownerId, "studentRegistry"));
   const existingRegIds = new Set(regSnap.docs.map((d) => d.id));
+  const pendingInvites = [];
 
   for (let i = 0; i < rows.length; i += 170) {
     const batch = writeBatch(dbInstance);
     for (const r of rows.slice(i, i + 170)) {
       const sid = sanitizeDocId("stu", r.nipd);
       const stuRef = doc(dbInstance, "users", ownerId, "students", sid);
+      const existingStu = existingById.get(sid);
+      const cleanEmail = String(r.email || "").trim().toLowerCase().slice(0, 100);
+      const validEmail = cleanEmail.includes("@") && cleanEmail.length >= 5 ? cleanEmail : "";
       const stuData = {
         userId: ownerId,
         nis: r.nipd,
@@ -487,6 +595,16 @@ export async function importStudentsBatch(ownerId, rows, existingStudents) {
         faceEnrolled: false,
         updatedAt: serverTimestamp()
       };
+      if (validEmail && !existingStu?.linkedUid) {
+        stuData.linkedEmail = validEmail;
+        pendingInvites.push({
+          email: validEmail,
+          name: r.name,
+          studentId: sid,
+          studentNis: r.nipd,
+          className: r.className
+        });
+      }
       if (existingIds.has(sid)) {
         const { faceEnrolled: _keep, ...updateFields } = stuData;
         batch.update(stuRef, updateFields);
@@ -516,6 +634,57 @@ export async function importStudentsBatch(ownerId, rows, existingStudents) {
     }
     await batch.commit();
   }
+
+  for (const inv of pendingInvites) {
+    await upsertEmailInvite(ownerId, {
+      schoolCode: inviteCtx?.schoolCode,
+      schoolName: inviteCtx?.schoolName,
+      email: inv.email,
+      role: "STUDENT",
+      title: "SISWA",
+      displayName: inv.name,
+      studentId: inv.studentId,
+      studentNis: inv.studentNis,
+      assignedClass: inv.className,
+      active: true
+    });
+  }
+}
+
+export async function bulkPrelinkStudentEmails(ws, rows, students, schoolName) {
+  const byNipd = new Map(
+    students.map((s) => [String(s.nis || "").trim().toLowerCase(), s])
+  );
+  let linkedCount = 0;
+  let skippedCount = 0;
+  for (const r of rows) {
+    const stu = byNipd.get(String(r.nipd || "").trim().toLowerCase());
+    const email = String(r.email || "").trim().toLowerCase().slice(0, 100);
+    if (!stu || !email.includes("@") || stu.linkedUid) {
+      skippedCount++;
+      continue;
+    }
+    const prevEmail = String(stu.linkedEmail || "").trim().toLowerCase();
+    if (prevEmail && prevEmail !== email) await deleteEmailInvite(prevEmail);
+    await updateDoc(doc(dbInstance, "users", ws.ownerId, "students", stu.id), {
+      linkedEmail: email,
+      updatedAt: serverTimestamp()
+    });
+    await upsertEmailInvite(ws.ownerId, {
+      schoolCode: ws.schoolCode,
+      schoolName,
+      email,
+      role: "STUDENT",
+      title: "SISWA",
+      displayName: stu.name,
+      studentId: stu.id,
+      studentNis: stu.nis,
+      assignedClass: stu.className,
+      active: true
+    });
+    linkedCount++;
+  }
+  return { linkedCount, skippedCount };
 }
 
 export async function resetStudentAccountLink(ownerId, student) {
@@ -529,6 +698,9 @@ export async function resetStudentAccountLink(ownerId, student) {
     updatedAt: serverTimestamp()
   });
   await batch.commit();
+  if (student.linkedEmail) {
+    await deleteEmailInvite(student.linkedEmail);
+  }
 }
 
 export async function upsertTeacher(ownerId, existing, input) {
@@ -676,34 +848,198 @@ export async function regenerateSchoolCode(user, ws, schoolName) {
   return newCode;
 }
 
-export async function saveOfficer(ownerId, input) {
+export async function saveOfficer(ownerId, input, inviteCtx = null) {
   const email = String(input.email || "").trim().toLowerCase();
   const oid = sanitizeDocId("off", email);
   const ref = doc(dbInstance, "users", ownerId, "officers", oid);
   const snap = await getDoc(ref);
+  const name = String(input.name || "").trim().slice(0, 80);
+  const assignedClass = input.title !== "ADMIN" && input.assignedClass ? String(input.assignedClass).slice(0, 40) : "";
   const data = {
     userId: ownerId,
-    name: String(input.name || "").trim().slice(0, 80),
+    name,
     email,
     title: input.title,
     active: true,
     updatedAt: serverTimestamp()
   };
-  if (input.title !== "ADMIN" && input.assignedClass) data.assignedClass = input.assignedClass.slice(0, 40);
+  if (assignedClass) data.assignedClass = assignedClass;
   if (input.studentId) data.studentId = input.studentId;
   if (snap.exists()) await updateDoc(ref, data);
   else await setDoc(ref, { ...data, createdAt: serverTimestamp() });
+
+  await upsertEmailInvite(ownerId, {
+    schoolCode: inviteCtx?.schoolCode,
+    schoolName: inviteCtx?.schoolName,
+    email,
+    role: "OFFICER",
+    title: input.title,
+    displayName: name,
+    officerId: oid,
+    assignedClass: assignedClass || undefined,
+    active: true
+  });
 }
 
-export async function toggleOfficerActive(ownerId, officer) {
+export async function bulkSaveOfficers(ws, rows, schoolName) {
+  let savedCount = 0;
+  for (const r of rows) {
+    const email = String(r.email || "").trim().toLowerCase();
+    const name = String(r.name || "").trim();
+    if (!email.includes("@") || name.length < 2) continue;
+    await saveOfficer(
+      ws.ownerId,
+      { name, email, title: r.title || "WALAS", assignedClass: r.assignedClass || "" },
+      { schoolCode: ws.schoolCode, schoolName }
+    );
+    savedCount++;
+  }
+  return savedCount;
+}
+
+export async function toggleOfficerActive(ownerId, officer, inviteCtx = null) {
+  const nextActive = !officer.active;
   await updateDoc(doc(dbInstance, "users", ownerId, "officers", officer.id), {
-    active: !officer.active,
+    active: nextActive,
     updatedAt: serverTimestamp()
   });
+  if (officer.email) {
+    await upsertEmailInvite(ownerId, {
+      schoolCode: inviteCtx?.schoolCode,
+      schoolName: inviteCtx?.schoolName,
+      email: officer.email,
+      role: "OFFICER",
+      title: officer.title,
+      displayName: officer.name,
+      officerId: officer.id,
+      assignedClass: officer.assignedClass || undefined,
+      active: nextActive
+    });
+  }
+}
+
+export async function deleteOfficer(ownerId, officer) {
+  await deleteDoc(doc(dbInstance, "users", ownerId, "officers", officer.id));
+  if (officer.email) {
+    await deleteEmailInvite(officer.email);
+  }
 }
 
 export async function deleteEntity(ownerId, subcollection, id) {
   await deleteDoc(doc(dbInstance, "users", ownerId, subcollection, id));
+}
+
+export async function autoJoinByEmail(user, forceManual = false) {
+  const emailLower = String(user?.email || "").trim().toLowerCase();
+  if (!user?.uid || !emailLower.includes("@")) return null;
+  if (!forceManual && isAutoJoinDismissed(user.uid)) return null;
+  if (!forceManual && (await hasOwnSchoolData(user.uid))) return null;
+
+  const invId = await emailInviteId(emailLower);
+  if (!invId) return null;
+
+  let invSnap;
+  try {
+    invSnap = await getDoc(doc(dbInstance, "emailInvites", invId));
+  } catch {
+    return null;
+  }
+  if (!invSnap.exists()) return null;
+  const inv = invSnap.data();
+  if (!inv || inv.active !== true || !inv.ownerId) return null;
+
+  const profRef = doc(dbInstance, "users", user.uid, "profile", "workspace");
+  const profSnap = await getDoc(profRef);
+  const schoolCode = normalizedSchoolCode(inv.schoolCode);
+
+  if (inv.role === "OFFICER") {
+    const officerId = inv.officerId || sanitizeDocId("off", emailLower);
+    const memberPayload = {
+      ownerId: inv.ownerId,
+      memberUid: user.uid,
+      officerId,
+      email: emailLower,
+      name: (inv.displayName || user.displayName || "Petugas").slice(0, 80),
+      title: inv.title || "WALAS",
+      active: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    };
+    if (inv.assignedClass) memberPayload.assignedClass = inv.assignedClass;
+
+    const profData = {
+      userId: user.uid,
+      activeOwnerId: inv.ownerId,
+      schoolCode,
+      officerId,
+      officerName: (inv.displayName || user.displayName || "Petugas").slice(0, 80),
+      title: inv.title || "WALAS",
+      updatedAt: serverTimestamp()
+    };
+    if (inv.assignedClass) profData.assignedClass = inv.assignedClass;
+
+    const batch = writeBatch(dbInstance);
+    batch.set(doc(dbInstance, "users", inv.ownerId, "members", user.uid), memberPayload);
+    if (profSnap.exists()) batch.update(profRef, profData);
+    else batch.set(profRef, { ...profData, createdAt: serverTimestamp() });
+    await batch.commit();
+    setAutoJoinDismissed(user.uid, false);
+    return {
+      role: "OFFICER",
+      title: inv.title || "WALAS",
+      name: inv.displayName || "Petugas",
+      schoolName: inv.schoolName || "Sekolah"
+    };
+  }
+
+  if (inv.role === "STUDENT" && inv.studentId) {
+    const stuName = (inv.displayName || user.displayName || "Siswa").slice(0, 80);
+    const stuNis = String(inv.studentNis || "0").slice(0, 30);
+    const stuClass = String(inv.assignedClass || "-").slice(0, 40);
+    const profData = {
+      userId: user.uid,
+      activeOwnerId: inv.ownerId,
+      schoolCode,
+      officerId: "student",
+      officerName: stuName,
+      title: "SISWA",
+      studentId: inv.studentId,
+      studentNis: stuNis,
+      updatedAt: serverTimestamp()
+    };
+
+    const batch = writeBatch(dbInstance);
+    batch.set(doc(dbInstance, "users", inv.ownerId, "studentMembers", user.uid), {
+      ownerId: inv.ownerId,
+      memberUid: user.uid,
+      regKey: invId,
+      studentId: inv.studentId,
+      nis: stuNis,
+      name: stuName,
+      className: stuClass,
+      email: emailLower,
+      active: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    batch.update(doc(dbInstance, "users", inv.ownerId, "students", inv.studentId), {
+      linkedUid: user.uid,
+      linkedEmail: emailLower,
+      updatedAt: serverTimestamp()
+    });
+    if (profSnap.exists()) batch.update(profRef, profData);
+    else batch.set(profRef, { ...profData, createdAt: serverTimestamp() });
+    await batch.commit();
+    setAutoJoinDismissed(user.uid, false);
+    return {
+      role: "STUDENT",
+      title: "SISWA",
+      name: stuName,
+      schoolName: inv.schoolName || "Sekolah"
+    };
+  }
+
+  return null;
 }
 
 export async function joinAsOfficer(user, rawCode) {

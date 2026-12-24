@@ -272,7 +272,20 @@ data class StudentSeedRow(
     val nipd: String,
     val nisn: String,
     val name: String,
-    val className: String
+    val className: String,
+    val email: String? = null
+)
+
+data class StudentEmailSeedRow(
+    val nipd: String,
+    val email: String
+)
+
+data class OfficerSeedRow(
+    val name: String,
+    val email: String,
+    val title: OfficerTitle,
+    val assignedClass: String?
 )
 
 data class TeacherSeedRow(

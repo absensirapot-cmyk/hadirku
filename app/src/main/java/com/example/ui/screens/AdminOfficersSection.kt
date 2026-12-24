@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +37,7 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -68,9 +71,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.Officer
+import com.example.data.OfficerSeedRow
 import com.example.data.OfficerTitle
 import com.example.data.Student
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.util.CsvAndReportUtils
 import com.example.util.QrAndGeoUtils
 
 @Composable
@@ -92,6 +97,7 @@ fun AdminOfficersSection(
         studentId: String?,
         onDone: () -> Unit
     ) -> Unit,
+    onBulkImportOfficers: (List<OfficerSeedRow>) -> Unit,
     onToggleActive: (Officer) -> Unit,
     onDeleteOfficer: (Officer) -> Unit,
     onNotify: (String) -> Unit
@@ -99,6 +105,20 @@ fun AdminOfficersSection(
     val context = LocalContext.current
     var showForm by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<Officer?>(null) }
+
+    val importOfficersLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                val rows = CsvAndReportUtils.parseOfficersCsv(text)
+                onBulkImportOfficers(rows)
+            } catch (e: Exception) {
+                onNotify("Gagal membaca CSV petugas: ${e.localizedMessage ?: "error"}")
+            }
+        }
+    }
 
     LaunchedEffect(isOwner, schoolCode) {
         if (isOwner && schoolCode.isBlank()) {
@@ -215,18 +235,45 @@ fun AdminOfficersSection(
             }
         }
 
-        Button(
-            onClick = { showForm = true },
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .testTag("admin_add_officer_button")
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Tambah Petugas (Ketua / Wakil / Walas)")
+            Button(
+                onClick = { showForm = true },
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                modifier = Modifier
+                    .weight(1.25f)
+                    .height(48.dp)
+                    .testTag("admin_add_officer_button")
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Tambah Petugas", maxLines = 1, softWrap = false)
+            }
+            OutlinedButton(
+                onClick = {
+                    importOfficersLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain"))
+                },
+                enabled = !isBusy,
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("admin_import_officers_button")
+            ) {
+                Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Impor CSV", maxLines = 1, softWrap = false)
+            }
         }
+        Text(
+            text = "Format CSV petugas: Nama, Email, Jabatan (ADMIN/WALAS/KETUA_KELAS), Kelas. Email terdaftar otomatis masuk tanpa perlu ketik Kode Sekolah.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
 
         if (officers.isEmpty()) {
             Card(
@@ -557,7 +604,8 @@ fun JoinSchoolDialog(
     isBusy: Boolean,
     onDismiss: () -> Unit,
     onJoin: (code: String) -> Unit,
-    onJoinAsStudent: (code: String, nipd: String, nisn: String) -> Unit
+    onJoinAsStudent: (code: String, nipd: String, nisn: String) -> Unit,
+    onCheckAutoJoin: () -> Unit = {}
 ) {
     var isStudentMode by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
@@ -573,6 +621,20 @@ fun JoinSchoolDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.verticalScroll(rememberScrollState())
             ) {
+                OutlinedButton(
+                    onClick = onCheckAutoJoin,
+                    enabled = !isBusy,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("check_auto_join_button")
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Cek Undangan Email Otomatis", maxLines = 1, softWrap = false)
+                }
+
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()

@@ -82,6 +82,7 @@ import com.example.ui.screens.CheckInScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.JoinSchoolDialog
+import com.example.ui.screens.KioskScreen
 import com.example.ui.screens.ReportsScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StudentExamCardTab
@@ -128,6 +129,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AppContent() {
+    val appContext = LocalContext.current
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
 
     DisposableEffect(Unit) {
@@ -140,7 +142,13 @@ private fun AppContent() {
 
     val user = currentUser
     if (user == null) {
-        AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+        AuthScreen(onAuthSuccess = {
+            val signedInUid = Firebase.auth.currentUser?.uid.orEmpty()
+            if (signedInUid.isNotBlank()) {
+                QrAndGeoUtils.saveAutoJoinDismissed(appContext, signedInUid, false)
+            }
+            currentUser = Firebase.auth.currentUser
+        })
     } else {
         key(user.uid) {
             AuthenticatedShell(
@@ -197,6 +205,7 @@ private fun AuthenticatedShell(
     var selectedTab by remember { mutableIntStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
     var showJoinDialog by remember { mutableStateOf(false) }
+    var showKiosk by remember { mutableStateOf(false) }
 
     val settings = (settingsState as? UiState.Success)?.data
         ?: SchoolSettings(userId = workspace.ownerId)
@@ -290,6 +299,8 @@ private fun AuthenticatedShell(
         if (LocationHelper.hasLocationPermission(context)) {
             fetchLocation()
         }
+        val dismissed = QrAndGeoUtils.isAutoJoinDismissed(context, currentUserId)
+        viewModel.tryAutoJoin(forceManual = false, isDismissed = dismissed)
     }
 
     if (showSettings) {
@@ -318,6 +329,26 @@ private fun AuthenticatedShell(
             },
             canEditSchool = workspace.canManageSchool
         )
+        return
+    }
+
+    if (showKiosk && !workspace.isStudentPortal) {
+        HadirKuTheme(
+            fontFamilyKey = settings.fontFamily,
+            fontScalePercent = settings.fontScaleInt()
+        ) {
+            KioskScreen(
+                settings = settings,
+                students = students,
+                records = records,
+                locationState = locationState,
+                assignedClassFilter = if (workspace.isClassScopedOfficer) workspace.assignedClass else null,
+                onRecordKiosk = { student, status, locOk, onResult ->
+                    viewModel.recordKioskAttendance(student, status, locOk, onResult)
+                },
+                onExit = { showKiosk = false }
+            )
+        }
         return
     }
 
@@ -455,6 +486,7 @@ private fun AuthenticatedShell(
                                         onOpenExamCard = { selectedTab = 2 },
                                         onOpenProfile = { selectedTab = 3 },
                                         onLeaveSchool = {
+                                            QrAndGeoUtils.saveAutoJoinDismissed(context, currentUserId, true)
                                             viewModel.leaveSchool { selectedTab = 0 }
                                         }
                                     )
@@ -506,12 +538,14 @@ private fun AuthenticatedShell(
                                     records = records,
                                     locationState = locationState,
                                     onStartCheckIn = { selectedTab = 1 },
+                                    onOpenKiosk = { showKiosk = true },
                                     onOpenPanel = { selectedTab = if (workspace.canViewReports) 2 else 1 },
                                     onOpenReports = { selectedTab = if (workspace.canViewReports) 3 else 2 },
                                     onOpenHistory = { selectedTab = if (workspace.canViewReports) 4 else 2 },
                                     onOpenSettings = { showSettings = true },
                                     onJoinSchoolClick = { showJoinDialog = true },
                                     onLeaveSchoolClick = {
+                                        QrAndGeoUtils.saveAutoJoinDismissed(context, currentUserId, true)
                                         viewModel.leaveSchool { selectedTab = 0 }
                                     }
                                 )
@@ -536,6 +570,7 @@ private fun AuthenticatedShell(
                                         )
                                     },
                                     onOpenStudents = { selectedTab = if (workspace.canViewReports) 2 else 0 },
+                                    onOpenKiosk = { showKiosk = true },
                                     assignedClassFilter = if (workspace.isClassScopedOfficer) workspace.assignedClass else null
                                 )
 
@@ -561,16 +596,17 @@ private fun AuthenticatedShell(
                                         onSaveSettings = { updated ->
                                             viewModel.saveSchoolSettings(updated)
                                         },
-                                        onAddStudent = { nis, nisn, name, cls, qr, examRoom, examNumber, onDone ->
-                                            viewModel.addStudent(nis, nisn, name, cls, qr, examRoom, examNumber, onDone)
+                                        onAddStudent = { nis, nisn, name, cls, qr, examRoom, examNumber, linkedEmail, onDone ->
+                                            viewModel.addStudent(nis, nisn, name, cls, qr, examRoom, examNumber, linkedEmail, onDone)
                                         },
-                                        onUpdateStudent = { student, nis, nisn, name, cls, qr, examRoom, examNumber, onDone ->
-                                            viewModel.updateStudent(student, nis, nisn, name, cls, qr, examRoom, examNumber, onDone)
+                                        onUpdateStudent = { student, nis, nisn, name, cls, qr, examRoom, examNumber, linkedEmail, onDone ->
+                                            viewModel.updateStudent(student, nis, nisn, name, cls, qr, examRoom, examNumber, linkedEmail, onDone)
                                         },
                                         onDeleteStudent = viewModel::deleteStudent,
                                         onResetStudentLink = viewModel::resetStudentAccountLink,
                                         onLoadInitialStudents = viewModel::loadInitialStudents,
                                         onImportStudents = { rows -> viewModel.importStudentsBatch(rows, "CSV") },
+                                        onBulkPrelinkStudentEmails = { rows -> viewModel.bulkPrelinkStudentEmails(rows, allStudents) },
                                         onAddTeacher = { nip, name, role, cls, email, subject, phone, onDone ->
                                             viewModel.addTeacher(nip, name, role, cls, email, subject, phone, onDone)
                                         },
@@ -592,6 +628,7 @@ private fun AuthenticatedShell(
                                         onAddOfficer = { name, email, title, cls, stuId, onDone ->
                                             viewModel.addOfficer(name, email, title, cls, stuId, onDone)
                                         },
+                                        onBulkImportOfficers = viewModel::bulkAddOfficers,
                                         onToggleOfficerActive = viewModel::toggleOfficerActive,
                                         onDeleteOfficer = viewModel::deleteOfficer,
                                         onNotify = viewModel::emitMessage,
@@ -661,6 +698,15 @@ private fun AuthenticatedShell(
                     viewModel.joinAsStudent(code, nipd, nisn) {
                         showJoinDialog = false
                         selectedTab = 0
+                    }
+                },
+                onCheckAutoJoin = {
+                    QrAndGeoUtils.saveAutoJoinDismissed(context, currentUserId, false)
+                    viewModel.tryAutoJoin(forceManual = true) { joined ->
+                        if (joined) {
+                            showJoinDialog = false
+                            selectedTab = 0
+                        }
                     }
                 }
             )

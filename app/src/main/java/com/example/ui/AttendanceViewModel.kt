@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AttendanceViewModel(
@@ -256,22 +257,42 @@ class AttendanceViewModel(
             initialValue = UiState.Loading
         )
 
-    val currentStudentState: StateFlow<Student?> =
+    val currentStudentUiState: StateFlow<UiState<Student?>> =
         workspaceKeyFlow.flatMapLatest { (ownerId, isStudent, studentId) ->
-            if (isStudent && !studentId.isNullOrBlank()) {
-                repository.observeSingleStudent(ownerId, studentId)
+            when {
+                !isStudent -> flowOf(UiState.Success(null))
+                studentId.isNullOrBlank() -> flowOf(UiState.Error("ID siswa belum tertaut pada akun ini."))
+                else -> repository.observeSingleStudent(ownerId, studentId)
+                    .map<Student?, UiState<Student?>> { student -> UiState.Success(student) }
                     .catch { error ->
-                        Log.w(TAG, "Error observing own student profile", error)
-                        emit(null)
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        val rootError = firestoreError ?: error
+                        Log.w(TAG, "Error observing own student profile", rootError)
+                        val msg = if (firestoreError?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                            "Akses profil siswa ditolak (tautan akun mungkin direset oleh Admin atau belum sinkron)."
+                        } else {
+                            rootError.message ?: "Gagal memuat profil siswa."
+                        }
+                        emit(UiState.Error(msg))
                     }
-            } else {
-                flowOf(null)
             }
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-            initialValue = null
+            initialValue = UiState.Loading
         )
+
+    val currentStudentState: StateFlow<Student?> =
+        currentStudentUiState
+            .map { (it as? UiState.Success)?.data }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = null
+            )
 
     val currentStudentAttendanceState: StateFlow<List<AttendanceRecord>> =
         workspaceKeyFlow.flatMapLatest { (ownerId, isStudent, studentId) ->
@@ -306,6 +327,7 @@ class AttendanceViewModel(
     val events: SharedFlow<String> = _events.asSharedFlow()
 
     private var autoJoinAttempted = false
+    private var selfHealStudentKey: String? = null
 
     private val _isResolvingRole = MutableStateFlow(true)
     val isResolvingRole: StateFlow<Boolean> = _isResolvingRole.asStateFlow()
@@ -314,6 +336,21 @@ class AttendanceViewModel(
     private fun currentSchoolCode(): String = activeWorkspace.value.schoolCode
     private fun currentSchoolName(): String =
         (settingsState.value as? UiState.Success)?.data?.schoolName ?: "Sekolah HadirKu"
+
+    fun skipRoleResolution() {
+        _isResolvingRole.value = false
+    }
+
+    fun maybeSelfHealStudentLink(ownerId: String, studentId: String?) {
+        val key = "${currentUserId}_${ownerId}_${studentId.orEmpty()}"
+        if (selfHealStudentKey == key) return
+        selfHealStudentKey = key
+        tryAutoJoin(forceManual = true, isDismissed = false)
+    }
+
+    fun resetStudentSelfHeal() {
+        selfHealStudentKey = null
+    }
 
     fun tryAutoJoin(
         forceManual: Boolean = false,
@@ -328,9 +365,16 @@ class AttendanceViewModel(
         autoJoinAttempted = true
         viewModelScope.launch {
             if (forceManual) _busy.value = true
-            val result = repository.autoJoinByRegisteredEmail(forceManualCheck = forceManual)
+            val result = withTimeoutOrNull(12_000L) {
+                repository.autoJoinByRegisteredEmail(forceManualCheck = forceManual)
+            }
             if (forceManual) _busy.value = false
             _isResolvingRole.value = false
+            if (result == null) {
+                _events.tryEmit("Pengecekan undangan email terlalu lama. Silakan coba lagi atau cek menu Gabung Sekolah.")
+                onResult(false)
+                return@launch
+            }
             result.fold(
                 onSuccess = { profile ->
                     if (profile != null) {
@@ -863,6 +907,32 @@ class AttendanceViewModel(
                 },
                 onFailure = { e ->
                     _events.tryEmit(e.message ?: "Gagal menautkan email siswa massal.")
+                }
+            )
+        }
+    }
+
+    fun syncStudentEmailInvites(students: List<Student>) {
+        val withEmail = students.filter { !it.linkedEmail.isNullOrBlank() }
+        if (withEmail.isEmpty()) {
+            _events.tryEmit("Belum ada siswa yang memiliki email terdaftar.")
+            return
+        }
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.syncStudentEmailInvites(
+                students = withEmail,
+                ownerId = currentOwnerId(),
+                schoolCode = currentSchoolCode(),
+                schoolName = currentSchoolName()
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = { count ->
+                    _events.tryEmit("Berhasil menyinkronkan $count undangan email siswa.")
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal menyinkronkan undangan email siswa.")
                 }
             )
         }

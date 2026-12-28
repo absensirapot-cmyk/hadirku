@@ -196,7 +196,8 @@ private fun AuthenticatedShell(
     val subjectsState by viewModel.subjectsState.collectAsStateWithLifecycle()
     val examSchedulesState by viewModel.examSchedulesState.collectAsStateWithLifecycle()
     val attendanceState by viewModel.attendanceState.collectAsStateWithLifecycle()
-    val currentStudent by viewModel.currentStudentState.collectAsStateWithLifecycle()
+    val currentStudentUiState by viewModel.currentStudentUiState.collectAsStateWithLifecycle()
+    val currentStudent = (currentStudentUiState as? UiState.Success)?.data
     val currentStudentRecords by viewModel.currentStudentAttendanceState.collectAsStateWithLifecycle()
     val locationState by viewModel.locationState.collectAsStateWithLifecycle()
     val appMode by viewModel.appMode.collectAsStateWithLifecycle()
@@ -306,6 +307,15 @@ private fun AuthenticatedShell(
         viewModel.tryAutoJoin(forceManual = false, isDismissed = dismissed)
     }
 
+    LaunchedEffect(workspace.isStudentPortal, workspace.ownerId, workspace.studentId, currentStudentUiState) {
+        if (!workspace.isStudentPortal) return@LaunchedEffect
+        val isMissingOrError = currentStudentUiState is UiState.Error ||
+            (currentStudentUiState is UiState.Success && (currentStudentUiState as UiState.Success<com.example.data.Student?>).data == null)
+        if (isMissingOrError) {
+            viewModel.maybeSelfHealStudentLink(workspace.ownerId, workspace.studentId)
+        }
+    }
+
     if (isResolvingRole) {
         Box(
             modifier = Modifier.fillMaxSize(),
@@ -313,7 +323,8 @@ private fun AuthenticatedShell(
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(24.dp)
             ) {
                 CircularProgressIndicator()
                 Text(
@@ -321,6 +332,11 @@ private fun AuthenticatedShell(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                androidx.compose.material3.TextButton(
+                    onClick = { viewModel.skipRoleResolution() }
+                ) {
+                    Text("Lewati")
+                }
             }
         }
         return
@@ -475,25 +491,52 @@ private fun AuthenticatedShell(
                         } else if (workspace.isStudentPortal) {
                             val stu = currentStudent
                             if (stu == null) {
+                                val isLoadingStudent = currentStudentUiState is UiState.Loading
+                                val studentErrorMsg = (currentStudentUiState as? UiState.Error)?.message
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier.fillMaxSize()
                                 ) {
-                                    androidx.compose.foundation.layout.Column(
+                                    Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
                                         modifier = Modifier.padding(24.dp)
                                     ) {
-                                        CircularProgressIndicator()
-                                        Text(
-                                            text = "Memuat profil siswa...",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        androidx.compose.material3.TextButton(
-                                            onClick = { viewModel.leaveSchool { selectedTab = 0 } }
-                                        ) {
-                                            Text("Keluar dari Sekolah")
+                                        if (isLoadingStudent) {
+                                            CircularProgressIndicator()
+                                            Text(
+                                                text = "Memuat profil siswa...",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        } else {
+                                            Text(
+                                                text = "Profil siswa belum bisa dimuat",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = studentErrorMsg
+                                                    ?: "Tautan akun mungkin direset oleh Admin, dipindahkan ke siswa lain, atau data siswa telah dihapus.",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            androidx.compose.material3.TextButton(
+                                                onClick = {
+                                                    viewModel.resetStudentSelfHeal()
+                                                    QrAndGeoUtils.saveAutoJoinDismissed(context, currentUserId, false)
+                                                    viewModel.tryAutoJoin(forceManual = true, isDismissed = false)
+                                                }
+                                            ) {
+                                                Text("Muat Ulang")
+                                            }
+                                            androidx.compose.material3.TextButton(
+                                                onClick = { viewModel.leaveSchool { selectedTab = 0 } }
+                                            ) {
+                                                Text("Keluar dari Sekolah")
+                                            }
                                         }
                                     }
                                 }
@@ -678,6 +721,9 @@ private fun AuthenticatedShell(
                                         },
                                         onBulkDistributeExamRooms = { assignments, summary ->
                                             viewModel.bulkDistributeExamRooms(assignments, summary)
+                                        },
+                                        onSyncStudentEmailInvites = {
+                                            viewModel.syncStudentEmailInvites(allStudents)
                                         }
                                     )
                                 } else {

@@ -151,7 +151,8 @@ fun AdminScreen(
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
     onBulkAssignExamRoom: ((List<Student>, String) -> Unit)? = null,
-    onBulkDistributeExamRooms: ((Map<String, String>, String) -> Unit)? = null
+    onBulkDistributeExamRooms: ((Map<String, String>, String) -> Unit)? = null,
+    onSyncStudentEmailInvites: (() -> Unit)? = null
 ) {
     var selectedSection by remember { mutableIntStateOf(0) } // 0=Sekolah, 1=Siswa, 2=Guru, 3=Mapel, 4=Ujian, 5=Petugas
     val availableClasses = remember(students) {
@@ -275,6 +276,7 @@ fun AdminScreen(
                 onLoadInitialStudents = onLoadInitialStudents,
                 onImportStudents = onImportStudents,
                 onBulkPrelinkStudentEmails = onBulkPrelinkStudentEmails,
+                onSyncStudentEmailInvites = onSyncStudentEmailInvites,
                 onNotify = onNotify
             )
             2 -> AdminTeachersSection(
@@ -1095,6 +1097,7 @@ private fun AdminStudentsSection(
     onLoadInitialStudents: () -> Unit,
     onImportStudents: (List<StudentSeedRow>) -> Unit,
     onBulkPrelinkStudentEmails: (List<StudentEmailSeedRow>) -> Unit,
+    onSyncStudentEmailInvites: (() -> Unit)? = null,
     onNotify: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -1328,6 +1331,22 @@ private fun AdminStudentsSection(
                 Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("Contoh", maxLines = 1, softWrap = false)
+            }
+        }
+        if (onSyncStudentEmailInvites != null && students.any { !it.linkedEmail.isNullOrBlank() }) {
+            OutlinedButton(
+                onClick = onSyncStudentEmailInvites,
+                enabled = !isBusy,
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("sync_student_email_invites_button")
+            ) {
+                Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Sinkron Ulang Akun Email Siswa", maxLines = 1, softWrap = false)
             }
         }
 

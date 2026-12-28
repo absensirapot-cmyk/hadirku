@@ -531,6 +531,7 @@ service cloud.firestore {
                            exists(studentPath(userId, incoming().studentId)) &&
                            (
                              !('linkedUid' in get(studentPath(userId, incoming().studentId)).data) ||
+                             get(studentPath(userId, incoming().studentId)).data.linkedUid == null ||
                              get(studentPath(userId, incoming().studentId)).data.linkedUid == '' ||
                              get(studentPath(userId, incoming().studentId)).data.linkedUid == memberUid
                            ) &&
@@ -592,7 +593,7 @@ service cloud.firestore {
                            // Initial atomic self-claim by student matching verified email + studentMembers batch
                            isSignedIn() &&
                            hasVerifiedEmail() &&
-                           (!('linkedUid' in existing()) || existing().linkedUid == '') &&
+                           (!('linkedUid' in existing()) || existing().linkedUid == null || existing().linkedUid == '' || existing().linkedUid == request.auth.uid) &&
                            incoming().linkedUid == request.auth.uid &&
                            incoming().linkedEmail == myEmailLower() &&
                            incoming().diff(existing()).affectedKeys().hasOnly([

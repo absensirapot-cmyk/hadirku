@@ -50,6 +50,7 @@ export function AdminView({
   onSaveOfficer,
   onBulkSaveOfficers,
   onBulkPrelinkStudents,
+  onSyncStudentEmailInvites,
   onToggleOfficer,
   onDeleteOfficer,
   onBulkAssignExamRoom,
@@ -603,6 +604,11 @@ export function AdminView({
                   downloadText("contoh_email_siswa.csv", csv);
                   onNotify("Contoh CSV email siswa diunduh.");
                 }}>Contoh CSV Email</button>
+              `}
+              ${onSyncStudentEmailInvites && html`
+                <button className="btn sm outline" disabled=${busy || !students.some((s) => s.linkedEmail)} onClick=${onSyncStudentEmailInvites}>
+                  Sinkron Akun Email
+                </button>
               `}
               <button className="btn sm soft" disabled=${!students.length} onClick=${() => { downloadText("data_siswa_hadirku.csv", exportStudentsCsv(students)); onNotify("CSV siswa diunduh."); }}>Ekspor CSV</button>
               <input

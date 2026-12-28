@@ -1607,7 +1607,15 @@ class AttendanceRepository(
                     ?: return Result.success(null)
                 val studentNis = inviteSnap.getString("studentNis").orEmpty()
                 val existingMember = studentMembersCollection(ownerId).document(uid).get().await()
-                if (!existingMember.exists()) {
+                if (existingMember.exists() && existingMember.getBoolean("active") == false) {
+                    return Result.failure(IllegalStateException("Akun siswa ini sedang dinonaktifkan oleh Admin."))
+                }
+                val existingStudentId = existingMember.getString("studentId")
+                val needsMemberRecreate = !existingMember.exists() || existingStudentId != studentId
+                if (existingMember.exists() && existingStudentId != studentId) {
+                    studentMembersCollection(ownerId).document(uid).delete().await()
+                }
+                if (needsMemberRecreate) {
                     val batch = db.batch()
                     val memberRef = studentMembersCollection(ownerId).document(uid)
                     val studentRef = studentsCollection(ownerId).document(studentId)
@@ -1636,8 +1644,6 @@ class AttendanceRepository(
                         )
                     )
                     batch.commit().await()
-                } else if (existingMember.getBoolean("active") == false) {
-                    return Result.failure(IllegalStateException("Akun siswa ini sedang dinonaktifkan oleh Admin."))
                 }
 
                 val profileRef = profileDoc(uid)
@@ -2078,6 +2084,43 @@ class AttendanceRepository(
                 active = true
             )
             Result.success(cleanEmail)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun syncStudentEmailInvites(
+        students: List<Student>,
+        ownerId: String = requireUserId(),
+        schoolCode: String = "",
+        schoolName: String = "Sekolah HadirKu"
+    ): Result<Int> {
+        return try {
+            requireUserId()
+            val myEmailLower = auth.currentUser?.email?.trim()?.lowercase().orEmpty()
+            var synced = 0
+            students.forEach { stu ->
+                val cleanEmail = stu.linkedEmail?.trim()?.lowercase()?.take(100).orEmpty()
+                if (!cleanEmail.contains("@") || cleanEmail.length < 5) return@forEach
+                if (myEmailLower.isNotBlank() && cleanEmail == myEmailLower) return@forEach
+                upsertEmailInvite(
+                    ownerId = ownerId,
+                    schoolCode = schoolCode,
+                    schoolName = schoolName,
+                    email = cleanEmail,
+                    role = "STUDENT",
+                    title = OfficerTitle.SISWA,
+                    displayName = stu.name,
+                    studentId = stu.id,
+                    studentNis = stu.nis,
+                    assignedClass = stu.className,
+                    active = true
+                )
+                synced++
+            }
+            Result.success(synced)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

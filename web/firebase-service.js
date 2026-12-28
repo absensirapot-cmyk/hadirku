@@ -281,12 +281,33 @@ export function subscribeWorkspace(ws, handlers) {
     )
   );
 
-  if (ws.isStudentPortal && ws.studentId) {
+  if (ws.isStudentPortal) {
+    if (!ws.studentId) {
+      handlers.onOwnStudent?.(null);
+      handlers.onOwnStudentStatus?.("missing", "ID siswa belum tertaut pada akun ini.");
+      return () => unsubs.forEach((u) => u());
+    }
     unsubs.push(
       onSnapshot(
         doc(dbInstance, "users", ws.ownerId, "students", ws.studentId),
-        (snap) => handlers.onOwnStudent(snap.exists() ? { id: snap.id, ...snap.data() } : null),
-        () => {}
+        (snap) => {
+          if (snap.exists()) {
+            handlers.onOwnStudent({ id: snap.id, ...snap.data() });
+            handlers.onOwnStudentStatus?.("ready", "");
+          } else {
+            handlers.onOwnStudent(null);
+            handlers.onOwnStudentStatus?.("missing", "Data siswa tidak ditemukan di sekolah ini.");
+          }
+        },
+        (err) => {
+          console.warn("ownStudent err", err);
+          handlers.onOwnStudent(null);
+          const msg =
+            err?.code === "permission-denied"
+              ? "Akses profil siswa ditolak (tautan akun mungkin direset oleh Admin atau belum sinkron)."
+              : err?.message || "Gagal memuat profil siswa.";
+          handlers.onOwnStudentStatus?.("error", msg);
+        }
       )
     );
     const q = query(
@@ -906,6 +927,34 @@ export async function setStudentAccountEmail(ws, student, rawEmail, schoolName) 
   return cleanEmail;
 }
 
+export async function syncStudentEmailInvites(ws, students, schoolName) {
+  const myEmailLower = String(authInstance?.currentUser?.email || "").trim().toLowerCase();
+  let synced = 0;
+  let skipped = 0;
+  for (const stu of students || []) {
+    const cleanEmail = String(stu.linkedEmail || "").trim().toLowerCase().slice(0, 100);
+    if (!cleanEmail.includes("@") || cleanEmail.length < 5) continue;
+    if (myEmailLower && cleanEmail === myEmailLower) {
+      skipped++;
+      continue;
+    }
+    await upsertEmailInvite(ws.ownerId, {
+      schoolCode: ws.schoolCode,
+      schoolName,
+      email: cleanEmail,
+      role: "STUDENT",
+      title: "SISWA",
+      displayName: stu.name,
+      studentId: stu.id,
+      studentNis: stu.nis,
+      assignedClass: stu.className,
+      active: true
+    });
+    synced++;
+  }
+  return { synced, skipped };
+}
+
 export async function upsertTeacher(ownerId, existing, input) {
   const nip = String(input.nip || "").trim().slice(0, 40);
   const name = String(input.name || "").trim().slice(0, 80);
@@ -1219,12 +1268,18 @@ export async function autoJoinByEmail(user, forceManual = false) {
       updatedAt: serverTimestamp()
     };
 
-    if (existingMember.exists() && existingMember.data()?.active === false) {
+    const existingData = existingMember.exists() ? existingMember.data() : null;
+    if (existingData && existingData.active === false) {
       throw new Error("Akun siswa ini sedang dinonaktifkan oleh Admin.");
     }
 
+    const needsMemberRecreate = !existingMember.exists() || existingData.studentId !== inv.studentId;
+    if (existingMember.exists() && existingData.studentId !== inv.studentId) {
+      await deleteDoc(memberRef);
+    }
+
     const batch = writeBatch(dbInstance);
-    if (!existingMember.exists()) {
+    if (needsMemberRecreate) {
       batch.set(memberRef, {
         ownerId: inv.ownerId,
         memberUid: user.uid,

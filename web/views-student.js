@@ -14,6 +14,8 @@ export function StudentPortal({
   tab,
   ws,
   student,
+  studentStatus = "loading",
+  studentError = "",
   userEmail,
   settings,
   schoolName,
@@ -23,6 +25,7 @@ export function StudentPortal({
   onChangeTab,
   onSaveProfile,
   onLeaveSchool,
+  onRetryJoin,
   onSignOut,
   onNotify
 }) {
@@ -35,11 +38,19 @@ export function StudentPortal({
   const hasBoth = Boolean(safeFoundation && safeLogo);
   const bannerNote = (cfg.homeBannerNote || "").trim();
   if (!student) {
+    const isLoading = studentStatus === "loading";
     return html`
       <div className="card">
-        <h3>Memuat profil siswa...</h3>
-        <p className="muted">Jika tautan akun direset oleh Admin atau data siswa dihapus, silakan keluar lalu gabung ulang.</p>
-        <button className="btn outline" onClick=${onLeaveSchool}>Keluar dari Sekolah</button>
+        <h3>${isLoading ? "Memuat profil siswa..." : "Profil siswa belum bisa dimuat"}</h3>
+        <p className="muted">
+          ${isLoading
+            ? "Mohon tunggu sebentar, sistem sedang mengambil data siswa dari sekolah."
+            : (studentError || "Tautan akun mungkin direset oleh Admin, dipindahkan ke siswa lain, atau data siswa telah dihapus.")}
+        </p>
+        <div className="btn-row">
+          ${onRetryJoin && html`<button className="btn sm" disabled=${busy} onClick=${onRetryJoin}>Coba Muat Ulang</button>`}
+          <button className="btn outline sm" disabled=${busy} onClick=${onLeaveSchool}>Keluar dari Sekolah</button>
+        </div>
       </div>
     `;
   }

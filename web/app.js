@@ -38,6 +38,7 @@ import {
   setStudentAccountEmail,
   subscribeProfile,
   subscribeWorkspace,
+  syncStudentEmailInvites,
   toggleOfficerActive,
   updateAttendanceRecord,
   updateOwnStudentProfile,
@@ -71,6 +72,8 @@ function App() {
   const [examSchedules, setExamSchedules] = useState([]);
   const [attendance, setAttendance] = useState([]);
   const [ownStudent, setOwnStudent] = useState(null);
+  const [ownStudentStatus, setOwnStudentStatus] = useState("loading");
+  const [ownStudentError, setOwnStudentError] = useState("");
   const [ownAttendance, setOwnAttendance] = useState([]);
 
   const [tab, setTab] = useState("home");
@@ -86,6 +89,7 @@ function App() {
   const [checkingRole, setCheckingRole] = useState(false);
   const autoJoinTriedUid = useRef("");
   const autoJoinInFlight = useRef(false);
+  const selfHealKeyRef = useRef("");
   const [locationState, setLocationState] = useState({
     lat: null,
     lon: null,
@@ -127,11 +131,14 @@ function App() {
       setExamSchedules([]);
       setAttendance([]);
       setOwnStudent(null);
+      setOwnStudentStatus("loading");
+      setOwnStudentError("");
       setOwnAttendance([]);
       setExamCardTarget(null);
       setShowKiosk(false);
       autoJoinTriedUid.current = "";
       autoJoinInFlight.current = false;
+      selfHealKeyRef.current = "";
       setCheckingRole(Boolean(u));
       setTab("home");
     });
@@ -151,7 +158,10 @@ function App() {
           autoJoinTriedUid.current = user.uid;
           autoJoinInFlight.current = true;
           setCheckingRole(true);
-          autoJoinByEmail(user, false)
+          const timeoutPromise = new Promise((_, reject) =>
+            setTimeout(() => reject(new Error("Pengecekan undangan email melebihi batas waktu. Coba lagi lewat menu Gabung Sekolah.")), 12000)
+          );
+          Promise.race([autoJoinByEmail(user, false), timeoutPromise])
             .then((res) => {
               if (res) {
                 notify(`Terhubung otomatis sebagai ${TITLE_LABELS[res.title] || res.title} di ${res.schoolName}.`);
@@ -181,6 +191,10 @@ function App() {
 
   useEffect(() => {
     if (!configReady || !user || !ws.ownerId) return;
+    if (ws.isStudentPortal) {
+      setOwnStudentStatus("loading");
+      setOwnStudentError("");
+    }
     return subscribeWorkspace(ws, {
       onSettings: (nextSettings) => {
         setSettings(nextSettings);
@@ -193,9 +207,31 @@ function App() {
       onExamSchedules: setExamSchedules,
       onAttendance: setAttendance,
       onOwnStudent: setOwnStudent,
+      onOwnStudentStatus: (status, errMsg) => {
+        setOwnStudentStatus(status);
+        setOwnStudentError(errMsg || "");
+      },
       onOwnAttendance: setOwnAttendance
     });
   }, [configReady, user?.uid, ws.ownerId, ws.isStudentPortal, ws.studentId]);
+
+  useEffect(() => {
+    if (!configReady || !user || !ws.isStudentPortal) return;
+    if (ownStudentStatus !== "missing" && ownStudentStatus !== "error") return;
+    const healKey = `${user.uid}_${ws.ownerId}_${ws.studentId || ""}`;
+    if (selfHealKeyRef.current === healKey) return;
+    selfHealKeyRef.current = healKey;
+    autoJoinByEmail(user, true)
+      .then((res) => {
+        if (res) {
+          notify(`Tautan akun ${res.name} diperbarui otomatis.`);
+        }
+      })
+      .catch((err) => {
+        console.warn("selfHeal student err", err);
+        setOwnStudentError((prev) => err?.message || prev);
+      });
+  }, [configReady, user, ws.isStudentPortal, ws.ownerId, ws.studentId, ownStudentStatus]);
 
   useEffect(() => {
     if (!settingsLoaded) return;
@@ -320,7 +356,17 @@ function App() {
   }
 
   if (checkingRole) {
-    return html`<div className="center-screen"><div className="auth-card"><h1>Memeriksa peran akun...</h1><p className="subtitle" style=${{ marginTop: 8 }}>Mohon tunggu sebentar, sistem sedang mencocokkan email Anda dengan data sekolah.</p></div></div>`;
+    return html`
+      <div className="center-screen">
+        <div className="auth-card">
+          <h1>Memeriksa peran akun...</h1>
+          <p className="subtitle" style=${{ marginTop: 8 }}>Mohon tunggu sebentar, sistem sedang mencocokkan email Anda dengan data sekolah.</p>
+          <div style=${{ marginTop: 14 }}>
+            <button className="btn outline sm" onClick=${() => { autoJoinInFlight.current = false; setCheckingRole(false); }}>Lewati</button>
+          </div>
+        </div>
+      </div>
+    `;
   }
 
   const effectiveMode = ws.canManageSchool ? appMode : "WALAS";
@@ -446,6 +492,8 @@ function App() {
             tab=${activeTab}
             ws=${ws}
             student=${ownStudent}
+            studentStatus=${ownStudentStatus}
+            studentError=${ownStudentError}
             userEmail=${user.email || ""}
             settings=${settings}
             schoolName=${settings.schoolName}
@@ -455,6 +503,20 @@ function App() {
             onChangeTab=${setTab}
             onSaveProfile=${(fields) => runBusy(() => updateOwnStudentProfile(ws, fields), "Profil berhasil diperbarui.")}
             onLeaveSchool=${() => runBusy(async () => { setAutoJoinDismissed(user.uid, true); await leaveSchool(user, ws); }, "Berhasil keluar dari sekolah.")}
+            onRetryJoin=${() => runBusy(async () => {
+              selfHealKeyRef.current = "";
+              setOwnStudentStatus("loading");
+              setOwnStudentError("");
+              setAutoJoinDismissed(user.uid, false);
+              const res = await autoJoinByEmail(user, true);
+              if (!res) {
+                const msg = "Belum ada undangan aktif untuk email Google ini. Hubungi Admin untuk klik Sinkron Akun Email.";
+                setOwnStudentStatus("missing");
+                setOwnStudentError(msg);
+                throw new Error(msg);
+              }
+              return res;
+            }, (res) => `Profil ${res.name} berhasil dimuat ulang.`)}
             onSignOut=${logoutGoogle}
             onNotify=${notify}
           />
@@ -515,6 +577,10 @@ function App() {
                         (r) => `Berhasil menyiapkan ${r.linkedCount} email auto-login siswa (${r.skippedCount} dilewati).`
                       )
                     : notify("CSV email siswa tidak valid. Format: NIPD, Email")}
+                  onSyncStudentEmailInvites=${() => runBusy(
+                    () => syncStudentEmailInvites(ws, students, settings.schoolName),
+                    (r) => `Sinkron selesai: ${r.synced} undangan email siswa aktif (${r.skipped} dilewati).`
+                  )}
                   onSaveStudent=${(existing, data, onDone) => runBusy(async () => { await upsertStudent(ws.ownerId, existing, data, { schoolCode: ws.schoolCode, schoolName: settings.schoolName }); onDone(); }, "Data siswa disimpan.")}
                   onDeleteStudent=${(s) => { if (confirm(`Hapus siswa "${s.name}"?`)) runBusy(() => deleteEntity(ws.ownerId, "students", s.id), "Siswa dihapus."); }}
                   onResetStudentLink=${(s) => { if (confirm(`Reset tautan akun Google dari "${s.name}"?`)) runBusy(() => resetStudentAccountLink(ws.ownerId, s), "Tautan akun siswa direset."); }}

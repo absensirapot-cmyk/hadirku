@@ -13,12 +13,14 @@ import {
   effectiveQr,
   formatDistance,
   initials,
-  normalizeQr
+  normalizeQr,
+  todayKey
 } from "./qr-csv.js";
 
 export function CheckInView({
   settings,
   students,
+  records = [],
   locationState,
   busy,
   onRequestLocation,
@@ -51,6 +53,7 @@ export function CheckInView({
   const autoSaveInFlightRef = useRef(false);
 
   const studentsRef = useRef(students);
+  const recordsRef = useRef(records);
   const settingsRef = useRef(settings);
   const locationStateRef = useRef(locationState);
   const faceOkRef = useRef(faceOk);
@@ -59,6 +62,7 @@ export function CheckInView({
   const onNotifyRef = useRef(onNotify);
 
   studentsRef.current = students;
+  recordsRef.current = records;
   settingsRef.current = settings;
   locationStateRef.current = locationState;
   faceOkRef.current = faceOk;
@@ -107,6 +111,11 @@ export function CheckInView({
     );
   };
 
+  const findTodayRecord = (studentId) => {
+    const tKey = todayKey();
+    return (recordsRef.current || []).find((r) => r.studentId === studentId && r.dateKey === tKey) || null;
+  };
+
   const handleQrFound = (raw, isAutoScan = true) => {
     const cleanRaw = normalizeQr(raw).trim();
     if (!cleanRaw) return;
@@ -120,6 +129,27 @@ export function CheckInView({
     const now = Date.now();
     const lastTs = autoSaveCooldownRef.current.get(stu.id) || 0;
     if (isAutoScan && (now - lastTs < 4000 || autoSaveInFlightRef.current || busyRef.current)) {
+      return;
+    }
+
+    const existing = findTodayRecord(stu.id);
+    if (existing) {
+      autoSaveCooldownRef.current.set(stu.id, now);
+      setQrOk(false);
+      setFaceOk(false);
+      setSelected(null);
+      const exTime = existing.timeText || "-";
+      setLastSaved({
+        already: true,
+        name: stu.name,
+        className: stu.className,
+        nis: stu.nis,
+        status: existing.status || "HADIR",
+        time: exTime
+      });
+      clearTimeout(savedBannerTimerRef.current);
+      savedBannerTimerRef.current = setTimeout(() => setLastSaved(null), 4500);
+      onNotifyRef.current(`${stu.name} sudah absen hari ini (${existing.status || "HADIR"} pukul ${exTime}).`);
       return;
     }
 
@@ -154,6 +184,7 @@ export function CheckInView({
         setFaceOk(false);
         setSelected(null);
         setLastSaved({
+          already: false,
           name: stu.name,
           className: stu.className,
           nis: stu.nis,
@@ -239,6 +270,10 @@ export function CheckInView({
 
   const savePrimary = () => {
     if (!selected) return onNotify("Pilih siswa atau scan QR terlebih dahulu.");
+    const existing = findTodayRecord(selected.id);
+    if (existing) {
+      return onNotify(`${selected.name} sudah absen hari ini (${existing.status || "HADIR"} pukul ${existing.timeText || "-"}).`);
+    }
     const method = computeMethod(qrOk, locOk, faceOk);
     onSaveAttendance(
       selected,
@@ -262,6 +297,10 @@ export function CheckInView({
 
   const saveManualIzin = () => {
     if (!selected) return onNotify("Pilih siswa terlebih dahulu.");
+    const existing = findTodayRecord(selected.id);
+    if (existing) {
+      return onNotify(`${selected.name} sudah absen hari ini (${existing.status || "HADIR"} pukul ${existing.timeText || "-"}). Ubah status lewat menu Riwayat jika diperlukan.`);
+    }
     onSaveAttendance(
       selected,
       {
@@ -343,12 +382,14 @@ export function CheckInView({
             </div>
           `}
           ${lastSaved && html`
-            <div className="card soft-primary" style=${{ marginTop: 12, borderColor: "var(--success, #16a34a)" }}>
+            <div className="card soft-primary" style=${{ marginTop: 12, borderColor: lastSaved.already ? "#d97706" : "var(--success, #16a34a)", background: lastSaved.already ? "#fef3c7" : undefined }}>
               <div style=${{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                 <div>
-                  <strong style=${{ display: "block" }}>Tersimpan Otomatis: ${lastSaved.name}</strong>
-                  <span className="muted" style=${{ fontSize: 12 }}>
-                    ${lastSaved.className} • NIPD ${lastSaved.nis} • ${lastSaved.time}
+                  <strong style=${{ display: "block", color: lastSaved.already ? "#92400e" : undefined }}>
+                    ${lastSaved.already ? `Sudah Absen Hari Ini: ${lastSaved.name}` : `Tersimpan Otomatis: ${lastSaved.name}`}
+                  </strong>
+                  <span className="muted" style=${{ fontSize: 12, color: lastSaved.already ? "#92400e" : undefined }}>
+                    ${lastSaved.className} • NIPD ${lastSaved.nis} • ${lastSaved.already ? `Tercatat pukul ${lastSaved.time}` : lastSaved.time}
                   </span>
                 </div>
                 <${StatusBadge} status=${lastSaved.status} />

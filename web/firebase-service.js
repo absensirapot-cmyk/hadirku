@@ -17,6 +17,7 @@ import {
   limit,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -501,15 +502,29 @@ export async function saveSchoolSettings(ownerId, data) {
 }
 
 export async function recordAttendance(ws, user, student, opts) {
-  const id = sanitizeDocId("att", `${todayKey()}_${student.nis}_${Date.now()}`);
+  const dateKey = todayKey();
+  const timeText = nowTimeText();
+  const attCol = collection(dbInstance, "users", ws.ownerId, "attendance");
+  const detId = sanitizeDocId("att", `${dateKey}_${student.id}`);
+  const detRef = doc(attCol, detId);
+
+  const existingSnap = await getDocs(query(attCol, where("studentId", "==", student.id)));
+  const existingToday = existingSnap.docs.find((d) => d.data()?.dateKey === dateKey);
+  if (existingToday) {
+    const ex = existingToday.data() || {};
+    const exStatus = ex.status || "HADIR";
+    const exTime = ex.timeText ? ` pukul ${ex.timeText}` : "";
+    throw new Error(`${student.name} sudah absen hari ini (${exStatus}${exTime}).`);
+  }
+
   const payload = {
     userId: ws.ownerId,
     studentId: student.id,
     studentName: String(student.name || "").slice(0, 80),
     studentNis: String(student.nis || "").slice(0, 30),
     className: String(student.className || "").slice(0, 40),
-    dateKey: todayKey(),
-    timeText: nowTimeText(),
+    dateKey,
+    timeText,
     status: opts.status,
     method: opts.method,
     locationVerified: !!opts.locationVerified,
@@ -526,7 +541,17 @@ export async function recordAttendance(ws, user, student, opts) {
   if (Number.isFinite(opts.distanceMeters)) payload.distanceMeters = Math.max(0, Math.round(opts.distanceMeters));
   if (opts.notes && String(opts.notes).trim()) payload.notes = String(opts.notes).trim().slice(0, 200);
 
-  await setDoc(doc(dbInstance, "users", ws.ownerId, "attendance", id), payload);
+  await runTransaction(dbInstance, async (tx) => {
+    const cur = await tx.get(detRef);
+    if (cur.exists()) {
+      const ex = cur.data() || {};
+      const exStatus = ex.status || "HADIR";
+      const exTime = ex.timeText ? ` pukul ${ex.timeText}` : "";
+      throw new Error(`${student.name} sudah absen hari ini (${exStatus}${exTime}).`);
+    }
+    tx.set(detRef, payload);
+  });
+
   if (opts.faceVerified && !student.faceEnrolled && ws.canManageSchool) {
     await updateDoc(doc(dbInstance, "users", ws.ownerId, "students", student.id), {
       faceEnrolled: true,

@@ -69,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.R
+import com.example.data.AttendanceRecord
 import com.example.data.AttendanceStatus
 import com.example.data.DeviceLocationState
 import com.example.data.FaceTelemetry
@@ -81,6 +82,13 @@ import com.example.ui.components.StatusBadge
 import com.example.ui.components.VerificationSummaryRow
 import com.example.util.LocationHelper
 import com.example.util.QrAndGeoUtils
+
+private data class ScanBannerState(
+    val name: String,
+    val subtitle: String,
+    val status: AttendanceStatus,
+    val alreadyCheckedIn: Boolean
+)
 
 @Composable
 fun CheckInScreen(
@@ -101,6 +109,7 @@ fun CheckInScreen(
     onOpenStudents: () -> Unit,
     onOpenKiosk: (() -> Unit)? = null,
     assignedClassFilter: String? = null,
+    records: List<AttendanceRecord> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -118,7 +127,12 @@ fun CheckInScreen(
     var autoSaveInFlight by remember { mutableStateOf(false) }
     var lastAutoSavedStudentId by remember { mutableStateOf<String?>(null) }
     var lastAutoSavedTime by remember { mutableStateOf(0L) }
-    var lastSavedBanner by remember { mutableStateOf<Triple<String, String, AttendanceStatus>?>(null) }
+    var lastSavedBanner by remember { mutableStateOf<ScanBannerState?>(null) }
+
+    val todayKey = remember(records) { QrAndGeoUtils.todayDateKey() }
+    val todayRecordsByStudent = remember(records, todayKey) {
+        records.filter { it.dateKey == todayKey }.associateBy { it.studentId }
+    }
 
     LaunchedEffect(isBusy) {
         if (!isBusy) {
@@ -358,27 +372,49 @@ fun CheckInScreen(
                                     val now = System.currentTimeMillis()
                                     val onCooldown = match.id == lastAutoSavedStudentId && now - lastAutoSavedTime < 4000L
                                     if (!onCooldown && !autoSaveInFlight && !isBusy) {
-                                        lastAutoSavedStudentId = match.id
-                                        lastAutoSavedTime = now
-                                        autoSaveInFlight = true
-                                        selectedStudent = match
-                                        qrVerified = true
-                                        qrMismatchMsg = null
-                                        val autoStatus = QrAndGeoUtils.computeAttendanceStatus(settings)
-                                        onSaveAttendance(
-                                            match,
-                                            autoStatus,
-                                            true,
-                                            locationVerified,
-                                            faceVerified,
-                                            null
-                                        ) {
-                                            autoSaveInFlight = false
-                                            lastSavedBanner = Triple(match.name, "${match.className} • NIPD ${match.nis}", autoStatus)
+                                        val existingToday = todayRecordsByStudent[match.id]
+                                        if (existingToday != null) {
+                                            lastAutoSavedStudentId = match.id
+                                            lastAutoSavedTime = now
                                             qrVerified = false
                                             faceVerified = false
                                             lastQrCode = null
                                             selectedStudent = null
+                                            qrMismatchMsg = null
+                                            lastSavedBanner = ScanBannerState(
+                                                name = match.name,
+                                                subtitle = "${match.className} • Tercatat pukul ${existingToday.timeText}",
+                                                status = existingToday.parsedStatus,
+                                                alreadyCheckedIn = true
+                                            )
+                                        } else {
+                                            lastAutoSavedStudentId = match.id
+                                            lastAutoSavedTime = now
+                                            autoSaveInFlight = true
+                                            selectedStudent = match
+                                            qrVerified = true
+                                            qrMismatchMsg = null
+                                            val autoStatus = QrAndGeoUtils.computeAttendanceStatus(settings)
+                                            onSaveAttendance(
+                                                match,
+                                                autoStatus,
+                                                true,
+                                                locationVerified,
+                                                faceVerified,
+                                                null
+                                            ) {
+                                                autoSaveInFlight = false
+                                                lastSavedBanner = ScanBannerState(
+                                                    name = match.name,
+                                                    subtitle = "${match.className} • NIPD ${match.nis}",
+                                                    status = autoStatus,
+                                                    alreadyCheckedIn = false
+                                                )
+                                                qrVerified = false
+                                                faceVerified = false
+                                                lastQrCode = null
+                                                selectedStudent = null
+                                            }
                                         }
                                     }
                                 }
@@ -397,9 +433,19 @@ fun CheckInScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (lastSavedBanner != null) {
-                        val (savedName, savedMeta, savedStatus) = lastSavedBanner!!
+                        val banner = lastSavedBanner!!
+                        val containerColor = if (banner.alreadyCheckedIn) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.tertiaryContainer
+                        }
+                        val contentColor = if (banner.alreadyCheckedIn) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onTertiaryContainer
+                        }
                         Surface(
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            color = containerColor,
                             shape = MaterialTheme.shapes.medium,
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -411,21 +457,25 @@ fun CheckInScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Verified,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onTertiaryContainer
+                                    tint = contentColor
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Tersimpan Otomatis: $savedName",
+                                        text = if (banner.alreadyCheckedIn) {
+                                            "Sudah Absen Hari Ini: ${banner.name}"
+                                        } else {
+                                            "Tersimpan Otomatis: ${banner.name}"
+                                        },
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                        color = contentColor
                                     )
                                     Text(
-                                        text = savedMeta,
+                                        text = banner.subtitle,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+                                        color = contentColor.copy(alpha = 0.85f)
                                     )
                                 }
-                                StatusBadge(status = savedStatus)
+                                StatusBadge(status = banner.status)
                             }
                         }
                     } else if (qrVerified && selectedStudent != null) {
@@ -650,6 +700,20 @@ fun CheckInScreen(
                 Button(
                     onClick = {
                         val student = selectedStudent ?: return@Button
+                        val existingToday = todayRecordsByStudent[student.id]
+                        if (existingToday != null) {
+                            lastSavedBanner = ScanBannerState(
+                                name = student.name,
+                                subtitle = "${student.className} • Tercatat pukul ${existingToday.timeText}",
+                                status = existingToday.parsedStatus,
+                                alreadyCheckedIn = true
+                            )
+                            qrVerified = false
+                            faceVerified = false
+                            lastQrCode = null
+                            selectedStudent = null
+                            return@Button
+                        }
                         onSaveAttendance(
                             student,
                             computedStatus,

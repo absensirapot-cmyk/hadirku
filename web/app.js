@@ -590,6 +590,7 @@ function App() {
           <${CheckInView}
             settings=${settings}
             students=${visibleStudents}
+            records=${visibleRecords}
             locationState=${locationState}
             busy=${busy}
             onRequestLocation=${() => requestLocation()}

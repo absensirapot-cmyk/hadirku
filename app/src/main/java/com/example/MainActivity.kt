@@ -622,6 +622,7 @@ private fun AuthenticatedShell(
                                     students = students,
                                     locationState = locationState,
                                     isBusy = isBusy,
+                                    records = records,
                                     onRequestLocation = fetchLocation,
                                     onSaveAttendance = { student, status, qrOk, locOk, faceOk, notes, onDone ->
                                         val method = QrAndGeoUtils.computeMethod(qrOk, locOk, faceOk)

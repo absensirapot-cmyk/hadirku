@@ -2354,8 +2354,19 @@ class AttendanceRepository(
             require(dateKey.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$"))) { "Format tanggal tidak valid." }
             require(timeText.matches(Regex("^\\d{2}:\\d{2}$"))) { "Format waktu tidak valid." }
 
-            val docRef = attendanceCollection(uid).document()
+            val attCol = attendanceCollection(uid)
+            val detId = sanitizeDocId("att", "${dateKey}_${student.id}")
+            val docRef = attCol.document(detId)
             docPath = docRef.path
+
+            val existingSnap = attCol.whereEqualTo("studentId", student.id).get().await()
+            val existingToday = existingSnap.documents.firstOrNull { it.getString("dateKey") == dateKey }
+            if (existingToday != null) {
+                val exStatus = existingToday.getString("status") ?: "HADIR"
+                val exTime = existingToday.getString("timeText")?.takeIf { it.isNotBlank() }?.let { " pukul $it" }.orEmpty()
+                return Result.failure(IllegalStateException("${student.name} sudah absen hari ini ($exStatus$exTime)."))
+            }
+
             val rawMap = mutableMapOf<String, Any?>(
                 "userId" to uid,
                 "studentId" to student.id,
@@ -2381,10 +2392,20 @@ class AttendanceRepository(
             )
             @Suppress("UNCHECKED_CAST")
             val payload = rawMap.filterValues { it != null } as Map<String, Any>
-            docRef.set(payload).await()
+            db.runTransaction { tx ->
+                val cur = tx.get(docRef)
+                if (cur.exists()) {
+                    val exStatus = cur.getString("status") ?: "HADIR"
+                    val exTime = cur.getString("timeText")?.takeIf { it.isNotBlank() }?.let { " pukul $it" }.orEmpty()
+                    throw IllegalStateException("${student.name} sudah absen hari ini ($exStatus$exTime).")
+                }
+                tx.set(docRef, payload)
+            }.await()
             Result.success(docRef.id)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: IllegalStateException) {
+            Result.failure(e)
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, docPath)
             Result.failure(e)

@@ -128,7 +128,7 @@ class AttendanceRepository(
             "officerId" to officerId?.takeIf { it.isNotBlank() },
             "studentId" to studentId?.takeIf { it.isNotBlank() },
             "studentNis" to studentNis?.trim()?.take(30)?.ifBlank { null },
-            "assignedClass" to assignedClass?.trim()?.take(40)?.ifBlank { null },
+            "assignedClass" to QrAndGeoUtils.normalizeClassList(assignedClass).ifBlank { null },
             "active" to active,
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
@@ -914,7 +914,7 @@ class AttendanceRepository(
             val uid = ownerId
             val cleanNip = nip.trim().take(40)
             val cleanName = name.trim().take(80)
-            val cleanClass = homeroomClass?.trim()?.take(40)?.ifBlank { null }
+            val cleanClass = QrAndGeoUtils.normalizeClassList(homeroomClass).ifBlank { null }
             val cleanEmail = email?.trim()?.lowercase()?.take(100)?.ifBlank { null }
             val cleanSubject = subject?.trim()?.take(80)?.ifBlank { null }
             val cleanPhone = phone?.trim()?.take(30)?.ifBlank { null }
@@ -978,7 +978,7 @@ class AttendanceRepository(
             require(teacherId.isNotBlank()) { "ID guru tidak valid." }
             val cleanNip = nip.trim().take(40)
             val cleanName = name.trim().take(80)
-            val cleanClass = homeroomClass?.trim()?.take(40).orEmpty()
+            val cleanClass = QrAndGeoUtils.normalizeClassList(homeroomClass)
             val cleanEmail = email?.trim()?.lowercase()?.take(100).orEmpty()
             val cleanSubject = subject?.trim()?.take(80).orEmpty()
             val cleanPhone = phone?.trim()?.take(30).orEmpty()
@@ -1054,7 +1054,7 @@ class AttendanceRepository(
                 chunk.forEach { row ->
                     val cleanNip = row.nip.trim().take(40)
                     val cleanName = row.name.trim().take(80)
-                    val cleanClass = row.homeroomClass?.trim()?.take(40)?.ifBlank { null }
+                    val cleanClass = QrAndGeoUtils.normalizeClassList(row.homeroomClass).ifBlank { null }
                     val cleanEmail = row.email?.trim()?.lowercase()?.take(100)?.ifBlank { null }
                     if (cleanNip.isEmpty() || cleanName.length < 2) return@forEach
 
@@ -1134,7 +1134,7 @@ class AttendanceRepository(
         if (myEmailLower.isNotBlank() && cleanEmail == myEmailLower) return false
 
         val mappedTitle = if (role == TeacherRole.ADMIN) OfficerTitle.ADMIN else OfficerTitle.WALAS
-        val cleanClass = if (mappedTitle != OfficerTitle.ADMIN) homeroomClass?.trim()?.take(40)?.ifBlank { null } else null
+        val cleanClass = if (mappedTitle != OfficerTitle.ADMIN) QrAndGeoUtils.normalizeClassList(homeroomClass).ifBlank { null } else null
         val cleanName = name.trim().take(80).ifBlank { "Guru" }
         val safeName = if (cleanName.length >= 2) cleanName else "Guru"
 
@@ -1535,7 +1535,7 @@ class AttendanceRepository(
             requireUserId()
             val cleanName = name.trim().take(80)
             val cleanEmail = email.trim().lowercase().take(100)
-            val cleanClass = if (title.requiresClass) assignedClass?.trim()?.take(40)?.ifBlank { null } else null
+            val cleanClass = if (title.requiresClass) QrAndGeoUtils.normalizeClassList(assignedClass).ifBlank { null } else null
             val cleanStudentId = studentId?.trim()?.ifBlank { null }
 
             require(cleanName.length >= 2) { "Nama petugas minimal 2 karakter." }
@@ -1818,7 +1818,7 @@ class AttendanceRepository(
                     "officerId" to "student_$uid".take(100),
                     "officerName" to displayName.take(80),
                     "title" to OfficerTitle.SISWA.name,
-                    "assignedClass" to (assignedClass ?: "").take(40),
+                    "assignedClass" to QrAndGeoUtils.normalizeClassList(assignedClass),
                     "studentId" to studentId,
                     "studentNis" to studentNis.take(30),
                     "createdAt" to FieldValue.serverTimestamp(),
@@ -2516,7 +2516,7 @@ class AttendanceRepository(
             val cleanDate = dateKey.trim()
             val cleanTime = timeText.trim()
             val scopedStudents = if (!allowedClass.isNullOrBlank()) {
-                students.filter { it.className == allowedClass }
+                students.filter { QrAndGeoUtils.matchesAssignedClass(allowedClass, it.className) }
             } else students
             require(scopedStudents.isNotEmpty()) { "Pilih minimal 1 siswa." }
             require(cleanDate.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$"))) { "Format tanggal harus YYYY-MM-DD." }

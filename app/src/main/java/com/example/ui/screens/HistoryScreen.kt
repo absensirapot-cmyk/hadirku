@@ -80,9 +80,13 @@ fun HistoryScreen(
     var editingRecord by remember { mutableStateOf<AttendanceRecord?>(null) }
     var showBulkDialog by remember { mutableStateOf(false) }
 
-    val availableClasses = remember(records, assignedClass, isAdmin) {
-        if (!isAdmin && !assignedClass.isNullOrBlank()) {
-            listOf(assignedClass)
+    val assignedClassList = remember(assignedClass) {
+        QrAndGeoUtils.parseClassList(assignedClass)
+    }
+    val availableClasses = remember(records, assignedClassList, isAdmin) {
+        if (!isAdmin && assignedClassList.isNotEmpty()) {
+            if (assignedClassList.size > 1) listOf("Semua") + assignedClassList.sorted()
+            else assignedClassList
         } else {
             listOf("Semua") + records.map { it.className }.filter { it.isNotBlank() }.distinct().sorted()
         }
@@ -91,7 +95,7 @@ fun HistoryScreen(
     val canModifyRecord: (AttendanceRecord) -> Boolean = remember(isAdmin, isWalas, assignedClass, currentUid) {
         { rec ->
             isAdmin ||
-                (isWalas && !assignedClass.isNullOrBlank() && rec.className == assignedClass) ||
+                (isWalas && !assignedClass.isNullOrBlank() && QrAndGeoUtils.matchesAssignedClass(assignedClass, rec.className)) ||
                 (currentUid.isNotBlank() && rec.recordedByUid == currentUid)
         }
     }
@@ -406,7 +410,7 @@ fun HistoryScreen(
             students = students,
             isAdmin = isAdmin,
             assignedClass = assignedClass,
-            defaultClass = if (classFilter != "Semua") classFilter else assignedClass,
+            defaultClass = if (classFilter != "Semua") classFilter else if (assignedClassList.size == 1) assignedClassList.first() else "ALL",
             records = records,
             onDismiss = { showBulkDialog = false },
             onSubmit = { targets, statusMap, dKey, tText, nts, onlyUnchecked ->

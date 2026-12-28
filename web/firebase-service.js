@@ -28,6 +28,8 @@ import {
   effectiveQr,
   emailInviteId,
   generateSchoolCode,
+  matchesAssignedClass,
+  normalizeClassList,
   nowTimeText,
   sanitizeDocId,
   studentRegistryKey,
@@ -85,7 +87,7 @@ async function upsertEmailInvite(ownerId, opts) {
   if (opts.officerId) data.officerId = String(opts.officerId).slice(0, 100);
   if (opts.studentId) data.studentId = String(opts.studentId).slice(0, 100);
   if (opts.studentNis) data.studentNis = String(opts.studentNis).slice(0, 30);
-  if (opts.assignedClass) data.assignedClass = String(opts.assignedClass).slice(0, 40);
+  if (opts.assignedClass) data.assignedClass = normalizeClassList(opts.assignedClass);
   if (snap?.exists()) {
     const existingOwner = snap.data()?.ownerId || "";
     if (existingOwner && existingOwner !== ownerId) {
@@ -609,7 +611,7 @@ export async function bulkRecordAttendance(ws, user, targetStudents, opts, exist
   const seen = new Set();
   for (const stu of targetStudents) {
     if (!stu?.id || seen.has(stu.id)) continue;
-    if (!ws.canManageSchool && ws.assignedClass && stu.className !== ws.assignedClass) continue;
+    if (!ws.canManageSchool && ws.assignedClass && !matchesAssignedClass(ws.assignedClass, stu.className)) continue;
     seen.add(stu.id);
     uniqueStudents.push(stu);
   }
@@ -1021,7 +1023,7 @@ async function syncTeacherOfficerInvite(ownerId, teacher, inviteCtx = null) {
   const role = String(teacher?.role || "GURU").toUpperCase();
   const title = role === "ADMIN" ? "ADMIN" : "WALAS";
   const assignedClass =
-    title !== "ADMIN" ? String(teacher?.homeroomClass || "").trim().slice(0, 40) : "";
+    title !== "ADMIN" ? normalizeClassList(teacher?.homeroomClass || "") : "";
   const name = String(teacher?.name || "Guru").trim().slice(0, 80);
   const oid = sanitizeDocId("off", email);
   const ref = doc(dbInstance, "users", ownerId, "officers", oid);
@@ -1093,7 +1095,7 @@ export async function upsertTeacher(ownerId, existing, input, inviteCtx = null) 
     nip,
     name,
     role: input.role || "GURU",
-    homeroomClass: String(input.homeroomClass || "").trim().slice(0, 40),
+    homeroomClass: normalizeClassList(input.homeroomClass || ""),
     email: String(input.email || "").trim().toLowerCase().slice(0, 100),
     subject: String(input.subject || "").trim().slice(0, 80),
     phone: String(input.phone || "").trim().slice(0, 30),
@@ -1189,7 +1191,7 @@ export async function importTeachersBatch(ownerId, rows, existingTeachers, invit
         nip,
         name,
         role: r.role || "GURU",
-        homeroomClass: String(r.homeroomClass || "").trim().slice(0, 40),
+        homeroomClass: normalizeClassList(r.homeroomClass || ""),
         email: String(r.email || "").trim().toLowerCase().slice(0, 100),
         updatedAt: serverTimestamp()
       };
@@ -1246,7 +1248,7 @@ export async function saveOfficer(ownerId, input, inviteCtx = null) {
   const ref = doc(dbInstance, "users", ownerId, "officers", oid);
   const snap = await getDoc(ref);
   const name = String(input.name || "").trim().slice(0, 80);
-  const assignedClass = input.title !== "ADMIN" && input.assignedClass ? String(input.assignedClass).slice(0, 40) : "";
+  const assignedClass = input.title !== "ADMIN" && input.assignedClass ? normalizeClassList(input.assignedClass) : "";
   const data = {
     userId: ownerId,
     name,
@@ -1348,7 +1350,7 @@ export async function autoJoinByEmail(user, forceManual = false) {
   if (inv.role === "OFFICER") {
     const officerId = inv.officerId || sanitizeDocId("off", emailLower);
     let effTitle = inv.title || "WALAS";
-    let effClass = inv.assignedClass ? String(inv.assignedClass).trim().slice(0, 40) : "";
+    let effClass = inv.assignedClass ? normalizeClassList(inv.assignedClass) : "";
     let effName = (inv.displayName || user.displayName || "Petugas").slice(0, 80);
     try {
       const offSnap = await getDoc(doc(dbInstance, "users", inv.ownerId, "officers", officerId));
@@ -1357,7 +1359,7 @@ export async function autoJoinByEmail(user, forceManual = false) {
       }
       const offData = offSnap.data();
       effTitle = offData.title || effTitle;
-      effClass = offData.assignedClass ? String(offData.assignedClass).trim().slice(0, 40) : "";
+      effClass = offData.assignedClass ? normalizeClassList(offData.assignedClass) : "";
       effName = String(offData.name || effName).trim().slice(0, 80);
     } catch (err) {
       console.warn("autoJoin officer lookup err", err);

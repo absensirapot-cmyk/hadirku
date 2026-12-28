@@ -83,6 +83,7 @@ fun WalasScreen(
     onNotify: (String) -> Unit,
     modifier: Modifier = Modifier,
     examSchedules: List<ExamSchedule> = emptyList(),
+    assignedClasses: List<String>? = null,
     onBulkMark: ((List<Student>, Map<String, AttendanceStatus>, String, String, String, Boolean, () -> Unit) -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -91,10 +92,14 @@ fun WalasScreen(
     var examCardStudent by remember { mutableStateOf<Student?>(null) }
     var showBulkDialog by remember { mutableStateOf(false) }
 
-    val classes = remember(students) {
-        (InitialStudentData.distinctClasses + students.map { it.className }).distinct().sorted()
+    val classes = remember(students, assignedClasses) {
+        if (!assignedClasses.isNullOrEmpty()) {
+            assignedClasses.distinct().sorted()
+        } else {
+            (InitialStudentData.distinctClasses + students.map { it.className }).distinct().sorted()
+        }
     }
-    val activeClass = if (classes.contains(selectedClass)) selectedClass else classes.first()
+    val activeClass = if (classes.contains(selectedClass)) selectedClass else classes.firstOrNull().orEmpty()
     val classStudents = remember(students, activeClass) {
         students.filter { it.className == activeClass }
     }
@@ -107,7 +112,7 @@ fun WalasScreen(
     val assignedWalas = remember(teachers, activeClass) {
         teachers.firstOrNull {
             it.parsedRole == TeacherRole.WALAS &&
-                it.homeroomClass.equals(activeClass, ignoreCase = true)
+                QrAndGeoUtils.matchesAssignedClass(it.homeroomClass, activeClass)
         }
     }
 
@@ -506,9 +511,9 @@ fun WalasScreen(
 
     if (showBulkDialog && onBulkMark != null) {
         BulkManualAttendanceDialog(
-            students = classStudents,
+            students = if (!assignedClasses.isNullOrEmpty()) students else classStudents,
             isAdmin = false,
-            assignedClass = activeClass,
+            assignedClass = assignedClasses?.joinToString(",")?.ifBlank { activeClass } ?: activeClass,
             defaultClass = activeClass,
             records = records,
             onDismiss = { showBulkDialog = false },

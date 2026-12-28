@@ -11,6 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -391,7 +393,7 @@ fun AdminOfficersSection(
                                 Text(
                                     text = buildString {
                                         append(officer.parsedTitle.label)
-                                        if (!officer.assignedClass.isNullOrBlank()) append(" • ${officer.assignedClass}")
+                                        if (!officer.assignedClass.isNullOrBlank()) append(" • ${QrAndGeoUtils.formatClassList(officer.assignedClass)}")
                                         if (!officer.active) append(" (Nonaktif)")
                                     },
                                     style = MaterialTheme.typography.bodySmall,
@@ -457,6 +459,7 @@ fun AdminOfficersSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OfficerFormDialog(
     students: List<Student>,
@@ -468,6 +471,17 @@ private fun OfficerFormDialog(
     var email by remember { mutableStateOf("") }
     var title by remember { mutableStateOf(OfficerTitle.KETUA_KELAS) }
     var assignedClass by remember { mutableStateOf(availableClasses.firstOrNull().orEmpty()) }
+    var selectedClasses by remember {
+        mutableStateOf(availableClasses.firstOrNull()?.let { listOf(it) } ?: emptyList())
+    }
+    var customClassInput by remember { mutableStateOf("") }
+    val allClassOptions = remember(availableClasses, selectedClasses) {
+        (availableClasses + selectedClasses)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+            .sorted()
+    }
     var studentId by remember { mutableStateOf<String?>(null) }
     var showStudentPicker by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -521,25 +535,89 @@ private fun OfficerFormDialog(
                     }
                 }
                 if (title.requiresClass) {
-                    Text("Kelas Tugas", style = MaterialTheme.typography.labelLarge)
-                    if (availableClasses.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(availableClasses) { cls ->
-                                FilterChip(
-                                    selected = assignedClass == cls,
-                                    onClick = { assignedClass = cls; errorMsg = null },
-                                    label = { Text(cls, maxLines = 1, softWrap = false) }
-                                )
+                    if (title == OfficerTitle.WALAS) {
+                        Text("Kelas Binaan (bisa pilih lebih dari 1 kelas)", style = MaterialTheme.typography.labelLarge)
+                        if (allClassOptions.isNotEmpty()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                allClassOptions.forEach { cls ->
+                                    val isSelected = selectedClasses.any { it.equals(cls, ignoreCase = true) }
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = {
+                                            selectedClasses = if (isSelected) {
+                                                selectedClasses.filterNot { it.equals(cls, ignoreCase = true) }
+                                            } else {
+                                                selectedClasses + cls
+                                            }
+                                            errorMsg = null
+                                        },
+                                        label = { Text(cls, maxLines = 1, softWrap = false) }
+                                    )
+                                }
                             }
                         }
-                    } else {
-                        OutlinedTextField(
-                            value = assignedClass,
-                            onValueChange = { assignedClass = it; errorMsg = null },
-                            label = { Text("Nama Kelas") },
-                            singleLine = true,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.fillMaxWidth()
+                        ) {
+                            OutlinedTextField(
+                                value = customClassInput,
+                                onValueChange = { customClassInput = it },
+                                label = { Text("Tambah kelas lain") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    val extras = QrAndGeoUtils.parseClassList(customClassInput)
+                                    if (extras.isNotEmpty()) {
+                                        selectedClasses = QrAndGeoUtils.parseClassList(
+                                            (selectedClasses + extras).joinToString(",")
+                                        )
+                                        customClassInput = ""
+                                        errorMsg = null
+                                    }
+                                },
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Text("Tambah")
+                            }
+                        }
+                        Text(
+                            text = if (selectedClasses.isNotEmpty()) {
+                                "Terpilih (${selectedClasses.size}): ${selectedClasses.joinToString(", ")}"
+                            } else {
+                                "Belum ada kelas dipilih."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (selectedClasses.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    } else {
+                        Text("Kelas Tugas", style = MaterialTheme.typography.labelLarge)
+                        if (availableClasses.isNotEmpty()) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(availableClasses) { cls ->
+                                    FilterChip(
+                                        selected = assignedClass == cls,
+                                        onClick = { assignedClass = cls; errorMsg = null },
+                                        label = { Text(cls, maxLines = 1, softWrap = false) }
+                                    )
+                                }
+                            }
+                        } else {
+                            OutlinedTextField(
+                                value = assignedClass,
+                                onValueChange = { assignedClass = it; errorMsg = null },
+                                label = { Text("Nama Kelas") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 } else {
                     Surface(
@@ -574,11 +652,19 @@ private fun OfficerFormDialog(
                 onClick = {
                     val cleanName = name.trim()
                     val cleanEmail = email.trim().lowercase()
-                    val cleanClass = if (title.requiresClass) assignedClass.trim().ifBlank { null } else null
+                    val cleanClass = if (!title.requiresClass) {
+                        null
+                    } else if (title == OfficerTitle.WALAS) {
+                        QrAndGeoUtils.normalizeClassList(
+                            (selectedClasses + QrAndGeoUtils.parseClassList(customClassInput)).joinToString(",")
+                        ).ifBlank { null }
+                    } else {
+                        assignedClass.trim().ifBlank { null }
+                    }
                     when {
                         cleanName.length < 2 -> errorMsg = "Nama petugas minimal 2 karakter."
                         !cleanEmail.contains("@") -> errorMsg = "Masukkan email Google yang valid."
-                        title.requiresClass && cleanClass == null -> errorMsg = "Pilih kelas tugas."
+                        title.requiresClass && cleanClass == null -> errorMsg = "Pilih minimal 1 kelas tugas."
                         else -> onSave(cleanName, cleanEmail, title, cleanClass, studentId)
                     }
                 },

@@ -230,7 +230,7 @@ fun DashboardScreen(
                             Text(
                                 text = buildString {
                                     append(workspace.title.label)
-                                    if (!workspace.assignedClass.isNullOrBlank()) append(" • ${workspace.assignedClass}")
+                                    if (!workspace.assignedClass.isNullOrBlank()) append(" • ${QrAndGeoUtils.formatClassList(workspace.assignedClass)}")
                                 },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -587,7 +587,7 @@ fun DashboardScreen(
                         subtitle = when {
                             workspace.canManageSchool && appMode == AppMode.ADMIN -> "Buka Panel Admin"
                             workspace.canViewReports -> "Buka Panel Walas"
-                            else -> workspace.assignedClass ?: "Kelas tugas"
+                            else -> QrAndGeoUtils.formatClassList(workspace.assignedClass).ifBlank { "Kelas tugas" }
                         },
                         icon = Icons.Rounded.Groups,
                         containerColor = MaterialTheme.colorScheme.surfaceContainer,

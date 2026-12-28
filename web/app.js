@@ -51,7 +51,7 @@ import {
   watchAuth
 } from "./firebase-service.js";
 import { DISTINCT_CLASSES, INITIAL_STUDENTS } from "./initial-students.js";
-import { calculateDistanceMeters, resolveFontStack, safeLogoSrc } from "./qr-csv.js";
+import { calculateDistanceMeters, matchesAssignedClass, parseClassList, resolveFontStack, safeLogoSrc } from "./qr-csv.js";
 import { AdminView } from "./views-admin.js";
 import { CheckInView } from "./views-checkin.js";
 import { ExamCardModal } from "./views-exam.js";
@@ -410,8 +410,9 @@ function App() {
   }
 
   const effectiveMode = ws.canManageSchool ? appMode : "WALAS";
-  const visibleStudents = ws.isClassScoped && ws.assignedClass ? students.filter((s) => s.className === ws.assignedClass) : students;
-  const visibleRecords = ws.isClassScoped && ws.assignedClass ? attendance.filter((r) => r.className === ws.assignedClass) : attendance;
+  const assignedClasses = ws.isClassScoped ? parseClassList(ws.assignedClass) : [];
+  const visibleStudents = ws.isClassScoped && assignedClasses.length > 0 ? students.filter((s) => matchesAssignedClass(ws.assignedClass, s.className)) : students;
+  const visibleRecords = ws.isClassScoped && assignedClasses.length > 0 ? attendance.filter((r) => matchesAssignedClass(ws.assignedClass, r.className)) : attendance;
 
   const navItems = ws.isStudentPortal
     ? [
@@ -679,9 +680,10 @@ function App() {
                   students=${visibleStudents}
                   teachers=${teachers}
                   records=${visibleRecords}
-                  selectedClass=${ws.isClassScoped && ws.assignedClass ? ws.assignedClass : selectedClass}
+                  selectedClass=${ws.isClassScoped && assignedClasses.length > 0 ? (assignedClasses.includes(selectedClass) ? selectedClass : assignedClasses[0]) : selectedClass}
+                  assignedClasses=${ws.isClassScoped && assignedClasses.length > 0 ? assignedClasses : null}
                   busy=${busy}
-                  onSelectClass=${(cls) => { if (!ws.isClassScoped || !ws.assignedClass) setSelectedClass(cls); }}
+                  onSelectClass=${(cls) => { if (!ws.isClassScoped || assignedClasses.length === 0 || assignedClasses.includes(cls)) setSelectedClass(cls); }}
                   onQuickMark=${(s, status) =>
                     runBusy(() => recordAttendance(ws, user, s, {
                       status,
@@ -819,7 +821,7 @@ function App() {
           records=${visibleRecords}
           isAdmin=${ws.canManageSchool}
           assignedClass=${ws.assignedClass}
-          defaultClass=${ws.isClassScoped && ws.assignedClass ? ws.assignedClass : null}
+          defaultClass=${ws.isClassScoped && assignedClasses.length === 1 ? assignedClasses[0] : null}
           busy=${busy}
           onClose=${() => setShowHomeBulk(false)}
           onSubmit=${(targets, opts) =>

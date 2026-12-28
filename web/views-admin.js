@@ -8,7 +8,10 @@ import {
   downloadText,
   exportStudentsCsv,
   exportTeachersCsv,
+  formatClassList,
   initials,
+  normalizeClassList,
+  parseClassList,
   parseDepartments,
   parseOfficersCsv,
   parseStudentEmailsCsv,
@@ -720,7 +723,7 @@ export function AdminView({
                     <td>${t.role}</td>
                     <td>
                       ${t.subject ? html`<div>${t.subject}</div>` : null}
-                      <span className="muted" style=${{ fontSize: 12 }}>${t.homeroomClass || "-"}</span>
+                      <span className="muted" style=${{ fontSize: 12 }}>${formatClassList(t.homeroomClass) || "-"}</span>
                     </td>
                     <td className="mono">
                       ${t.email || "-"}
@@ -829,7 +832,7 @@ export function AdminView({
                       <td><strong>${o.name}</strong></td>
                       <td className="mono">${o.email}</td>
                       <td>${TITLE_LABELS[o.title] || o.title}</td>
-                      <td>${o.assignedClass || "Semua"}</td>
+                      <td>${formatClassList(o.assignedClass) || "Semua"}</td>
                       <td>${o.active ? html`<span className="badge HADIR">Aktif</span>` : html`<span className="badge ALPA">Nonaktif</span>`}</td>
                       <td>
                         <div className="btn-row">
@@ -1066,11 +1069,40 @@ function TeacherFormModal({ existing, classes, onClose, onSave }) {
   const [nip, setNip] = useState(existing?.nip || "");
   const [name, setName] = useState(existing?.name || "");
   const [role, setRole] = useState(existing?.role || "WALAS");
-  const [homeroomClass, setHomeroomClass] = useState(existing?.homeroomClass || classes[0] || "");
+  const [selectedClasses, setSelectedClasses] = useState(() => {
+    const parsed = parseClassList(existing?.homeroomClass);
+    return parsed.length ? parsed : classes[0] ? [classes[0]] : [];
+  });
+  const [customClass, setCustomClass] = useState("");
   const [subject, setSubject] = useState(existing?.subject || "");
   const [phone, setPhone] = useState(existing?.phone || "");
   const [email, setEmail] = useState(existing?.email || "");
   const [err, setErr] = useState("");
+
+  const allOptions = useMemo(() => {
+    const set = new Set([...(classes || []), ...selectedClasses]);
+    return Array.from(set).filter(Boolean).sort();
+  }, [classes, selectedClasses]);
+
+  const toggleClass = (cls) => {
+    setSelectedClasses((prev) =>
+      prev.includes(cls) ? prev.filter((c) => c !== cls) : [...prev, cls]
+    );
+    setErr("");
+  };
+
+  const addCustomClass = () => {
+    const parts = parseClassList(customClass);
+    if (!parts.length) return;
+    setSelectedClasses((prev) => {
+      const merged = new Set(prev);
+      parts.forEach((p) => merged.add(p));
+      return Array.from(merged);
+    });
+    setCustomClass("");
+    setErr("");
+  };
+
   return html`
     <div className="modal-backdrop" onClick=${onClose}>
       <div className="modal" onClick=${(e) => e.stopPropagation()}>
@@ -1084,7 +1116,36 @@ function TeacherFormModal({ existing, classes, onClose, onSave }) {
             <option value="ADMIN">Admin</option>
           </select>
         </div>
-        ${role === "WALAS" && html`<div className="field"><label>Kelas Binaan</label><input value=${homeroomClass} onInput=${(e) => setHomeroomClass(e.target.value)} /></div>`}
+        ${role === "WALAS" && html`
+          <div className="field">
+            <label>Kelas Binaan (bisa pilih lebih dari 1 kelas)</label>
+            <div className="chip-row" style=${{ marginBottom: 8 }}>
+              ${allOptions.map((cls) => {
+                const active = selectedClasses.includes(cls);
+                return html`
+                  <button
+                    key=${cls}
+                    type="button"
+                    className=${`chip ${active ? "active" : ""}`}
+                    onClick=${() => toggleClass(cls)}
+                  >${active ? `✓ ${cls}` : cls}</button>
+                `;
+              })}
+            </div>
+            <div style=${{ display: "flex", gap: 6 }}>
+              <input
+                value=${customClass}
+                onInput=${(e) => setCustomClass(e.target.value)}
+                placeholder="Tambah kelas lain (pisahkan koma jika >1)"
+                style=${{ flex: 1 }}
+              />
+              <button type="button" className="btn sm outline" onClick=${addCustomClass}>Tambah</button>
+            </div>
+            <div className="muted" style=${{ fontSize: 11, marginTop: 4 }}>
+              Terpilih (${selectedClasses.length}): <strong>${selectedClasses.join(", ") || "Belum ada"}</strong>
+            </div>
+          </div>
+        `}
         <div className="field"><label>Mata Pelajaran Diampu (opsional)</label><input value=${subject} onInput=${(e) => setSubject(e.target.value)} placeholder="Mis. Farmakologi Dasar" /></div>
         <div className="two-col">
           <div className="field"><label>Email</label><input value=${email} onInput=${(e) => setEmail(e.target.value)} /></div>
@@ -1095,7 +1156,17 @@ function TeacherFormModal({ existing, classes, onClose, onSave }) {
           <button className="btn outline sm" onClick=${onClose}>Batal</button>
           <button className="btn sm" onClick=${() => {
             if (!nip.trim() || name.trim().length < 2) return setErr("NIP dan nama wajib diisi.");
-            onSave({ nip, name, role, homeroomClass: role === "WALAS" ? homeroomClass : "", subject, phone, email });
+            const extra = parseClassList(customClass);
+            const finalClasses = Array.from(new Set([...selectedClasses, ...extra]));
+            onSave({
+              nip,
+              name,
+              role,
+              homeroomClass: role === "WALAS" ? normalizeClassList(finalClasses.join(",")) : "",
+              subject,
+              phone,
+              email
+            });
           }}>Simpan</button>
         </div>
       </div>
@@ -1108,10 +1179,17 @@ function OfficerFormModal({ students, classes, onClose, onSave }) {
   const [email, setEmail] = useState("");
   const [title, setTitle] = useState("KETUA_KELAS");
   const [assignedClass, setAssignedClass] = useState(classes[0] || "");
+  const [walasClasses, setWalasClasses] = useState(classes[0] ? [classes[0]] : []);
   const [studentId, setStudentId] = useState("");
   const [err, setErr] = useState("");
 
   const isStudentRole = ["KETUA_KELAS", "WAKIL_KETUA", "SEKRETARIS", "PENGURUS"].includes(title);
+  const toggleWalasClass = (cls) => {
+    setWalasClasses((prev) =>
+      prev.includes(cls) ? prev.filter((c) => c !== cls) : [...prev, cls]
+    );
+    setErr("");
+  };
 
   return html`
     <div className="modal-backdrop" onClick=${onClose}>
@@ -1123,7 +1201,7 @@ function OfficerFormModal({ students, classes, onClose, onSave }) {
             <option value="KETUA_KELAS">Ketua Kelas</option>
             <option value="WAKIL_KETUA">Wakil Ketua</option>
             <option value="SEKRETARIS">Sekretaris</option>
-            <option value="WALAS">Wali Kelas</option>
+            <option value="WALAS">Wali Kelas (bisa >1 kelas)</option>
             <option value="ADMIN">Admin</option>
           </select>
         </div>
@@ -1142,7 +1220,28 @@ function OfficerFormModal({ students, classes, onClose, onSave }) {
         `}
         <div className="field"><label>Nama Petugas</label><input value=${name} onInput=${(e) => setName(e.target.value)} /></div>
         <div className="field"><label>Email Google Petugas</label><input value=${email} onInput=${(e) => setEmail(e.target.value)} placeholder="nama@gmail.com" /></div>
-        ${title !== "ADMIN" && html`
+        ${title === "WALAS" && html`
+          <div className="field">
+            <label>Kelas Binaan (bisa pilih lebih dari 1 kelas)</label>
+            <div className="chip-row" style=${{ marginBottom: 6 }}>
+              ${classes.map((c) => {
+                const active = walasClasses.includes(c);
+                return html`
+                  <button
+                    key=${c}
+                    type="button"
+                    className=${`chip ${active ? "active" : ""}`}
+                    onClick=${() => toggleWalasClass(c)}
+                  >${active ? `✓ ${c}` : c}</button>
+                `;
+              })}
+            </div>
+            <div className="muted" style=${{ fontSize: 11 }}>
+              Terpilih (${walasClasses.length}): <strong>${walasClasses.join(", ") || "Belum ada"}</strong>
+            </div>
+          </div>
+        `}
+        ${title !== "ADMIN" && title !== "WALAS" && html`
           <div className="field">
             <label>Kelas Tugas</label>
             <select value=${assignedClass} onChange=${(e) => setAssignedClass(e.target.value)}>
@@ -1155,8 +1254,14 @@ function OfficerFormModal({ students, classes, onClose, onSave }) {
           <button className="btn outline sm" onClick=${onClose}>Batal</button>
           <button className="btn sm" onClick=${() => {
             if (name.trim().length < 2 || !email.includes("@")) return setErr("Nama dan email Google valid wajib diisi.");
-            if (title !== "ADMIN" && !assignedClass) return setErr("Pilih kelas tugas.");
-            onSave({ name, email, title, assignedClass, studentId });
+            const finalClass =
+              title === "ADMIN"
+                ? ""
+                : title === "WALAS"
+                ? normalizeClassList(walasClasses.join(","))
+                : assignedClass;
+            if (title !== "ADMIN" && !finalClass) return setErr("Pilih minimal 1 kelas tugas.");
+            onSave({ name, email, title, assignedClass: finalClass, studentId });
           }}>Simpan</button>
         </div>
       </div>

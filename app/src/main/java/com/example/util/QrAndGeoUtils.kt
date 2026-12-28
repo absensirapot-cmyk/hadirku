@@ -44,6 +44,46 @@ object QrAndGeoUtils {
         }
     }
 
+    fun parseClassList(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val seen = LinkedHashSet<String>()
+        raw.split(Regex("[,;|\\n]")).forEach { part ->
+            val clean = part.trim()
+            if (clean.isNotEmpty()) {
+                val key = clean.lowercase(Locale.ROOT)
+                if (seen.none { it.lowercase(Locale.ROOT) == key }) {
+                    seen.add(clean)
+                }
+            }
+        }
+        return seen.toList()
+    }
+
+    fun normalizeClassList(raw: String?, maxLen: Int = 240): String {
+        val parts = parseClassList(raw)
+        if (parts.isEmpty()) return ""
+        val joined = StringBuilder()
+        for (p in parts) {
+            val candidate = if (joined.isEmpty()) p else "$joined,$p"
+            if (candidate.length <= maxLen) {
+                if (joined.isNotEmpty()) joined.append(',')
+                joined.append(p)
+            } else {
+                break
+            }
+        }
+        return joined.toString()
+    }
+
+    fun formatClassList(raw: String?): String = parseClassList(raw).joinToString(", ")
+
+    fun matchesAssignedClass(assignedRaw: String?, className: String?): Boolean {
+        val target = className?.trim().orEmpty()
+        if (target.isEmpty()) return false
+        val targetLower = target.lowercase(Locale.ROOT)
+        return parseClassList(assignedRaw).any { it.lowercase(Locale.ROOT) == targetLower }
+    }
+
     fun generateQrBitmap(content: String, sizePx: Int = 512): Bitmap? {
         if (content.isBlank()) return null
         return try {

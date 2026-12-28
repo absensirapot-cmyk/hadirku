@@ -196,12 +196,12 @@ fun KioskScreen(
             )
             return
         }
-        if (!assignedClassFilter.isNullOrBlank() && student.className != assignedClassFilter) {
+        if (!assignedClassFilter.isNullOrBlank() && !QrAndGeoUtils.matchesAssignedClass(assignedClassFilter, student.className)) {
             playBeep(KioskTone.ERROR)
             feedback = KioskFeedback(
                 tone = KioskTone.ERROR,
                 title = "Kelas Berbeda",
-                subtitle = "${student.name} (${student.className}) di luar tugas $assignedClassFilter.",
+                subtitle = "${student.name} (${student.className}) di luar tugas ${QrAndGeoUtils.formatClassList(assignedClassFilter)}.",
                 timeText = nowTime
             )
             return

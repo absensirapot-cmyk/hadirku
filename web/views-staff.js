@@ -10,8 +10,11 @@ import {
   exportReportHtml,
   filterRecordsByRange,
   filterRecordsByStatus,
+  formatClassList,
   formatDistance,
   initials,
+  matchesAssignedClass,
+  parseClassList,
   parseDepartments,
   safeLogoSrc,
   todayKey
@@ -21,7 +24,7 @@ export function AttendanceTable({ records, canDelete, currentUid, isAdmin, isWal
   if (!records.length) return html`<p className="muted">Belum ada catatan absensi.</p>`;
   const canModify = (r) =>
     Boolean(isAdmin) ||
-    (Boolean(isWalas) && Boolean(assignedClass) && r.className === assignedClass) ||
+    (Boolean(isWalas) && Boolean(assignedClass) && matchesAssignedClass(assignedClass, r.className)) ||
     (Boolean(currentUid) && r.recordedByUid === currentUid);
 
   return html`
@@ -115,7 +118,7 @@ export function HomeView({ ws, settings, students, records, locationState, onNav
             <div style=${{ minWidth: 0 }}>
               <span className="hero-badge">
                 ${TITLE_LABELS[ws.title] || ws.title}
-                ${ws.assignedClass ? ` • ${ws.assignedClass}` : ""}
+                ${ws.assignedClass ? ` • ${formatClassList(ws.assignedClass)}` : ""}
                 ${ws.schoolCode ? ` • KODE: ${ws.schoolCode}` : ""}
               </span>
               ${settings.letterheadHeader && html`<div style=${{ fontSize: "0.72em", opacity: 0.88, fontWeight: 700, letterSpacing: "0.4px" }}>${settings.letterheadHeader}</div>`}
@@ -164,7 +167,7 @@ export function HomeView({ ws, settings, students, records, locationState, onNav
   `;
 }
 
-export function WalasView({ settings, students, teachers, records, selectedClass, onSelectClass, onQuickMark, onBulkMark, onShowQr, onShowExamCard, onNotify, busy }) {
+export function WalasView({ settings, students, teachers, records, selectedClass, assignedClasses = null, onSelectClass, onQuickMark, onBulkMark, onShowQr, onShowExamCard, onNotify, busy }) {
   const today = todayKey();
   const [exportRange, setExportRange] = useState("MONTH");
   const [customStart, setCustomStart] = useState(today.slice(0, 7) + "-01");
@@ -172,16 +175,16 @@ export function WalasView({ settings, students, teachers, records, selectedClass
   const [statusFilter, setStatusFilter] = useState("Semua");
   const [showBulkModal, setShowBulkModal] = useState(false);
 
-  const classes = useMemo(
-    () => Array.from(new Set([...DISTINCT_CLASSES, ...students.map((s) => s.className)])).sort(),
-    [students]
-  );
+  const classes = useMemo(() => {
+    if (Array.isArray(assignedClasses) && assignedClasses.length > 0) return assignedClasses;
+    return Array.from(new Set([...DISTINCT_CLASSES, ...students.map((s) => s.className)])).sort();
+  }, [students, assignedClasses]);
   const activeClass = classes.includes(selectedClass) ? selectedClass : classes[0];
   const classStudents = useMemo(() => students.filter((s) => s.className === activeClass), [students, activeClass]);
   const todayClassRecs = useMemo(() => records.filter((r) => r.className === activeClass && r.dateKey === today), [records, activeClass, today]);
   const byStudent = useMemo(() => Object.fromEntries(todayClassRecs.map((r) => [r.studentId, r])), [todayClassRecs]);
   const walas = useMemo(
-    () => teachers.find((t) => t.role === "WALAS" && (t.homeroomClass || "").toLowerCase() === (activeClass || "").toLowerCase()),
+    () => teachers.find((t) => t.role === "WALAS" && matchesAssignedClass(t.homeroomClass, activeClass) && Boolean(parseClassList(t.homeroomClass).length)),
     [teachers, activeClass]
   );
 
@@ -524,14 +527,16 @@ export function HistoryView({
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }, []);
 
+  const assignedClassList = useMemo(() => parseClassList(assignedClass), [assignedClass]);
   const classes = useMemo(() => {
-    if (!isAdmin && assignedClass) return [assignedClass];
+    if (!isAdmin && assignedClassList.length === 1) return assignedClassList;
+    if (!isAdmin && assignedClassList.length > 1) return ["Semua", ...assignedClassList];
     return ["Semua", ...Array.from(new Set((records || []).map((r) => r.className).filter(Boolean))).sort()];
-  }, [records, isAdmin, assignedClass]);
+  }, [records, isAdmin, assignedClassList]);
 
   const canModify = (r) =>
     Boolean(isAdmin) ||
-    (Boolean(isWalas) && Boolean(assignedClass) && r.className === assignedClass) ||
+    (Boolean(isWalas) && assignedClassList.length > 0 && matchesAssignedClass(assignedClass, r.className)) ||
     (Boolean(currentUid) && r.recordedByUid === currentUid);
 
   const filtered = useMemo(() => {
@@ -626,7 +631,7 @@ export function HistoryView({
           records=${records}
           isAdmin=${isAdmin}
           assignedClass=${assignedClass}
-          defaultClass=${classFilter !== "Semua" ? classFilter : assignedClass}
+          defaultClass=${classFilter !== "Semua" ? classFilter : assignedClassList.length === 1 ? assignedClassList[0] : ""}
           busy=${busy}
           onClose=${() => setShowBulkModal(false)}
           onSubmit=${(targets, opts) => onBulkRecordAttendance(targets, opts, () => setShowBulkModal(false))}
@@ -695,13 +700,14 @@ const HSIA_OPTIONS = [
 ];
 
 export function BulkAttendanceModal({ students, records = [], isAdmin, assignedClass, defaultClass, busy, onClose, onSubmit }) {
+  const assignedClassList = useMemo(() => parseClassList(assignedClass), [assignedClass]);
   const scopedStudents = useMemo(
-    () => (!isAdmin && assignedClass ? (students || []).filter((s) => s.className === assignedClass) : (students || [])),
-    [students, isAdmin, assignedClass]
+    () => (!isAdmin && assignedClassList.length > 0 ? (students || []).filter((s) => matchesAssignedClass(assignedClass, s.className)) : (students || [])),
+    [students, isAdmin, assignedClass, assignedClassList]
   );
   const availableClasses = useMemo(
-    () => (!isAdmin && assignedClass ? [assignedClass] : Array.from(new Set(scopedStudents.map((s) => s.className).filter(Boolean))).sort()),
-    [scopedStudents, isAdmin, assignedClass]
+    () => (!isAdmin && assignedClassList.length > 0 ? assignedClassList : Array.from(new Set(scopedStudents.map((s) => s.className).filter(Boolean))).sort()),
+    [scopedStudents, isAdmin, assignedClassList]
   );
   const nowHm = () => {
     const d = new Date();
@@ -709,11 +715,11 @@ export function BulkAttendanceModal({ students, records = [], isAdmin, assignedC
   };
 
   const [selectedClass, setSelectedClass] = useState(
-    !isAdmin && assignedClass
-      ? assignedClass
+    !isAdmin && assignedClassList.length === 1
+      ? assignedClassList[0]
       : defaultClass && availableClasses.includes(defaultClass)
       ? defaultClass
-      : isAdmin
+      : isAdmin || assignedClassList.length > 1
       ? "ALL"
       : availableClasses[0] || ""
   );
@@ -733,10 +739,9 @@ export function BulkAttendanceModal({ students, records = [], isAdmin, assignedC
   }, [records, dateKey]);
 
   const classFiltered = useMemo(() => {
-    if (!isAdmin && assignedClass) return scopedStudents;
     if (selectedClass === "ALL") return scopedStudents;
     return scopedStudents.filter((s) => s.className === selectedClass);
-  }, [scopedStudents, isAdmin, assignedClass, selectedClass]);
+  }, [scopedStudents, selectedClass]);
 
   const visibleStudents = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -804,7 +809,7 @@ export function BulkAttendanceModal({ students, records = [], isAdmin, assignedC
         <p className="muted" style=${{ fontSize: 12, marginTop: -6 }}>
           ${isAdmin
             ? "Klik H (Hadir), S (Sakit), I (Izin), atau A (Alpa) pada masing-masing siswa lalu simpan sekaligus."
-            : `Terkunci untuk kelas ${assignedClass || selectedClass}. Klik H, S, I, atau A pada siswa lalu simpan sekaligus.`}
+            : `Terkunci untuk kelas ${formatClassList(assignedClass) || selectedClass}. Klik H, S, I, atau A pada siswa lalu simpan sekaligus.`}
         </p>
 
         <div className="chip-row" style=${{ marginBottom: 8 }}>
@@ -832,10 +837,10 @@ export function BulkAttendanceModal({ students, records = [], isAdmin, assignedC
               <label>Kelas</label>
               <select
                 value=${selectedClass}
-                disabled=${!isAdmin && Boolean(assignedClass)}
+                disabled=${!isAdmin && assignedClassList.length <= 1}
                 onChange=${(e) => setSelectedClass(e.target.value)}
               >
-                ${isAdmin && html`<option value="ALL">Semua Kelas (${scopedStudents.length})</option>`}
+                ${(isAdmin || assignedClassList.length > 1) && html`<option value="ALL">${isAdmin ? `Semua Kelas (${scopedStudents.length})` : `Semua Kelas Binaan (${scopedStudents.length})`}</option>`}
                 ${availableClasses.map((c) => html`<option key=${c} value=${c}>${c}</option>`)}
               </select>
             </div>

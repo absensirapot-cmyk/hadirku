@@ -109,7 +109,11 @@ service cloud.firestore {
 
     function memberMatchesClass(ownerId, className) {
       return ('assignedClass' in activeOfficerData(ownerId)) &&
-             activeOfficerData(ownerId).assignedClass == className;
+             activeOfficerData(ownerId).assignedClass is string &&
+             className is string &&
+             className.size() > 0 &&
+             (activeOfficerData(ownerId).assignedClass == className ||
+              activeOfficerData(ownerId).assignedClass.split(',').hasAny([className]));
     }
 
     function isValidLogoUrl(url) {
@@ -173,7 +177,7 @@ service cloud.firestore {
              data.nip is string && data.nip.size() >= 1 && data.nip.size() <= 40 &&
              data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
              data.role is string && data.role in ['ADMIN', 'WALAS', 'GURU'] &&
-             (!('homeroomClass' in data) || (data.homeroomClass is string && data.homeroomClass.size() <= 40)) &&
+             (!('homeroomClass' in data) || (data.homeroomClass is string && data.homeroomClass.size() <= 240)) &&
              (!('email' in data) || (data.email is string && data.email.size() <= 100)) &&
              (!('subject' in data) || (data.subject is string && data.subject.size() <= 80)) &&
              (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
@@ -216,7 +220,7 @@ service cloud.firestore {
              data.email == data.email.lower() &&
              isValidOfficerTitle(data.title) &&
              data.title != 'SISWA' &&
-             (!('assignedClass' in data) || (data.assignedClass is string && data.assignedClass.size() <= 40)) &&
+             (!('assignedClass' in data) || (data.assignedClass is string && data.assignedClass.size() <= 240)) &&
              (!('studentId' in data) || (data.studentId is string && isValidId(data.studentId))) &&
              data.active is bool &&
              isValidTimestamp(data.createdAt) &&
@@ -232,7 +236,7 @@ service cloud.firestore {
              data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
              isValidOfficerTitle(data.title) &&
              data.title != 'SISWA' &&
-             (!('assignedClass' in data) || (data.assignedClass is string && data.assignedClass.size() <= 40)) &&
+             (!('assignedClass' in data) || (data.assignedClass is string && data.assignedClass.size() <= 240)) &&
              data.active is bool &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
@@ -276,7 +280,7 @@ service cloud.firestore {
              (!('officerId' in data) || (data.officerId is string && isValidId(data.officerId))) &&
              (!('studentId' in data) || (data.studentId is string && isValidId(data.studentId))) &&
              (!('studentNis' in data) || (data.studentNis is string && data.studentNis.size() <= 30)) &&
-             (!('assignedClass' in data) || (data.assignedClass is string && data.assignedClass.size() <= 40)) &&
+             (!('assignedClass' in data) || (data.assignedClass is string && data.assignedClass.size() <= 240)) &&
              data.active is bool &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
@@ -289,7 +293,7 @@ service cloud.firestore {
              data.officerId is string && isValidId(data.officerId) &&
              data.officerName is string && data.officerName.size() >= 1 && data.officerName.size() <= 80 &&
              isValidOfficerTitle(data.title) &&
-             (!('assignedClass' in data) || (data.assignedClass is string && data.assignedClass.size() <= 40)) &&
+             (!('assignedClass' in data) || (data.assignedClass is string && data.assignedClass.size() <= 240)) &&
              (!('studentId' in data) || (data.studentId is string && isValidId(data.studentId))) &&
              (!('studentNis' in data) || (data.studentNis is string && data.studentNis.size() <= 30)) &&
              isValidTimestamp(data.createdAt) &&

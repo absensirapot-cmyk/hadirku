@@ -222,12 +222,12 @@ private fun AuthenticatedShell(
 
     val students = remember(allStudents, workspace) {
         if (workspace.isClassScopedOfficer && !workspace.assignedClass.isNullOrBlank()) {
-            allStudents.filter { it.className == workspace.assignedClass }
+            allStudents.filter { QrAndGeoUtils.matchesAssignedClass(workspace.assignedClass, it.className) }
         } else allStudents
     }
     val records = remember(allRecords, workspace) {
         if (workspace.isClassScopedOfficer && !workspace.assignedClass.isNullOrBlank()) {
-            allRecords.filter { it.className == workspace.assignedClass }
+            allRecords.filter { QrAndGeoUtils.matchesAssignedClass(workspace.assignedClass, it.className) }
         } else allRecords
     }
 
@@ -732,17 +732,29 @@ private fun AuthenticatedShell(
                                         }
                                     )
                                 } else {
+                                    val assignedClassList = remember(workspace.assignedClass) {
+                                        QrAndGeoUtils.parseClassList(workspace.assignedClass)
+                                    }
+                                    val scopedWalasClasses = if (workspace.isClassScopedOfficer && assignedClassList.isNotEmpty()) {
+                                        assignedClassList
+                                    } else null
+                                    val activeWalasSelection = if (scopedWalasClasses != null) {
+                                        if (scopedWalasClasses.any { it.equals(homeroomClass, ignoreCase = true) }) {
+                                            scopedWalasClasses.first { it.equals(homeroomClass, ignoreCase = true) }
+                                        } else {
+                                            scopedWalasClasses.first()
+                                        }
+                                    } else homeroomClass
                                     WalasScreen(
                                         settings = settings,
                                         students = students,
                                         teachers = teachers,
                                         records = records,
                                         examSchedules = examSchedules,
-                                        selectedClass = if (workspace.isClassScopedOfficer && !workspace.assignedClass.isNullOrBlank()) {
-                                            workspace.assignedClass!!
-                                        } else homeroomClass,
+                                        assignedClasses = scopedWalasClasses,
+                                        selectedClass = activeWalasSelection,
                                         onSelectClass = { cls ->
-                                            if (!workspace.isClassScopedOfficer || workspace.assignedClass.isNullOrBlank()) {
+                                            if (scopedWalasClasses == null || scopedWalasClasses.any { it.equals(cls, ignoreCase = true) }) {
                                                 viewModel.setHomeroomClass(cls)
                                             }
                                         },

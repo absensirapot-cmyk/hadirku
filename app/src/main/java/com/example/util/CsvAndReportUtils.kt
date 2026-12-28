@@ -181,7 +181,7 @@ object CsvAndReportUtils {
                     rawTitle.contains("SEKRE") -> OfficerTitle.SEKRETARIS
                     else -> OfficerTitle.PENGURUS
                 }
-                val assignedClass = cols.getOrNull(3)?.trim()?.take(40)?.ifBlank { null }
+                val assignedClass = QrAndGeoUtils.normalizeClassList(cols.getOrNull(3)).ifBlank { null }
                 if (name.length >= 2 && email.contains("@") && email.length >= 5) {
                     OfficerSeedRow(name, email, title, if (title.requiresClass) assignedClass else null)
                 } else null
@@ -226,7 +226,7 @@ object CsvAndReportUtils {
                 val nip = cols[0].take(40)
                 val name = cols[1].take(80)
                 val roleRaw = cols.getOrNull(2)
-                val homeroom = cols.getOrNull(3)?.take(40)?.ifBlank { null }
+                val homeroom = QrAndGeoUtils.normalizeClassList(cols.getOrNull(3)).ifBlank { null }
                 val email = cols.getOrNull(4)?.take(100)?.ifBlank { null }
                 if (nip.isNotEmpty() && name.length >= 2) {
                     TeacherSeedRow(nip, name, TeacherRole.fromRaw(roleRaw), homeroom, email)

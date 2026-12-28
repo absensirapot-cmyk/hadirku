@@ -42,6 +42,39 @@ export function normalizeQr(raw) {
   return trimmed.toUpperCase().startsWith("HKR:") ? trimmed.slice(4).trim() : trimmed;
 }
 
+export function parseClassList(raw) {
+  const seen = new Set();
+  const out = [];
+  String(raw ?? "")
+    .split(/[,;|]+/)
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .forEach((cls) => {
+      const k = cls.toLowerCase();
+      if (!seen.has(k)) {
+        seen.add(k);
+        out.push(cls);
+      }
+    });
+  return out;
+}
+
+export function normalizeClassList(raw) {
+  return parseClassList(raw).join(",").slice(0, 240);
+}
+
+export function formatClassList(raw) {
+  return parseClassList(raw).join(", ");
+}
+
+export function matchesAssignedClass(assignedRaw, className) {
+  const list = parseClassList(assignedRaw);
+  if (!list.length) return true;
+  const target = String(className ?? "").trim().toLowerCase();
+  if (!target) return false;
+  return list.some((c) => c.toLowerCase() === target);
+}
+
 export function todayKey(date = new Date()) {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, "0");
@@ -198,7 +231,7 @@ export function parseOfficersCsv(raw) {
         : rawTitle.includes("PENGURUS")
         ? "PENGURUS"
         : "WALAS";
-      const assignedClass = title === "ADMIN" ? "" : String(cols[3] || "").trim().slice(0, 40);
+      const assignedClass = title === "ADMIN" ? "" : normalizeClassList(cols[3] || "");
       if (name.length >= 2 && email.includes("@") && email.length >= 5) {
         return { name, email, title, assignedClass };
       }
@@ -226,7 +259,7 @@ export function parseTeachersCsv(raw) {
         nip: cols[0].slice(0, 40),
         name: cols[1].slice(0, 80),
         role,
-        homeroomClass: (cols[3] || "").slice(0, 40),
+        homeroomClass: normalizeClassList(cols[3] || ""),
         email: (cols[4] || "").trim().toLowerCase().slice(0, 100)
       };
     }

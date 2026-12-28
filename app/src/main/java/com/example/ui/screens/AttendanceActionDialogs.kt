@@ -218,25 +218,28 @@ fun BulkManualAttendanceDialog(
     ) -> Unit
 ) {
     val context = LocalContext.current
+    val assignedClassList = remember(assignedClass) {
+        QrAndGeoUtils.parseClassList(assignedClass)
+    }
     val classScopedStudents = remember(students, isAdmin, assignedClass) {
         if (!isAdmin && !assignedClass.isNullOrBlank()) {
-            students.filter { it.className == assignedClass }
+            students.filter { QrAndGeoUtils.matchesAssignedClass(assignedClass, it.className) }
         } else students
     }
-    val availableClasses = remember(classScopedStudents, isAdmin, assignedClass) {
-        if (!isAdmin && !assignedClass.isNullOrBlank()) {
-            listOf(assignedClass)
+    val availableClasses = remember(classScopedStudents, isAdmin, assignedClassList) {
+        if (!isAdmin && assignedClassList.isNotEmpty()) {
+            assignedClassList.sorted()
         } else {
             classScopedStudents.map { it.className }.filter { it.isNotBlank() }.distinct().sorted()
         }
     }
 
-    var selectedClass by remember(availableClasses, defaultClass, assignedClass, isAdmin) {
+    var selectedClass by remember(availableClasses, defaultClass, assignedClassList, isAdmin) {
         mutableStateOf(
             when {
-                !isAdmin && !assignedClass.isNullOrBlank() -> assignedClass
-                !defaultClass.isNullOrBlank() && availableClasses.contains(defaultClass) -> defaultClass
-                isAdmin -> "ALL"
+                !defaultClass.isNullOrBlank() && defaultClass != "ALL" && availableClasses.contains(defaultClass) -> defaultClass
+                !isAdmin && assignedClassList.size == 1 -> assignedClassList.first()
+                isAdmin || assignedClassList.size > 1 -> "ALL"
                 else -> availableClasses.firstOrNull() ?: ""
             }
         )
@@ -252,9 +255,8 @@ fun BulkManualAttendanceDialog(
         records.filter { it.dateKey == dateKey }.associateBy { it.studentId }
     }
 
-    val classFiltered = remember(classScopedStudents, isAdmin, assignedClass, selectedClass) {
+    val classFiltered = remember(classScopedStudents, selectedClass) {
         when {
-            !isAdmin && !assignedClass.isNullOrBlank() -> classScopedStudents
             selectedClass == "ALL" -> classScopedStudents
             else -> classScopedStudents.filter { it.className == selectedClass }
         }
@@ -332,7 +334,7 @@ fun BulkManualAttendanceDialog(
                             text = if (isAdmin) {
                                 "Klik H, S, I, atau A pada masing-masing siswa lalu simpan."
                             } else {
-                                "Terkunci untuk kelas ${assignedClass ?: selectedClass}. Klik H, S, I, atau A."
+                                "Terkunci untuk kelas ${QrAndGeoUtils.formatClassList(assignedClass).ifBlank { selectedClass }}. Klik H, S, I, atau A."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -364,12 +366,18 @@ fun BulkManualAttendanceDialog(
 
                 if (availableClasses.isNotEmpty() && (isAdmin || availableClasses.size > 1)) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (isAdmin) {
+                        if (isAdmin || availableClasses.size > 1) {
                             item {
                                 FilterChip(
                                     selected = selectedClass == "ALL",
                                     onClick = { selectedClass = "ALL" },
-                                    label = { Text("Semua Kelas", maxLines = 1, softWrap = false) }
+                                    label = {
+                                        Text(
+                                            if (isAdmin) "Semua Kelas" else "Semua Kelas Binaan",
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
                                 )
                             }
                         }

@@ -363,11 +363,11 @@ fun CheckInScreen(
                                     it.qrCode.equals(normalized, ignoreCase = true)
                             }
                             if (match != null) {
-                                if (!assignedClassFilter.isNullOrBlank() && match.className != assignedClassFilter) {
+                                if (!assignedClassFilter.isNullOrBlank() && !QrAndGeoUtils.matchesAssignedClass(assignedClassFilter, match.className)) {
                                     qrVerified = false
                                     selectedStudent = null
                                     lastSavedBanner = null
-                                    qrMismatchMsg = "${match.name} berasal dari ${match.className}. Tugas Anda: $assignedClassFilter."
+                                    qrMismatchMsg = "${match.name} berasal dari ${match.className}. Tugas Anda: ${QrAndGeoUtils.formatClassList(assignedClassFilter)}."
                                 } else {
                                     val now = System.currentTimeMillis()
                                     val onCooldown = match.id == lastAutoSavedStudentId && now - lastAutoSavedTime < 4000L

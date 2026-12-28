@@ -1833,7 +1833,7 @@ private fun AdminTeachersSection(
                                 Text(
                                     text = buildString {
                                         append(t.parsedRole.label)
-                                        if (!t.homeroomClass.isNullOrBlank()) append(" • ${t.homeroomClass}")
+                                        if (!t.homeroomClass.isNullOrBlank()) append(" • ${QrAndGeoUtils.formatClassList(t.homeroomClass)}")
                                         if (!t.subject.isNullOrBlank()) append(" • ${t.subject}")
                                     },
                                     style = MaterialTheme.typography.bodySmall,

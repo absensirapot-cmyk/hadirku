@@ -15,6 +15,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -999,6 +1001,7 @@ fun StudentFormDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TeacherFormDialog(
     initialTeacher: Teacher?,
@@ -1017,8 +1020,21 @@ fun TeacherFormDialog(
     var nip by remember(initialTeacher) { mutableStateOf(initialTeacher?.nip ?: "") }
     var name by remember(initialTeacher) { mutableStateOf(initialTeacher?.name ?: "") }
     var role by remember(initialTeacher) { mutableStateOf(initialTeacher?.parsedRole ?: TeacherRole.WALAS) }
-    var homeroomClass by remember(initialTeacher) {
-        mutableStateOf(initialTeacher?.homeroomClass ?: availableClasses.firstOrNull().orEmpty())
+    var selectedClasses by remember(initialTeacher) {
+        mutableStateOf(
+            QrAndGeoUtils.parseClassList(initialTeacher?.homeroomClass).ifEmpty {
+                if (initialTeacher == null) availableClasses.firstOrNull()?.let { listOf(it) } ?: emptyList()
+                else emptyList()
+            }
+        )
+    }
+    var customClassInput by remember { mutableStateOf("") }
+    val allClassOptions = remember(availableClasses, selectedClasses) {
+        (availableClasses + selectedClasses)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase(Locale.ROOT) }
+            .sorted()
     }
     var email by remember(initialTeacher) { mutableStateOf(initialTeacher?.email ?: "") }
     var subject by remember(initialTeacher) { mutableStateOf(initialTeacher?.subject ?: "") }
@@ -1071,12 +1087,70 @@ fun TeacherFormDialog(
                     }
                 }
                 if (role == TeacherRole.WALAS) {
-                    OutlinedTextField(
-                        value = homeroomClass,
-                        onValueChange = { homeroomClass = it },
-                        label = { Text("Kelas Binaan (Wali Kelas)") },
-                        singleLine = true,
+                    Text(
+                        text = "Kelas Binaan (bisa pilih lebih dari 1 kelas)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (allClassOptions.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            allClassOptions.forEach { cls ->
+                                val isSelected = selectedClasses.any { it.equals(cls, ignoreCase = true) }
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = {
+                                        selectedClasses = if (isSelected) {
+                                            selectedClasses.filterNot { it.equals(cls, ignoreCase = true) }
+                                        } else {
+                                            selectedClasses + cls
+                                        }
+                                        errorMsg = null
+                                    },
+                                    label = { Text(cls, maxLines = 1, softWrap = false) }
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedTextField(
+                            value = customClassInput,
+                            onValueChange = { customClassInput = it },
+                            label = { Text("Tambah kelas lain (pisahkan koma)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                val extras = QrAndGeoUtils.parseClassList(customClassInput)
+                                if (extras.isNotEmpty()) {
+                                    selectedClasses = QrAndGeoUtils.parseClassList(
+                                        (selectedClasses + extras).joinToString(",")
+                                    )
+                                    customClassInput = ""
+                                    errorMsg = null
+                                }
+                            },
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Text("Tambah")
+                        }
+                    }
+                    Text(
+                        text = if (selectedClasses.isNotEmpty()) {
+                            "Terpilih (${selectedClasses.size}): ${selectedClasses.joinToString(", ")}"
+                        } else {
+                            "Belum ada kelas binaan dipilih."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (selectedClasses.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 OutlinedTextField(
@@ -1118,6 +1192,9 @@ fun TeacherFormDialog(
                 onClick = {
                     val cleanNip = nip.trim()
                     val cleanName = name.trim()
+                    val mergedClasses = QrAndGeoUtils.normalizeClassList(
+                        (selectedClasses + QrAndGeoUtils.parseClassList(customClassInput)).joinToString(",")
+                    )
                     when {
                         cleanNip.isEmpty() -> errorMsg = "NIP / NUPTK wajib diisi."
                         cleanName.length < 2 -> errorMsg = "Nama guru minimal 2 karakter."
@@ -1125,7 +1202,7 @@ fun TeacherFormDialog(
                             cleanNip,
                             cleanName,
                             role,
-                            if (role == TeacherRole.WALAS) homeroomClass.trim().ifBlank { null } else null,
+                            if (role == TeacherRole.WALAS) mergedClasses.ifBlank { null } else null,
                             email.trim().ifBlank { null },
                             subject.trim().ifBlank { null },
                             phone.trim().ifBlank { null }

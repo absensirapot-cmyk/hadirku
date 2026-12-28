@@ -40,11 +40,37 @@ export function CheckInView({
   const [izinNotes, setIzinNotes] = useState("");
   const [scanActive, setScanActive] = useState(false);
   const [faceActive, setFaceActive] = useState(false);
+  const [lastSaved, setLastSaved] = useState(null); // { name, className, nis, status, time }
 
   const qrVideoRef = useRef(null);
   const faceVideoRef = useRef(null);
   const streamRef = useRef(null);
   const timerRef = useRef(null);
+  const savedBannerTimerRef = useRef(null);
+  const autoSaveCooldownRef = useRef(new Map());
+  const autoSaveInFlightRef = useRef(false);
+
+  const studentsRef = useRef(students);
+  const settingsRef = useRef(settings);
+  const locationStateRef = useRef(locationState);
+  const faceOkRef = useRef(faceOk);
+  const busyRef = useRef(busy);
+  const onSaveRef = useRef(onSaveAttendance);
+  const onNotifyRef = useRef(onNotify);
+
+  studentsRef.current = students;
+  settingsRef.current = settings;
+  locationStateRef.current = locationState;
+  faceOkRef.current = faceOk;
+  busyRef.current = busy;
+  onSaveRef.current = onSaveAttendance;
+  onNotifyRef.current = onNotify;
+
+  useEffect(() => {
+    if (!busy) {
+      autoSaveInFlightRef.current = false;
+    }
+  }, [busy]);
 
   const stopCamera = () => {
     clearInterval(timerRef.current);
@@ -57,7 +83,10 @@ export function CheckInView({
     setFaceActive(false);
   };
 
-  useEffect(() => () => stopCamera(), []);
+  useEffect(() => () => {
+    stopCamera();
+    clearTimeout(savedBannerTimerRef.current);
+  }, []);
   useEffect(() => { stopCamera(); }, [subTab]);
 
   useEffect(() => {
@@ -71,22 +100,70 @@ export function CheckInView({
 
   const matchStudent = (raw) => {
     const norm = normalizeQr(raw).toLowerCase();
-    return students.find(
+    return studentsRef.current.find(
       (s) =>
         effectiveQr(s.qrCode, s.nis).toLowerCase() === norm ||
         (s.nis || "").toLowerCase() === norm
     );
   };
 
-  const handleQrFound = (raw) => {
-    const stu = matchStudent(raw);
+  const handleQrFound = (raw, isAutoScan = true) => {
+    const cleanRaw = normalizeQr(raw).trim();
+    if (!cleanRaw) return;
+    const stu = matchStudent(cleanRaw);
     if (!stu) {
-      onNotify(`Kode QR "${raw}" tidak terdaftar.`);
+      setLastSaved(null);
+      onNotifyRef.current(`Kode QR "${cleanRaw}" tidak terdaftar.`);
       return;
     }
+
+    const now = Date.now();
+    const lastTs = autoSaveCooldownRef.current.get(stu.id) || 0;
+    if (isAutoScan && (now - lastTs < 4000 || autoSaveInFlightRef.current || busyRef.current)) {
+      return;
+    }
+
+    autoSaveCooldownRef.current.set(stu.id, now);
+    autoSaveInFlightRef.current = true;
     setSelected(stu);
     setQrOk(true);
-    onNotify(`QR cocok: ${stu.name} (${stu.className})`);
+
+    const curSettings = settingsRef.current;
+    const curLoc = locationStateRef.current;
+    const curLocOk = !!curLoc.withinRadius;
+    const curFaceOk = !!faceOkRef.current;
+    const status = computeStatus(curSettings);
+    const method = computeMethod(true, curLocOk, curFaceOk);
+    const nowTime = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+
+    onSaveRef.current(
+      stu,
+      {
+        status,
+        method,
+        qrVerified: true,
+        locationVerified: curLocOk,
+        faceVerified: curFaceOk,
+        latitude: curLoc.lat,
+        longitude: curLoc.lon,
+        distanceMeters: curLoc.distanceMeters
+      },
+      () => {
+        autoSaveInFlightRef.current = false;
+        setQrOk(false);
+        setFaceOk(false);
+        setSelected(null);
+        setLastSaved({
+          name: stu.name,
+          className: stu.className,
+          nis: stu.nis,
+          status,
+          time: nowTime
+        });
+        clearTimeout(savedBannerTimerRef.current);
+        savedBannerTimerRef.current = setTimeout(() => setLastSaved(null), 4500);
+      }
+    );
   };
 
   const startQrCamera = async () => {
@@ -253,6 +330,9 @@ export function CheckInView({
       ${subTab === "qr" && html`
         <div className="card">
           <h3>Scan QR Code Siswa</h3>
+          <p className="muted" style=${{ fontSize: 12, marginTop: 0, marginBottom: 10 }}>
+            Saat barcode/QR siswa terbaca benar, absensi langsung tersimpan otomatis tanpa klik tombol Simpan.
+          </p>
           <div className="btn-row">
             <button className="btn sm" onClick=${startQrCamera}>Buka Kamera Scan</button>
             <button className="btn outline sm" onClick=${stopCamera}>Tutup Kamera</button>
@@ -262,16 +342,29 @@ export function CheckInView({
               <video ref=${qrVideoRef} playsInline muted></video>
             </div>
           `}
-          <p className="muted" style=${{ fontSize: 12, marginTop: 10 }}>Atau ketik / gunakan scanner USB NIPD siswa:</p>
+          ${lastSaved && html`
+            <div className="card soft-primary" style=${{ marginTop: 12, borderColor: "var(--success, #16a34a)" }}>
+              <div style=${{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <div>
+                  <strong style=${{ display: "block" }}>Tersimpan Otomatis: ${lastSaved.name}</strong>
+                  <span className="muted" style=${{ fontSize: 12 }}>
+                    ${lastSaved.className} • NIPD ${lastSaved.nis} • ${lastSaved.time}
+                  </span>
+                </div>
+                <${StatusBadge} status=${lastSaved.status} />
+              </div>
+            </div>
+          `}
+          <p className="muted" style=${{ fontSize: 12, marginTop: 10 }}>Atau ketik / gunakan scanner USB NIPD siswa (otomatis simpan):</p>
           <div className="btn-row">
             <input
               style=${{ flex: 1, minWidth: 180, border: "1px solid var(--border)", borderRadius: 12, padding: "10px 12px", minHeight: 44 }}
               value=${manualInput}
               onInput=${(e) => setManualInput(e.target.value)}
               placeholder="Contoh: 24.25.10.001"
-              onKeyDown=${(e) => { if (e.key === "Enter" && manualInput.trim()) { handleQrFound(manualInput); setManualInput(""); } }}
+              onKeyDown=${(e) => { if (e.key === "Enter" && manualInput.trim()) { handleQrFound(manualInput, false); setManualInput(""); } }}
             />
-            <button className="btn" onClick=${() => { if (manualInput.trim()) { handleQrFound(manualInput); setManualInput(""); } }}>Cocokkan NIPD</button>
+            <button className="btn" disabled=${busy} onClick=${() => { if (manualInput.trim()) { handleQrFound(manualInput, false); setManualInput(""); } }}>Scan & Simpan</button>
           </div>
         </div>
       `}

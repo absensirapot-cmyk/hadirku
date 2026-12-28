@@ -115,6 +115,16 @@ fun CheckInScreen(
     var faceTelemetry by remember { mutableStateOf(FaceTelemetry()) }
     var showStudentPicker by remember { mutableStateOf(false) }
     var showManualDialog by remember { mutableStateOf(false) }
+    var autoSaveInFlight by remember { mutableStateOf(false) }
+    var lastAutoSavedStudentId by remember { mutableStateOf<String?>(null) }
+    var lastAutoSavedTime by remember { mutableStateOf(0L) }
+    var lastSavedBanner by remember { mutableStateOf<Triple<String, String, AttendanceStatus>?>(null) }
+
+    LaunchedEffect(isBusy) {
+        if (!isBusy) {
+            autoSaveInFlight = false
+        }
+    }
 
     var hasCameraPermission by remember {
         mutableStateOf(
@@ -342,13 +352,38 @@ fun CheckInScreen(
                                 if (!assignedClassFilter.isNullOrBlank() && match.className != assignedClassFilter) {
                                     qrVerified = false
                                     selectedStudent = null
+                                    lastSavedBanner = null
                                     qrMismatchMsg = "${match.name} berasal dari ${match.className}. Tugas Anda: $assignedClassFilter."
                                 } else {
-                                    selectedStudent = match
-                                    qrVerified = true
-                                    qrMismatchMsg = null
+                                    val now = System.currentTimeMillis()
+                                    val onCooldown = match.id == lastAutoSavedStudentId && now - lastAutoSavedTime < 4000L
+                                    if (!onCooldown && !autoSaveInFlight && !isBusy) {
+                                        lastAutoSavedStudentId = match.id
+                                        lastAutoSavedTime = now
+                                        autoSaveInFlight = true
+                                        selectedStudent = match
+                                        qrVerified = true
+                                        qrMismatchMsg = null
+                                        val autoStatus = QrAndGeoUtils.computeAttendanceStatus(settings)
+                                        onSaveAttendance(
+                                            match,
+                                            autoStatus,
+                                            true,
+                                            locationVerified,
+                                            faceVerified,
+                                            null
+                                        ) {
+                                            autoSaveInFlight = false
+                                            lastSavedBanner = Triple(match.name, "${match.className} • NIPD ${match.nis}", autoStatus)
+                                            qrVerified = false
+                                            faceVerified = false
+                                            lastQrCode = null
+                                            selectedStudent = null
+                                        }
+                                    }
                                 }
                             } else {
+                                lastSavedBanner = null
                                 qrMismatchMsg = "QR NIPD \"$normalized\" tidak ditemukan di daftar siswa."
                             }
                         },
@@ -356,7 +391,44 @@ fun CheckInScreen(
                             .fillMaxWidth()
                             .height(310.dp)
                     )
-                    if (qrVerified && selectedStudent != null) {
+                    Text(
+                        text = "Barcode/QR yang terbaca benar otomatis langsung tersimpan tanpa klik tombol Simpan.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (lastSavedBanner != null) {
+                        val (savedName, savedMeta, savedStatus) = lastSavedBanner!!
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Verified,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onTertiaryContainer
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Tersimpan Otomatis: $savedName",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                    Text(
+                                        text = savedMeta,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+                                    )
+                                }
+                                StatusBadge(status = savedStatus)
+                            }
+                        }
+                    } else if (qrVerified && selectedStudent != null) {
                         Surface(
                             color = MaterialTheme.colorScheme.tertiaryContainer,
                             shape = MaterialTheme.shapes.medium,

@@ -524,6 +524,7 @@ class AttendanceRepository(
         examRoom: String? = null,
         examNumber: String? = null,
         linkedEmail: String? = null,
+        photoUrl: String? = null,
         schoolCode: String = "",
         schoolName: String = "Sekolah HadirKu",
         ownerId: String = requireUserId()
@@ -541,11 +542,15 @@ class AttendanceRepository(
             val cleanExamNumber = examNumber?.trim()?.take(40)?.ifBlank { null }
             val cleanEmail = linkedEmail?.trim()?.lowercase()?.take(100)
                 ?.takeIf { it.contains("@") && it.length >= 5 }
+            val cleanPhoto = photoUrl?.trim().orEmpty()
 
             require(cleanNis.isNotEmpty()) { "NIPD / NIS wajib diisi." }
             require(cleanName.length >= 2) { "Nama siswa minimal 2 karakter." }
             require(cleanClass.isNotEmpty()) { "Kelas wajib diisi." }
             require(cleanQr.length >= 3) { "Kode QR minimal 3 karakter." }
+            require(isValidLogoField(cleanPhoto)) {
+                "Foto profil siswa harus berupa gambar PNG/JPG/WebP (< 110 KB) atau URL https:// yang valid."
+            }
             val myEmailLower = auth.currentUser?.email?.trim()?.lowercase().orEmpty()
             require(cleanEmail == null || cleanEmail != myEmailLower) {
                 "Jangan gunakan email Admin sendiri untuk akun siswa."
@@ -564,6 +569,7 @@ class AttendanceRepository(
                 "faceEnrolled" to faceEnrolled,
                 "examRoom" to cleanExamRoom,
                 "examNumber" to cleanExamNumber,
+                "photoUrl" to cleanPhoto.ifBlank { null },
                 "linkedEmail" to cleanEmail,
                 "linkedUid" to if (cleanEmail != null) "" else null,
                 "createdAt" to FieldValue.serverTimestamp(),
@@ -622,6 +628,7 @@ class AttendanceRepository(
         linkedEmail: String? = null,
         previousLinkedEmail: String? = null,
         hasLinkedUid: Boolean = false,
+        photoUrl: String? = null,
         schoolCode: String = "",
         schoolName: String = "Sekolah HadirKu",
         ownerId: String = requireUserId()
@@ -641,11 +648,17 @@ class AttendanceRepository(
             val cleanEmail = linkedEmail?.trim()?.lowercase()?.take(100)
                 ?.takeIf { it.contains("@") && it.length >= 5 }
             val prevEmail = previousLinkedEmail?.trim()?.lowercase()?.takeIf { it.contains("@") }
+            val cleanPhoto = photoUrl?.trim()
 
             require(cleanNis.isNotEmpty()) { "NIPD / NIS wajib diisi." }
             require(cleanName.length >= 2) { "Nama siswa minimal 2 karakter." }
             require(cleanClass.isNotEmpty()) { "Kelas wajib diisi." }
             require(cleanQr.length >= 3) { "Kode QR minimal 3 karakter." }
+            if (cleanPhoto != null) {
+                require(isValidLogoField(cleanPhoto)) {
+                    "Foto profil siswa harus berupa gambar PNG/JPG/WebP (< 110 KB) atau URL https:// yang valid."
+                }
+            }
             val myEmailLower = auth.currentUser?.email?.trim()?.lowercase().orEmpty()
             require(hasLinkedUid || cleanEmail == null || cleanEmail != myEmailLower) {
                 "Jangan gunakan email Admin sendiri untuk akun siswa."
@@ -664,6 +677,7 @@ class AttendanceRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             if (cleanNisn != null) updateMap["nisn"] = cleanNisn
+            if (cleanPhoto != null) updateMap["photoUrl"] = cleanPhoto
             if (!hasLinkedUid && linkedEmail != null) {
                 updateMap["linkedEmail"] = cleanEmail.orEmpty()
                 updateMap["linkedUid"] = ""
@@ -1980,13 +1994,20 @@ class AttendanceRepository(
         phone: String?,
         parentPhone: String?,
         address: String?,
-        bio: String?
+        bio: String?,
+        photoUrl: String? = null
     ): Result<Unit> {
         return try {
             requireUserId()
             val cleanName = name.trim().take(80)
             require(cleanName.length >= 2) { "Nama minimal 2 karakter." }
-            val updateMap = mapOf(
+            val cleanPhoto = photoUrl?.trim()
+            if (cleanPhoto != null) {
+                require(isValidLogoField(cleanPhoto)) {
+                    "Foto profil siswa harus berupa gambar PNG/JPG/WebP (< 110 KB) atau URL https:// yang valid."
+                }
+            }
+            val updateMap = mutableMapOf<String, Any>(
                 "name" to cleanName,
                 "phone" to (phone?.trim()?.take(30) ?: ""),
                 "parentPhone" to (parentPhone?.trim()?.take(30) ?: ""),
@@ -1994,6 +2015,9 @@ class AttendanceRepository(
                 "bio" to (bio?.trim()?.take(200) ?: ""),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
+            if (cleanPhoto != null) {
+                updateMap["photoUrl"] = cleanPhoto
+            }
             studentsCollection(ownerId).document(studentId).update(updateMap).await()
             Result.success(Unit)
         } catch (e: CancellationException) {

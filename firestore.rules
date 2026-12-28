@@ -163,6 +163,7 @@ service cloud.firestore {
              (!('bio' in data) || (data.bio is string && data.bio.size() <= 200)) &&
              (!('examRoom' in data) || (data.examRoom is string && data.examRoom.size() <= 40)) &&
              (!('examNumber' in data) || (data.examNumber is string && data.examNumber.size() <= 40)) &&
+             (!('photoUrl' in data) || isValidLogoUrl(data.photoUrl)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -571,7 +572,7 @@ service cloud.firestore {
                          'userId', 'nis', 'nisn', 'name', 'className',
                          'qrCode', 'faceEnrolled', 'linkedUid', 'linkedEmail',
                          'phone', 'parentPhone', 'address', 'bio',
-                         'examRoom', 'examNumber',
+                         'examRoom', 'examNumber', 'photoUrl',
                          'createdAt', 'updatedAt'
                        ]);
 
@@ -585,7 +586,7 @@ service cloud.firestore {
                            incoming().diff(existing()).affectedKeys().hasOnly([
                              'nis', 'nisn', 'name', 'className', 'qrCode', 'faceEnrolled',
                              'linkedUid', 'linkedEmail', 'phone', 'parentPhone', 'address', 'bio',
-                             'examRoom', 'examNumber',
+                             'examRoom', 'examNumber', 'photoUrl',
                              'updatedAt'
                            ])
                          ) ||
@@ -610,7 +611,7 @@ service cloud.firestore {
                            existing().linkedUid == request.auth.uid &&
                            incoming().linkedUid == existing().linkedUid &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
-                             'name', 'phone', 'parentPhone', 'address', 'bio', 'updatedAt'
+                             'name', 'phone', 'parentPhone', 'address', 'bio', 'photoUrl', 'updatedAt'
                            ])
                          )
                        );

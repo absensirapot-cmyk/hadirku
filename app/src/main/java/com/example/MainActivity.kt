@@ -573,13 +573,14 @@ private fun AuthenticatedShell(
                                         userEmail = userEmail,
                                         schoolName = settings.schoolName,
                                         isBusy = isBusy,
-                                        onSaveProfile = { name, phone, parentPhone, address, bio ->
+                                        onSaveProfile = { name, phone, parentPhone, address, bio, photoUrl ->
                                             viewModel.updateOwnStudentProfile(
                                                 name = name,
                                                 phone = phone,
                                                 parentPhone = parentPhone,
                                                 address = address,
-                                                bio = bio
+                                                bio = bio,
+                                                photoUrl = photoUrl
                                             )
                                         },
                                         onLeaveSchool = {
@@ -674,11 +675,11 @@ private fun AuthenticatedShell(
                                         onSaveSettings = { updated ->
                                             viewModel.saveSchoolSettings(updated)
                                         },
-                                        onAddStudent = { nis, nisn, name, cls, qr, examRoom, examNumber, linkedEmail, onDone ->
-                                            viewModel.addStudent(nis, nisn, name, cls, qr, examRoom, examNumber, linkedEmail, onDone)
+                                        onAddStudent = { nis, nisn, name, cls, qr, examRoom, examNumber, linkedEmail, photoUrl, onDone ->
+                                            viewModel.addStudent(nis, nisn, name, cls, qr, examRoom, examNumber, linkedEmail, photoUrl, onDone)
                                         },
-                                        onUpdateStudent = { student, nis, nisn, name, cls, qr, examRoom, examNumber, linkedEmail, onDone ->
-                                            viewModel.updateStudent(student, nis, nisn, name, cls, qr, examRoom, examNumber, linkedEmail, onDone)
+                                        onUpdateStudent = { student, nis, nisn, name, cls, qr, examRoom, examNumber, linkedEmail, photoUrl, onDone ->
+                                            viewModel.updateStudent(student, nis, nisn, name, cls, qr, examRoom, examNumber, linkedEmail, photoUrl, onDone)
                                         },
                                         onDeleteStudent = viewModel::deleteStudent,
                                         onResetStudentLink = viewModel::resetStudentAccountLink,

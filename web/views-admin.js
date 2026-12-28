@@ -641,13 +641,20 @@ export function AdminView({
                       <td className="mono">${s.nis}</td>
                       <td className="mono">${s.nisn || "-"}</td>
                       <td>
-                        <strong>${s.name}</strong>
-                        ${s.faceEnrolled && html` <span className="pill ok">Wajah</span>`}
-                        ${(s.examNumber || s.examRoom) && html`
-                          <div className="muted mono" style=${{ fontSize: 11 }}>
-                            ${s.examNumber ? `No. ${s.examNumber}` : ""}${s.examNumber && s.examRoom ? " • " : ""}${s.examRoom || ""}
+                        <div style=${{ display: "flex", alignItems: "center", gap: 10 }}>
+                          ${safeLogoSrc(s.photoUrl)
+                            ? html`<img src=${safeLogoSrc(s.photoUrl)} alt=${s.name} style=${{ width: 34, height: 34, borderRadius: "50%", objectFit: "cover", border: "1px solid var(--border)", flexShrink: 0 }} />`
+                            : html`<div className="avatar" style=${{ width: 34, height: 34, fontSize: 12, flexShrink: 0 }}>${initials(s.name)}</div>`}
+                          <div style=${{ minWidth: 0 }}>
+                            <strong>${s.name}</strong>
+                            ${s.faceEnrolled && html` <span className="pill ok">Wajah</span>`}
+                            ${(s.examNumber || s.examRoom) && html`
+                              <div className="muted mono" style=${{ fontSize: 11 }}>
+                                ${s.examNumber ? `No. ${s.examNumber}` : ""}${s.examNumber && s.examRoom ? " • " : ""}${s.examRoom || ""}
+                              </div>
+                            `}
                           </div>
-                        `}
+                        </div>
                       </td>
                       <td>${s.className}</td>
                       <td>
@@ -956,12 +963,53 @@ function StudentFormModal({ existing, onClose, onSave }) {
   const [examNumber, setExamNumber] = useState(existing?.examNumber || "");
   const [examRoom, setExamRoom] = useState(existing?.examRoom || "");
   const [linkedEmail, setLinkedEmail] = useState(existing?.linkedEmail || "");
+  const [photoUrl, setPhotoUrl] = useState(existing?.photoUrl || "");
   const [err, setErr] = useState("");
   const alreadyLinked = Boolean(existing?.linkedUid);
+  const safePhoto = safeLogoSrc(photoUrl);
   return html`
     <div className="modal-backdrop" onClick=${onClose}>
       <div className="modal" onClick=${(e) => e.stopPropagation()}>
         <h3>${existing ? "Ubah Data Siswa" : "Tambah Siswa Baru"}</h3>
+        <div style=${{ display: "flex", alignItems: "center", gap: 14, marginBottom: 14, padding: 12, borderRadius: 12, background: "var(--surface-soft, #f1f5f9)" }}>
+          ${safePhoto
+            ? html`<img src=${safePhoto} alt="Foto profil siswa" style=${{ width: 64, height: 64, borderRadius: "50%", objectFit: "cover", border: "2px solid var(--primary)", flexShrink: 0 }} />`
+            : html`<div className="avatar" style=${{ width: 64, height: 64, fontSize: 20, background: "var(--primary)", color: "#fff", flexShrink: 0 }}>${initials(name || existing?.name || "S")}</div>`}
+          <div style=${{ flex: 1, minWidth: 0 }}>
+            <strong style=${{ display: "block", fontSize: 13, marginBottom: 6 }}>Foto Profil Siswa (opsional)</strong>
+            <div className="btn-row" style=${{ marginTop: 0 }}>
+              <label className="btn sm soft" style=${{ cursor: "pointer" }}>
+                Pilih Foto
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  hidden
+                  onChange=${async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    try {
+                      const dataUrl = await compressLogoFile(file, 224);
+                      setPhotoUrl(dataUrl);
+                      setErr("");
+                    } catch (ex) {
+                      setErr(ex?.message || "Gagal memproses foto profil.");
+                    }
+                  }}
+                />
+              </label>
+              ${photoUrl && html`<button type="button" className="btn sm outline" onClick=${() => setPhotoUrl("")}>Hapus Foto</button>`}
+            </div>
+          </div>
+        </div>
+        <div className="field">
+          <label>Atau URL Foto Profil (https://, opsional)</label>
+          <input
+            value=${photoUrl.startsWith("data:") ? "" : photoUrl}
+            onInput=${(e) => { setPhotoUrl(e.target.value.trim()); setErr(""); }}
+            placeholder=${photoUrl.startsWith("data:") ? "Foto tersimpan dari galeri/file" : "https://sekolah.sch.id/foto-siswa.jpg"}
+          />
+        </div>
         <div className="field"><label>NIPD / NIS</label><input value=${nis} onInput=${(e) => setNis(e.target.value)} /></div>
         <div className="field"><label>NISN</label><input value=${nisn} onInput=${(e) => setNisn(e.target.value)} /></div>
         <div className="field"><label>Nama Lengkap</label><input value=${name} onInput=${(e) => setName(e.target.value)} /></div>
@@ -986,7 +1034,10 @@ function StudentFormModal({ existing, onClose, onSave }) {
           <button className="btn outline sm" onClick=${onClose}>Batal</button>
           <button className="btn sm" onClick=${() => {
             if (!nis.trim() || name.trim().length < 2 || !className.trim()) return setErr("NIPD, nama, dan kelas wajib diisi.");
-            onSave({ nis, nisn, name, className, qrCode: nis.trim(), examNumber, examRoom, linkedEmail: linkedEmail.trim().toLowerCase() });
+            if (photoUrl && !photoUrl.startsWith("data:") && !/^https:\/\/[^\s"'<>]+$/.test(photoUrl)) {
+              return setErr("URL foto profil harus diawali https://");
+            }
+            onSave({ nis, nisn, name, className, qrCode: nis.trim(), examNumber, examRoom, linkedEmail: linkedEmail.trim().toLowerCase(), photoUrl });
           }}>Simpan</button>
         </div>
       </div>

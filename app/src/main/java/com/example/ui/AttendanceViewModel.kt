@@ -558,6 +558,7 @@ class AttendanceViewModel(
         parentPhone: String?,
         address: String?,
         bio: String?,
+        photoUrl: String? = null,
         onDone: () -> Unit = {}
     ) {
         val ws = activeWorkspace.value
@@ -571,7 +572,8 @@ class AttendanceViewModel(
                 phone = phone,
                 parentPhone = parentPhone,
                 address = address,
-                bio = bio
+                bio = bio,
+                photoUrl = photoUrl
             )
             _busy.value = false
             result.fold(
@@ -779,6 +781,7 @@ class AttendanceViewModel(
         examRoom: String? = null,
         examNumber: String? = null,
         linkedEmail: String? = null,
+        photoUrl: String? = null,
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -792,6 +795,7 @@ class AttendanceViewModel(
                 examRoom = examRoom,
                 examNumber = examNumber,
                 linkedEmail = linkedEmail,
+                photoUrl = photoUrl,
                 schoolCode = currentSchoolCode(),
                 schoolName = currentSchoolName(),
                 ownerId = currentOwnerId()
@@ -819,6 +823,7 @@ class AttendanceViewModel(
         examRoom: String? = null,
         examNumber: String? = null,
         linkedEmail: String? = null,
+        photoUrl: String? = null,
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -836,6 +841,7 @@ class AttendanceViewModel(
                 linkedEmail = linkedEmail,
                 previousLinkedEmail = student.linkedEmail,
                 hasLinkedUid = !student.linkedUid.isNullOrBlank(),
+                photoUrl = photoUrl,
                 schoolCode = currentSchoolCode(),
                 schoolName = currentSchoolName(),
                 ownerId = currentOwnerId()

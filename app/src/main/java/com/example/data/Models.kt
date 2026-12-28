@@ -134,6 +134,7 @@ data class Student(
     val bio: String? = null,
     val examRoom: String? = null,
     val examNumber: String? = null,
+    val photoUrl: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

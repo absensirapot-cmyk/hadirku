@@ -104,6 +104,7 @@ import com.example.ui.components.CampusMapView
 import com.example.ui.components.ExamCardDialog
 import com.example.ui.components.QrCardDialog
 import com.example.ui.components.SchoolLetterheadCard
+import com.example.ui.components.StudentAvatarView
 import com.example.ui.components.StudentFormDialog
 import com.example.ui.components.TeacherFormDialog
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -125,8 +126,8 @@ fun AdminScreen(
     locationState: DeviceLocationState,
     isBusy: Boolean,
     onSaveSettings: (SchoolSettings) -> Unit,
-    onAddStudent: (String, String?, String, String, String, String?, String?, String?, () -> Unit) -> Unit,
-    onUpdateStudent: (Student, String, String?, String, String, String, String?, String?, String?, () -> Unit) -> Unit,
+    onAddStudent: (String, String?, String, String, String, String?, String?, String?, String?, () -> Unit) -> Unit,
+    onUpdateStudent: (Student, String, String?, String, String, String, String?, String?, String?, String?, () -> Unit) -> Unit,
     onDeleteStudent: (Student) -> Unit,
     onResetStudentLink: (Student) -> Unit,
     onSetStudentAccountEmail: (Student, String, () -> Unit) -> Unit,
@@ -1089,8 +1090,8 @@ private fun AdminStudentsSection(
     students: List<Student>,
     examSchedules: List<ExamSchedule>,
     isBusy: Boolean,
-    onAddStudent: (String, String?, String, String, String, String?, String?, String?, () -> Unit) -> Unit,
-    onUpdateStudent: (Student, String, String?, String, String, String, String?, String?, String?, () -> Unit) -> Unit,
+    onAddStudent: (String, String?, String, String, String, String?, String?, String?, String?, () -> Unit) -> Unit,
+    onUpdateStudent: (Student, String, String?, String, String, String, String?, String?, String?, String?, () -> Unit) -> Unit,
     onDeleteStudent: (Student) -> Unit,
     onResetStudentLink: (Student) -> Unit,
     onSetStudentAccountEmail: (Student, String, () -> Unit) -> Unit,
@@ -1427,19 +1428,11 @@ private fun AdminStudentsSection(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(12.dp)
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primaryContainer)
-                        ) {
-                            Text(
-                                text = QrAndGeoUtils.initials(s.name),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
+                        StudentAvatarView(
+                            photoUrl = s.photoUrl,
+                            name = s.name,
+                            sizeDp = 40.dp
+                        )
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -1546,10 +1539,10 @@ private fun AdminStudentsSection(
         StudentFormDialog(
             initialStudent = editing,
             onDismiss = { showForm = false },
-            onSave = { nis, nisn, name, cls, qr, examRoom, examNumber, linkedEmail ->
+            onSave = { nis, nisn, name, cls, qr, examRoom, examNumber, linkedEmail, photoUrl ->
                 val target = editing
-                if (target == null) onAddStudent(nis, nisn, name, cls, qr, examRoom, examNumber, linkedEmail) { showForm = false }
-                else onUpdateStudent(target, nis, nisn, name, cls, qr, examRoom, examNumber, linkedEmail) { showForm = false }
+                if (target == null) onAddStudent(nis, nisn, name, cls, qr, examRoom, examNumber, linkedEmail, photoUrl) { showForm = false }
+                else onUpdateStudent(target, nis, nisn, name, cls, qr, examRoom, examNumber, linkedEmail, photoUrl) { showForm = false }
             }
         )
     }

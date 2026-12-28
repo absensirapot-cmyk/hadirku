@@ -716,6 +716,13 @@ export async function upsertStudent(ownerId, existing, input, inviteCtx = null) 
   if (!isAlreadyLinked && "linkedEmail" in input) {
     stuData.linkedEmail = validNewEmail;
   }
+  if ("photoUrl" in input) {
+    const cleanPhoto = String(input.photoUrl || "").trim();
+    if (!isValidLogoValue(cleanPhoto)) {
+      throw new Error("Foto profil siswa harus berupa gambar PNG/JPG/WebP (< 110 KB) atau URL https:// yang valid.");
+    }
+    stuData.photoUrl = cleanPhoto;
+  }
   if (stuSnap.exists()) batch.update(stuRef, stuData);
   else batch.set(stuRef, { ...stuData, createdAt: serverTimestamp() });
 
@@ -1483,14 +1490,22 @@ export async function joinAsStudent(user, rawCode, rawNipd, rawNisn) {
 }
 
 export async function updateOwnStudentProfile(ws, fields) {
-  await updateDoc(doc(dbInstance, "users", ws.ownerId, "students", ws.studentId), {
+  const payload = {
     name: fields.name.trim().slice(0, 80),
     phone: fields.phone.trim().slice(0, 30),
     parentPhone: fields.parentPhone.trim().slice(0, 30),
     address: fields.address.trim().slice(0, 200),
     bio: fields.bio.trim().slice(0, 200),
     updatedAt: serverTimestamp()
-  });
+  };
+  if ("photoUrl" in fields) {
+    const cleanPhoto = String(fields.photoUrl || "").trim();
+    if (!isValidLogoValue(cleanPhoto)) {
+      throw new Error("Foto profil siswa harus berupa gambar PNG/JPG/WebP (< 110 KB) atau URL https:// yang valid.");
+    }
+    payload.photoUrl = cleanPhoto;
+  }
+  await updateDoc(doc(dbInstance, "users", ws.ownerId, "students", ws.studentId), payload);
 }
 
 export async function leaveSchool(user, ws) {

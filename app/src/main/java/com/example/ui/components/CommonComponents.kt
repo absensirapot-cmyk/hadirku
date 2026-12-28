@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -345,6 +346,53 @@ fun SchoolLogoView(
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
+        }
+    }
+}
+
+@Composable
+fun StudentAvatarView(
+    photoUrl: String?,
+    name: String,
+    sizeDp: androidx.compose.ui.unit.Dp = 40.dp,
+    containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
+    contentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    borderColor: Color? = null,
+    modifier: Modifier = Modifier
+) {
+    val cleanUrl = photoUrl.orEmpty()
+    val bmp = remember(cleanUrl) { QrAndGeoUtils.decodeLogoBitmap(cleanUrl) }
+    val safeUrl = remember(cleanUrl) { QrAndGeoUtils.safeLogoUrl(cleanUrl) }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(sizeDp)
+            .clip(CircleShape)
+            .background(containerColor)
+            .then(
+                if (borderColor != null) Modifier.border(2.dp, borderColor, CircleShape)
+                else Modifier
+            )
+    ) {
+        when {
+            bmp != null -> Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = "Foto profil $name",
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            safeUrl.startsWith("https://") -> coil.compose.AsyncImage(
+                model = safeUrl,
+                contentDescription = "Foto profil $name",
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            else -> Text(
+                text = QrAndGeoUtils.initials(name.ifBlank { "S" }),
+                style = if (sizeDp >= 56.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = contentColor
+            )
         }
     }
 }
@@ -695,9 +743,11 @@ fun StudentFormDialog(
         qrCode: String,
         examRoom: String?,
         examNumber: String?,
-        linkedEmail: String?
+        linkedEmail: String?,
+        photoUrl: String?
     ) -> Unit
 ) {
+    val context = LocalContext.current
     var nis by remember(initialStudent) { mutableStateOf(initialStudent?.nis ?: "") }
     var nisn by remember(initialStudent) { mutableStateOf(initialStudent?.nisn ?: "") }
     var name by remember(initialStudent) { mutableStateOf(initialStudent?.name ?: "") }
@@ -710,8 +760,23 @@ fun StudentFormDialog(
     var examNumber by remember(initialStudent) { mutableStateOf(initialStudent?.examNumber ?: "") }
     var examRoom by remember(initialStudent) { mutableStateOf(initialStudent?.examRoom ?: "") }
     var linkedEmail by remember(initialStudent) { mutableStateOf(initialStudent?.linkedEmail ?: "") }
+    var photoUrl by remember(initialStudent) { mutableStateOf(initialStudent?.photoUrl.orEmpty()) }
     val alreadyClaimed = !initialStudent?.linkedUid.isNullOrBlank()
     var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val encoded = QrAndGeoUtils.encodeLogoDataUrl(context, uri)
+            if (encoded != null) {
+                photoUrl = encoded
+                errorMsg = null
+            } else {
+                errorMsg = "Foto terlalu besar atau tidak valid. Gunakan gambar JPG/PNG/WebP yang lebih kecil."
+            }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -726,6 +791,70 @@ fun StudentFormDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.verticalScroll(rememberScrollState())
             ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(12.dp)
+                    ) {
+                        StudentAvatarView(
+                            photoUrl = photoUrl,
+                            name = name.ifBlank { initialStudent?.name ?: "S" },
+                            sizeDp = 56.dp,
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            borderColor = MaterialTheme.colorScheme.primaryContainer
+                        )
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = "Foto Profil Siswa",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        photoPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("admin_pick_student_photo_button")
+                                ) {
+                                    Text(if (photoUrl.isBlank()) "Pilih Foto" else "Ganti")
+                                }
+                                if (photoUrl.isNotBlank()) {
+                                    TextButton(
+                                        onClick = { photoUrl = ""; errorMsg = null },
+                                        modifier = Modifier.testTag("admin_remove_student_photo_button")
+                                    ) {
+                                        Text("Hapus")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = if (photoUrl.startsWith("data:")) "" else photoUrl,
+                    onValueChange = { photoUrl = it.trim().take(200); errorMsg = null },
+                    label = { Text("URL Foto Profil (https://, opsional)") },
+                    placeholder = {
+                        Text(
+                            if (photoUrl.startsWith("data:")) "Foto tersimpan dari galeri"
+                            else "https://sekolah.sch.id/foto-siswa.jpg"
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("student_photo_url_input")
+                )
                 OutlinedTextField(
                     value = nis,
                     onValueChange = { nis = it; errorMsg = null },
@@ -834,6 +963,7 @@ fun StudentFormDialog(
                     val cleanExamRoom = examRoom.trim().ifBlank { null }
                     val cleanExamNumber = examNumber.trim().ifBlank { null }
                     val cleanEmailRaw = linkedEmail.trim().lowercase()
+                    val cleanPhoto = photoUrl.trim()
                     when {
                         cleanNis.isEmpty() -> errorMsg = "NIPD / NIS wajib diisi."
                         cleanName.length < 2 -> errorMsg = "Nama siswa minimal 2 karakter."
@@ -841,6 +971,8 @@ fun StudentFormDialog(
                         cleanQr.length < 3 -> errorMsg = "Kode QR minimal 3 karakter."
                         !alreadyClaimed && cleanEmailRaw.isNotEmpty() && !cleanEmailRaw.contains("@") ->
                             errorMsg = "Format email Google siswa tidak valid."
+                        cleanPhoto.isNotEmpty() && !cleanPhoto.startsWith("data:") && !cleanPhoto.startsWith("https://") ->
+                            errorMsg = "URL foto profil harus diawali https://"
                         else -> onSave(
                             cleanNis,
                             cleanNisn,
@@ -849,7 +981,8 @@ fun StudentFormDialog(
                             cleanQr,
                             cleanExamRoom,
                             cleanExamNumber,
-                            if (alreadyClaimed) null else cleanEmailRaw
+                            if (alreadyClaimed) null else cleanEmailRaw,
+                            cleanPhoto
                         )
                     }
                 },

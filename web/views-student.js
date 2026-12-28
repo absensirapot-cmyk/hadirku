@@ -7,7 +7,7 @@ import {
   VerificationPills,
   html
 } from "./components.js";
-import { downloadPrintableQrCard, effectiveQr, initials, parseDepartments, safeLogoSrc } from "./qr-csv.js";
+import { compressLogoFile, downloadPrintableQrCard, effectiveQr, initials, parseDepartments, safeLogoSrc } from "./qr-csv.js";
 import { ExamCardContent } from "./views-exam.js";
 
 export function StudentPortal({
@@ -211,12 +211,16 @@ export function StudentPortal({
         </div>
         <div className="hero">
           <div className="hero-left">
-            ${(safeFoundation || safeLogo) && html`
-              <div className="hero-logos">
-                ${safeLogo && html`<${SchoolLogo} logoDataUrl=${safeLogo} schoolName=${sName} size=${52} rounded=${13} />`}
-                ${safeFoundation && html`<${SchoolLogo} logoDataUrl=${safeFoundation} schoolName="Yayasan" size=${52} rounded=${13} />`}
-              </div>
-            `}
+            ${safeLogoSrc(student.photoUrl)
+              ? html`<img src=${safeLogoSrc(student.photoUrl)} alt=${student.name} style=${{ width: 56, height: 56, borderRadius: "50%", objectFit: "cover", border: "2px solid rgba(255,255,255,0.85)", flexShrink: 0 }} />`
+              : (safeFoundation || safeLogo)
+              ? html`
+                <div className="hero-logos">
+                  ${safeLogo && html`<${SchoolLogo} logoDataUrl=${safeLogo} schoolName=${sName} size=${52} rounded=${13} />`}
+                  ${safeFoundation && html`<${SchoolLogo} logoDataUrl=${safeFoundation} schoolName="Yayasan" size=${52} rounded=${13} />`}
+                </div>
+              `
+              : html`<div className="avatar" style=${{ width: 56, height: 56, fontSize: 18, background: "rgba(255,255,255,0.22)", color: "#fff", border: "2px solid rgba(255,255,255,0.65)", flexShrink: 0 }}>${initials(student.name)}</div>`}
             <div style=${{ minWidth: 0 }}>
               <span className="hero-badge">AKUN SISWA • ${ws.schoolCode || "AKTIF"}</span>
               <h1>${student.name}</h1>
@@ -277,7 +281,9 @@ function StudentProfileForm({ student, userEmail, schoolName, busy, onSaveProfil
   const [parentPhone, setParentPhone] = useState(student.parentPhone || "");
   const [address, setAddress] = useState(student.address || "");
   const [bio, setBio] = useState(student.bio || "");
+  const [photoUrl, setPhotoUrl] = useState(student.photoUrl || "");
   const [err, setErr] = useState("");
+  const safePhoto = safeLogoSrc(photoUrl);
 
   useEffect(() => {
     setName(student.name || "");
@@ -285,32 +291,64 @@ function StudentProfileForm({ student, userEmail, schoolName, busy, onSaveProfil
     setParentPhone(student.parentPhone || "");
     setAddress(student.address || "");
     setBio(student.bio || "");
-  }, [student.id, student.name, student.phone, student.parentPhone, student.address, student.bio]);
+    setPhotoUrl(student.photoUrl || "");
+  }, [student.id, student.name, student.phone, student.parentPhone, student.address, student.bio, student.photoUrl]);
 
   return html`
     <div>
       <div className="page-header">
         <div>
           <h2>Profil Siswa</h2>
-          <p>Perbarui data kontak & biodata kamu. NIPD, NISN, dan kelas dikelola Admin.</p>
+          <p>Perbarui foto profil, kontak & biodata kamu. NIPD, NISN, dan kelas dikelola Admin.</p>
         </div>
       </div>
 
       <div className="card soft-primary" style=${{ maxWidth: 620 }}>
-        <div style=${{ display: "flex", alignItems: "center", gap: 14 }}>
-          <div className="avatar" style=${{ width: 52, height: 52, fontSize: 18, background: "var(--primary)", color: "#fff" }}>
-            ${initials(student.name)}
-          </div>
-          <div>
+        <div style=${{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+          ${safePhoto
+            ? html`<img src=${safePhoto} alt=${student.name} style=${{ width: 68, height: 68, borderRadius: "50%", objectFit: "cover", border: "2px solid var(--primary)", flexShrink: 0 }} />`
+            : html`<div className="avatar" style=${{ width: 68, height: 68, fontSize: 22, background: "var(--primary)", color: "#fff", flexShrink: 0 }}>${initials(student.name)}</div>`}
+          <div style=${{ flex: 1, minWidth: 180 }}>
             <strong style=${{ fontSize: 16 }}>${student.name}</strong>
             <div className="muted" style=${{ fontSize: 13 }}>${student.className} • ${schoolName}</div>
             <div className="mono" style=${{ fontSize: 12 }}>NIPD ${student.nis}${student.nisn ? ` • NISN ${student.nisn}` : ""}</div>
             <div className="mono muted" style=${{ fontSize: 11 }}>Google: ${userEmail || student.linkedEmail || ""}</div>
+            <div className="btn-row" style=${{ marginTop: 8 }}>
+              <label className="btn sm" style=${{ cursor: "pointer" }}>
+                ${photoUrl ? "Ganti Foto" : "Pilih Foto"}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  hidden
+                  onChange=${async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    try {
+                      const dataUrl = await compressLogoFile(file, 224);
+                      setPhotoUrl(dataUrl);
+                      setErr("");
+                    } catch (ex) {
+                      setErr(ex?.message || "Gagal memproses foto profil.");
+                    }
+                  }}
+                />
+              </label>
+              ${photoUrl && html`<button type="button" className="btn sm outline" onClick=${() => setPhotoUrl("")}>Hapus Foto</button>`}
+            </div>
           </div>
         </div>
       </div>
 
       <div className="card" style=${{ maxWidth: 620 }}>
+        <div className="field">
+          <label>Atau URL Foto Profil (https://, opsional)</label>
+          <input
+            value=${photoUrl.startsWith("data:") ? "" : photoUrl}
+            onInput=${(e) => { setPhotoUrl(e.target.value.trim()); setErr(""); }}
+            placeholder=${photoUrl.startsWith("data:") ? "Foto tersimpan dari galeri/file" : "https://sekolah.sch.id/foto-kamu.jpg"}
+          />
+        </div>
         <div className="field"><label>Nama Lengkap</label><input value=${name} onInput=${(e) => setName(e.target.value)} /></div>
         <div className="field"><label>No. HP / WhatsApp Siswa</label><input value=${phone} onInput=${(e) => setPhone(e.target.value)} /></div>
         <div className="field"><label>No. HP Orang Tua / Wali</label><input value=${parentPhone} onInput=${(e) => setParentPhone(e.target.value)} /></div>
@@ -322,8 +360,11 @@ function StudentProfileForm({ student, userEmail, schoolName, busy, onSaveProfil
           disabled=${busy}
           onClick=${() => {
             if (name.trim().length < 2) return setErr("Nama lengkap minimal 2 karakter.");
+            if (photoUrl && !photoUrl.startsWith("data:") && !/^https:\/\/[^\s"'<>]+$/.test(photoUrl)) {
+              return setErr("URL foto profil harus diawali https://");
+            }
             setErr("");
-            onSaveProfile({ name, phone, parentPhone, address, bio });
+            onSaveProfile({ name, phone, parentPhone, address, bio, photoUrl });
           }}
         >${busy ? "Menyimpan..." : "Simpan Profil"}</button>
 

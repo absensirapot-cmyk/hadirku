@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -89,6 +90,7 @@ import com.example.ui.components.BannerImageView
 import com.example.ui.components.ExamCardBody
 import com.example.ui.components.SchoolLogoView
 import com.example.ui.components.StatusBadge
+import com.example.ui.components.StudentAvatarView
 import com.example.ui.components.VerificationSummaryRow
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.util.QrAndGeoUtils
@@ -165,11 +167,19 @@ fun StudentHomeTab(
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 18.dp)
+                        .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 18.dp)
                 ) {
+                    StudentAvatarView(
+                        photoUrl = student.photoUrl,
+                        name = student.name,
+                        sizeDp = 52.dp,
+                        containerColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.2f),
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        borderColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f)
+                    )
                     Column(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.weight(1f)
@@ -842,19 +852,36 @@ fun StudentProfileTab(
         phone: String?,
         parentPhone: String?,
         address: String?,
-        bio: String?
+        bio: String?,
+        photoUrl: String?
     ) -> Unit,
     onLeaveSchool: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var name by remember(student.id, student.name) { mutableStateOf(student.name) }
     var phone by remember(student.id, student.phone) { mutableStateOf(student.phone.orEmpty()) }
     var parentPhone by remember(student.id, student.parentPhone) { mutableStateOf(student.parentPhone.orEmpty()) }
     var address by remember(student.id, student.address) { mutableStateOf(student.address.orEmpty()) }
     var bio by remember(student.id, student.bio) { mutableStateOf(student.bio.orEmpty()) }
+    var photoUrl by remember(student.id, student.photoUrl) { mutableStateOf(student.photoUrl.orEmpty()) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var confirmLeave by remember { mutableStateOf(false) }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val encoded = QrAndGeoUtils.encodeLogoDataUrl(context, uri)
+            if (encoded != null) {
+                photoUrl = encoded
+                errorMsg = null
+            } else {
+                errorMsg = "Foto terlalu besar atau tidak valid. Gunakan gambar JPG/PNG/WebP yang lebih kecil."
+            }
+        }
+    }
 
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -868,7 +895,7 @@ fun StudentProfileTab(
             style = MaterialTheme.typography.headlineMedium
         )
         Text(
-            text = "Perbarui informasi kontak & biodata kamu. NIPD, NISN, dan kelas dikelola oleh Admin.",
+            text = "Perbarui foto profil, informasi kontak & biodata kamu. NIPD, NISN, dan kelas dikelola oleh Admin.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -884,19 +911,14 @@ fun StudentProfileTab(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.padding(16.dp)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
-                ) {
-                    Text(
-                        text = QrAndGeoUtils.initials(student.name),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                }
+                StudentAvatarView(
+                    photoUrl = photoUrl,
+                    name = name.ifBlank { student.name },
+                    sizeDp = 64.dp,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    borderColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f)
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = student.name,
@@ -923,6 +945,27 @@ fun StudentProfileTab(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                photoPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            modifier = Modifier.testTag("student_pick_photo_button")
+                        ) {
+                            Text(if (photoUrl.isBlank()) "Pilih Foto" else "Ganti Foto")
+                        }
+                        if (photoUrl.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = { photoUrl = ""; errorMsg = null },
+                                modifier = Modifier.testTag("student_remove_photo_button")
+                            ) {
+                                Text("Hapus")
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -956,6 +999,23 @@ fun StudentProfileTab(
         }
 
         // Editable profile fields
+        OutlinedTextField(
+            value = if (photoUrl.startsWith("data:")) "" else photoUrl,
+            onValueChange = { photoUrl = it.trim().take(200); errorMsg = null },
+            label = { Text("URL Foto Profil (https://, opsional)") },
+            placeholder = {
+                Text(
+                    if (photoUrl.startsWith("data:")) "Foto tersimpan dari galeri"
+                    else "https://sekolah.sch.id/foto-kamu.jpg"
+                )
+            },
+            leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("student_profile_photo_url_input")
+        )
         OutlinedTextField(
             value = name,
             onValueChange = { name = it.take(100); errorMsg = null },
@@ -1023,15 +1083,18 @@ fun StudentProfileTab(
         Button(
             onClick = {
                 val cleanName = name.trim()
-                if (cleanName.length < 2) {
-                    errorMsg = "Nama lengkap minimal 2 karakter."
-                } else {
-                    onSaveProfile(
+                val cleanPhoto = photoUrl.trim()
+                when {
+                    cleanName.length < 2 -> errorMsg = "Nama lengkap minimal 2 karakter."
+                    cleanPhoto.isNotEmpty() && !cleanPhoto.startsWith("data:") && !cleanPhoto.startsWith("https://") ->
+                        errorMsg = "URL foto profil harus diawali https://"
+                    else -> onSaveProfile(
                         cleanName,
                         phone.trim().ifBlank { null },
                         parentPhone.trim().ifBlank { null },
                         address.trim().ifBlank { null },
-                        bio.trim().ifBlank { null }
+                        bio.trim().ifBlank { null },
+                        cleanPhoto
                     )
                 }
             },

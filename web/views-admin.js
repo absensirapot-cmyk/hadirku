@@ -634,18 +634,16 @@ export function AdminView({
 
             <div className="table-wrap">
               <table>
-                <thead><tr><th>NIPD</th><th>NISN</th><th>Nama</th><th>Kelas</th><th>Akun</th><th>Aksi</th></tr></thead>
+                <thead><tr><th>Siswa & Akun</th><th>Kelas</th><th>NIPD / NISN</th><th>Aksi</th></tr></thead>
                 <tbody>
                   ${filteredStudents.map((s) => html`
                     <tr key=${s.id}>
-                      <td className="mono">${s.nis}</td>
-                      <td className="mono">${s.nisn || "-"}</td>
                       <td>
-                        <div style=${{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <div style=${{ display: "flex", alignItems: "flex-start", gap: 10, minWidth: 210 }}>
                           ${safeLogoSrc(s.photoUrl)
-                            ? html`<img src=${safeLogoSrc(s.photoUrl)} alt=${s.name} style=${{ width: 34, height: 34, borderRadius: "50%", objectFit: "cover", border: "1px solid var(--border)", flexShrink: 0 }} />`
-                            : html`<div className="avatar" style=${{ width: 34, height: 34, fontSize: 12, flexShrink: 0 }}>${initials(s.name)}</div>`}
-                          <div style=${{ minWidth: 0 }}>
+                            ? html`<img src=${safeLogoSrc(s.photoUrl)} alt=${s.name} style=${{ width: 38, height: 38, borderRadius: "50%", objectFit: "cover", border: "1px solid var(--border)", flexShrink: 0, marginTop: 2 }} />`
+                            : html`<div className="avatar" style=${{ width: 38, height: 38, fontSize: 12, flexShrink: 0, marginTop: 2 }}>${initials(s.name)}</div>`}
+                          <div style=${{ minWidth: 0, flex: 1 }}>
                             <strong>${s.name}</strong>
                             ${s.faceEnrolled && html` <span className="pill ok">Wajah</span>`}
                             ${(s.examNumber || s.examRoom) && html`
@@ -653,29 +651,33 @@ export function AdminView({
                                 ${s.examNumber ? `No. ${s.examNumber}` : ""}${s.examNumber && s.examRoom ? " • " : ""}${s.examRoom || ""}
                               </div>
                             `}
+                            <div style=${{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 6 }}>
+                              ${s.linkedUid
+                                ? html`<span className="pill ok" title="Akun Google sudah tertaut">${s.linkedEmail || "Tertaut"}</span>`
+                                : s.linkedEmail
+                                ? html`<span className="badge TERLAMBAT" title="Siap auto-login saat siswa masuk dengan email ini">Siap: ${s.linkedEmail}</span>`
+                                : html`<span className="muted" style=${{ fontSize: 11 }}>Akun belum diatur</span>`}
+                              <button className="btn sm" onClick=${() => setAccountModal(s)}>Atur Akun</button>
+                            </div>
                           </div>
                         </div>
                       </td>
                       <td>${s.className}</td>
-                      <td>
-                        ${s.linkedUid
-                          ? html`<span className="pill ok" title="Akun Google sudah tertaut">${s.linkedEmail || "Tertaut"}</span>`
-                          : s.linkedEmail
-                          ? html`<span className="badge TERLAMBAT" title="Siap auto-login saat siswa masuk dengan email ini">Siap: ${s.linkedEmail}</span>`
-                          : html`<span className="muted">Belum</span>`}
+                      <td className="mono">
+                        <div>${s.nis}</div>
+                        ${s.nisn && html`<div className="muted" style=${{ fontSize: 11 }}>NISN: ${s.nisn}</div>`}
                       </td>
                       <td>
                         <div className="btn-row">
-                          <button className="btn sm" onClick=${() => setAccountModal(s)}>Atur Akun</button>
                           <button className="btn sm soft" onClick=${() => onShowQr(s)}>QR</button>
                           ${onShowExamCard && html`<button className="btn sm outline" onClick=${() => onShowExamCard(s, "Semua")}>Kartu Ujian</button>`}
-                          <button className="btn sm outline" onClick=${() => setStuModal({ existing: s })}>Ubah</button>
+                          <button className="btn sm outline" onClick=${() => setStuModal({ existing: s })}>Ubah / Foto</button>
                           <button className="btn sm danger" onClick=${() => onDeleteStudent(s)}>Hapus</button>
                         </div>
                       </td>
                     </tr>
                   `)}
-                  ${!filteredStudents.length && html`<tr><td colSpan="6" className="muted">Tidak ada data siswa.</td></tr>`}
+                  ${!filteredStudents.length && html`<tr><td colSpan="4" className="muted">Tidak ada data siswa.</td></tr>`}
                 </tbody>
               </table>
             </div>

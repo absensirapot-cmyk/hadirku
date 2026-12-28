@@ -6,6 +6,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -1424,110 +1425,144 @@ private fun AdminStudentsSection(
                         .fillMaxWidth()
                         .clickable { qrPreview = s }
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.padding(12.dp)
                     ) {
-                        StudentAvatarView(
-                            photoUrl = s.photoUrl,
-                            name = s.name,
-                            sizeDp = 40.dp
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = s.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            StudentAvatarView(
+                                photoUrl = s.photoUrl,
+                                name = s.name,
+                                sizeDp = 44.dp
                             )
-                            Text(
-                                text = s.className,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = buildString {
-                                    append("NIPD ${s.nis}")
-                                    if (!s.nisn.isNullOrBlank()) append(" • NISN ${s.nisn}")
-                                },
-                                fontFamily = JetBrainsMonoFontFamily,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (!s.examNumber.isNullOrBlank() || !s.examRoom.isNullOrBlank()) {
-                                Text(
-                                    text = buildString {
-                                        if (!s.examNumber.isNullOrBlank()) append("No. ${s.examNumber}")
-                                        if (!s.examNumber.isNullOrBlank() && !s.examRoom.isNullOrBlank()) append(" • ")
-                                        if (!s.examRoom.isNullOrBlank()) append(s.examRoom)
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (!s.linkedEmail.isNullOrBlank()) {
-                                val linkedLabel = if (s.linkedUid.isNullOrBlank()) {
-                                    "Siap auto-login: ${s.linkedEmail}"
-                                } else {
-                                    "Akun tertaut: ${s.linkedEmail}"
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = s.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (s.faceEnrolled) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Face,
+                                            contentDescription = "Wajah terdaftar",
+                                            tint = MaterialTheme.colorScheme.tertiary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
                                 Text(
-                                    text = linkedLabel,
+                                    text = s.className,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = buildString {
+                                        append("NIPD ${s.nis}")
+                                        if (!s.nisn.isNullOrBlank()) append(" • NISN ${s.nisn}")
+                                    },
+                                    fontFamily = JetBrainsMonoFontFamily,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (s.linkedUid.isNullOrBlank()) {
-                                        MaterialTheme.colorScheme.secondary
-                                    } else {
-                                        MaterialTheme.colorScheme.tertiary
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (!s.examNumber.isNullOrBlank() || !s.examRoom.isNullOrBlank()) {
+                                    Text(
+                                        text = buildString {
+                                            if (!s.examNumber.isNullOrBlank()) append("No. ${s.examNumber}")
+                                            if (!s.examNumber.isNullOrBlank() && !s.examRoom.isNullOrBlank()) append(" • ")
+                                            if (!s.examRoom.isNullOrBlank()) append(s.examRoom)
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                val accountLabel = when {
+                                    !s.linkedUid.isNullOrBlank() -> "Akun tertaut: ${s.linkedEmail.orEmpty().ifBlank { "Google" }}"
+                                    !s.linkedEmail.isNullOrBlank() -> "Siap auto-login: ${s.linkedEmail}"
+                                    else -> "Akun siswa belum diatur"
+                                }
+                                Text(
+                                    text = accountLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = when {
+                                        !s.linkedUid.isNullOrBlank() -> MaterialTheme.colorScheme.tertiary
+                                        !s.linkedEmail.isNullOrBlank() -> MaterialTheme.colorScheme.secondary
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
                                     },
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
-                        IconButton(
-                            onClick = { accountTarget = s },
-                            modifier = Modifier.testTag("student_manage_account_${s.nis}")
+                        androidx.compose.material3.HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ManageAccounts,
-                                contentDescription = "Atur akun siswa",
-                                tint = when {
-                                    !s.linkedUid.isNullOrBlank() -> MaterialTheme.colorScheme.tertiary
-                                    !s.linkedEmail.isNullOrBlank() -> MaterialTheme.colorScheme.secondary
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        if (s.faceEnrolled) {
-                            Icon(
-                                imageVector = Icons.Rounded.Face,
-                                contentDescription = "Wajah terdaftar",
-                                tint = MaterialTheme.colorScheme.tertiary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        IconButton(onClick = { examCardPreview = s }) {
-                            Icon(
-                                imageVector = Icons.Rounded.CreditCard,
-                                contentDescription = stringResource(R.string.cd_exam_card),
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
-                        IconButton(onClick = { qrPreview = s }) {
-                            Icon(Icons.Rounded.QrCode2, contentDescription = stringResource(R.string.cd_qr_code), tint = MaterialTheme.colorScheme.primary)
-                        }
-                        IconButton(onClick = { editing = s; showForm = true }) {
-                            Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.cd_edit_student), modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(onClick = { deleteTarget = s }) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = stringResource(R.string.cd_delete_student), tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                            androidx.compose.material3.FilledTonalButton(
+                                onClick = { accountTarget = s },
+                                modifier = Modifier.testTag("student_manage_account_${s.nis}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ManageAccounts,
+                                    contentDescription = "Atur akun siswa",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Atur Akun")
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { examCardPreview = s }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CreditCard,
+                                        contentDescription = stringResource(R.string.cd_exam_card),
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                IconButton(onClick = { qrPreview = s }) {
+                                    Icon(
+                                        Icons.Rounded.QrCode2,
+                                        contentDescription = stringResource(R.string.cd_qr_code),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                IconButton(onClick = { editing = s; showForm = true }) {
+                                    Icon(
+                                        Icons.Rounded.Edit,
+                                        contentDescription = stringResource(R.string.cd_edit_student),
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                                IconButton(onClick = { deleteTarget = s }) {
+                                    Icon(
+                                        Icons.Rounded.DeleteOutline,
+                                        contentDescription = stringResource(R.string.cd_delete_student),
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

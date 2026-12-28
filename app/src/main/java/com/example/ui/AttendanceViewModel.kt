@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -102,13 +103,19 @@ class AttendanceViewModel(
                 )
             )
 
-    private val ownerIdFlow = activeWorkspace
-        .map { it.ownerId }
-        .distinctUntilChanged()
+    private val workspaceRefreshEpoch = MutableStateFlow(0)
 
-    private val workspaceKeyFlow = activeWorkspace
-        .map { Triple(it.ownerId, it.isStudentPortal, it.studentId) }
+    private val ownerIdFlow = combine(activeWorkspace, workspaceRefreshEpoch) { ws, epoch ->
+        ws.ownerId to epoch
+    }
         .distinctUntilChanged()
+        .map { it.first }
+
+    private val workspaceKeyFlow = combine(activeWorkspace, workspaceRefreshEpoch) { ws, epoch ->
+        Pair(Triple(ws.ownerId, ws.isStudentPortal, ws.studentId), epoch)
+    }
+        .distinctUntilChanged()
+        .map { it.first }
 
     val settingsState: StateFlow<UiState<SchoolSettings>> =
         ownerIdFlow.flatMapLatest { ownerId ->
@@ -382,6 +389,7 @@ class AttendanceViewModel(
                             _selectedHomeroomClass.value = cls
                         }
                         _appMode.value = if (profile.parsedTitle.isAdmin) AppMode.ADMIN else AppMode.WALAS
+                        workspaceRefreshEpoch.value += 1
                         _events.tryEmit("Terhubung otomatis sebagai ${profile.parsedTitle.label}: ${profile.officerName}")
                         onResult(true)
                     } else {

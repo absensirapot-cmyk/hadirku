@@ -39,7 +39,15 @@ export function StudentPortal({
   const bannerNote = (cfg.homeBannerNote || "").trim();
   if (!student) {
     const isLoading = studentStatus === "loading";
-    return html`
+    const tabTitle =
+      tab === "qr"
+        ? "Kartu QR Saya"
+        : tab === "exam"
+        ? "Kartu Ujian Saya"
+        : tab === "profile"
+        ? "Profil Akun Siswa"
+        : "Beranda Siswa";
+    const statusBox = html`
       <div className="card">
         <h3>${isLoading ? "Memuat profil siswa..." : "Profil siswa belum bisa dimuat"}</h3>
         <p className="muted">
@@ -48,9 +56,28 @@ export function StudentPortal({
             : (studentError || "Tautan akun mungkin direset oleh Admin, dipindahkan ke siswa lain, atau data siswa telah dihapus.")}
         </p>
         <div className="btn-row">
-          ${onRetryJoin && html`<button className="btn sm" disabled=${busy} onClick=${onRetryJoin}>Coba Muat Ulang</button>`}
+          ${onRetryJoin && html`<button className="btn sm" disabled=${busy} onClick=${onRetryJoin}>${isLoading ? "Muat Ulang" : "Coba Muat Ulang"}</button>`}
           <button className="btn outline sm" disabled=${busy} onClick=${onLeaveSchool}>Keluar dari Sekolah</button>
+          ${onSignOut && tab === "profile" && html`<button className="btn danger sm" disabled=${busy} onClick=${onSignOut}>Keluar Akun</button>`}
         </div>
+      </div>
+    `;
+    return html`
+      <div>
+        <div className="page-header">
+          <div>
+            <h2>${tabTitle}</h2>
+            <p>${sName}${ws.assignedClass ? ` • ${ws.assignedClass}` : ""}</p>
+          </div>
+        </div>
+        ${tab === "profile" && html`
+          <div className="card soft-primary" style=${{ marginBottom: 14 }}>
+            <strong style=${{ display: "block", fontSize: 16 }}>${ws.officerName || "Siswa"}</strong>
+            <div className="muted" style=${{ fontSize: 13 }}>${userEmail || "-"}</div>
+            <div className="mono muted" style=${{ fontSize: 12, marginTop: 4 }}>Kode Sekolah: ${ws.schoolCode || "-"}</div>
+          </div>
+        `}
+        ${statusBox}
       </div>
     `;
   }

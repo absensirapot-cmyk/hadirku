@@ -276,8 +276,17 @@ export function subscribeWorkspace(ws, handlers) {
   unsubs.push(
     onSnapshot(
       doc(dbInstance, "users", ws.ownerId, "settings", "school"),
-      (snap) => handlers.onSettings(snap.exists() ? { ...DEFAULT_SETTINGS, ...snap.data() } : { ...DEFAULT_SETTINGS }),
-      () => {}
+      (snap) => {
+        if (snap.exists()) {
+          handlers.onSettings({ ...DEFAULT_SETTINGS, ...snap.data() });
+        } else {
+          handlers.onSettings({ ...DEFAULT_SETTINGS });
+        }
+      },
+      (err) => {
+        console.warn("settings err", err);
+        handlers.onSettingsError?.(err);
+      }
     )
   );
 
@@ -1307,11 +1316,70 @@ export async function autoJoinByEmail(user, forceManual = false) {
       role: "STUDENT",
       title: "SISWA",
       name: stuName,
+      ownerId: inv.ownerId,
+      studentId: inv.studentId,
+      schoolCode,
       schoolName: inv.schoolName || "Sekolah"
     };
   }
 
   return null;
+}
+
+export async function fetchStudentWorkspaceData(ownerId, studentId) {
+  let settings = null;
+  let settingsError = null;
+  try {
+    const sSnap = await getDoc(doc(dbInstance, "users", ownerId, "settings", "school"));
+    if (sSnap.exists()) settings = { ...DEFAULT_SETTINGS, ...sSnap.data() };
+  } catch (err) {
+    console.warn("fetchStudent settings err", err);
+    settingsError = err;
+  }
+
+  if (!studentId) {
+    return {
+      student: null,
+      status: "missing",
+      error: "ID siswa belum tertaut pada akun ini.",
+      settings,
+      settingsError
+    };
+  }
+
+  try {
+    const stuSnap = await getDoc(doc(dbInstance, "users", ownerId, "students", studentId));
+    if (stuSnap.exists()) {
+      return {
+        student: { id: stuSnap.id, ...stuSnap.data() },
+        status: "ready",
+        error: "",
+        settings,
+        settingsError
+      };
+    }
+    return {
+      student: null,
+      status: "missing",
+      error: "Data siswa tidak ditemukan di sekolah ini. Hubungi Admin untuk memeriksa data siswa.",
+      settings,
+      settingsError
+    };
+  } catch (err) {
+    console.warn("fetchStudent err", err);
+    const code = err?.code || "";
+    const msg =
+      code === "permission-denied"
+        ? "Akses profil siswa ditolak oleh aturan database. Minta Admin klik Sinkron Akun Email lalu muat ulang."
+        : err?.message || "Gagal memuat profil siswa.";
+    return {
+      student: null,
+      status: "error",
+      error: code && code !== "permission-denied" ? `${msg} (${code})` : msg,
+      settings,
+      settingsError
+    };
+  }
 }
 
 export async function joinAsOfficer(user, rawCode) {

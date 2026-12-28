@@ -16,6 +16,7 @@ import {
   deleteAttendanceRecordsBatch,
   deleteEntity,
   deleteOfficer,
+  fetchStudentWorkspaceData,
   importStudentsBatch,
   importTeachersBatch,
   initFirebaseServices,
@@ -87,9 +88,11 @@ function App() {
   const [examCardTarget, setExamCardTarget] = useState(null);
   const [toastMsg, setToastMsg] = useState("");
   const [checkingRole, setCheckingRole] = useState(false);
+  const [workspaceRefresh, setWorkspaceRefresh] = useState(0);
   const autoJoinTriedUid = useRef("");
   const autoJoinInFlight = useRef(false);
   const selfHealKeyRef = useRef("");
+  const lastStudentKeyRef = useRef("");
   const [locationState, setLocationState] = useState({
     lat: null,
     lon: null,
@@ -139,6 +142,8 @@ function App() {
       autoJoinTriedUid.current = "";
       autoJoinInFlight.current = false;
       selfHealKeyRef.current = "";
+      lastStudentKeyRef.current = "";
+      setWorkspaceRefresh(0);
       setCheckingRole(Boolean(u));
       setTab("home");
     });
@@ -164,6 +169,10 @@ function App() {
           Promise.race([autoJoinByEmail(user, false), timeoutPromise])
             .then((res) => {
               if (res) {
+                if (res.schoolName && res.schoolName !== "Sekolah") {
+                  setSettings((prev) => (settingsLoaded ? prev : { ...prev, schoolName: res.schoolName }));
+                }
+                setWorkspaceRefresh((n) => n + 1);
                 notify(`Terhubung otomatis sebagai ${TITLE_LABELS[res.title] || res.title} di ${res.schoolName}.`);
               }
             })
@@ -189,9 +198,28 @@ function App() {
 
   const ws = useMemo(() => computeWorkspace(user, profile), [user, profile]);
 
+  const hydrateStudentWorkspace = async (ownerId, studentId, fallbackSchoolName = "") => {
+    if (!ownerId) return null;
+    if (fallbackSchoolName && fallbackSchoolName !== "Sekolah") {
+      setSettings((prev) => (settingsLoaded ? prev : { ...prev, schoolName: fallbackSchoolName }));
+    }
+    const fetched = await fetchStudentWorkspaceData(ownerId, studentId);
+    if (fetched.settings) {
+      setSettings(fetched.settings);
+      setSettingsLoaded(true);
+    }
+    setOwnStudent(fetched.student);
+    setOwnStudentStatus(fetched.status);
+    setOwnStudentError(fetched.error || "");
+    setWorkspaceRefresh((n) => n + 1);
+    return fetched;
+  };
+
   useEffect(() => {
     if (!configReady || !user || !ws.ownerId) return;
-    if (ws.isStudentPortal) {
+    const studentKey = ws.isStudentPortal ? `${ws.ownerId}_${ws.studentId || ""}` : "";
+    if (ws.isStudentPortal && lastStudentKeyRef.current !== studentKey) {
+      lastStudentKeyRef.current = studentKey;
       setOwnStudentStatus("loading");
       setOwnStudentError("");
     }
@@ -199,6 +227,13 @@ function App() {
       onSettings: (nextSettings) => {
         setSettings(nextSettings);
         setSettingsLoaded(true);
+      },
+      onSettingsError: (err) => {
+        if (ws.isStudentPortal && err?.code === "permission-denied") {
+          setOwnStudentError((prev) =>
+            prev || "Akses data sekolah ditolak. Coba tekan Coba Muat Ulang atau minta Admin klik Sinkron Akun Email."
+          );
+        }
       },
       onStudents: setStudents,
       onTeachers: setTeachers,
@@ -213,7 +248,7 @@ function App() {
       },
       onOwnAttendance: setOwnAttendance
     });
-  }, [configReady, user?.uid, ws.ownerId, ws.isStudentPortal, ws.studentId]);
+  }, [configReady, user?.uid, ws.ownerId, ws.isStudentPortal, ws.studentId, workspaceRefresh]);
 
   useEffect(() => {
     if (!configReady || !user || !ws.isStudentPortal) return;
@@ -222,9 +257,12 @@ function App() {
     if (selfHealKeyRef.current === healKey) return;
     selfHealKeyRef.current = healKey;
     autoJoinByEmail(user, true)
-      .then((res) => {
-        if (res) {
+      .then(async (res) => {
+        if (res && res.role === "STUDENT") {
+          await hydrateStudentWorkspace(res.ownerId || ws.ownerId, res.studentId || ws.studentId, res.schoolName);
           notify(`Tautan akun ${res.name} diperbarui otomatis.`);
+        } else if (res) {
+          setWorkspaceRefresh((n) => n + 1);
         }
       })
       .catch((err) => {
@@ -504,7 +542,7 @@ function App() {
             onSaveProfile=${(fields) => runBusy(() => updateOwnStudentProfile(ws, fields), "Profil berhasil diperbarui.")}
             onLeaveSchool=${() => runBusy(async () => { setAutoJoinDismissed(user.uid, true); await leaveSchool(user, ws); }, "Berhasil keluar dari sekolah.")}
             onRetryJoin=${() => runBusy(async () => {
-              selfHealKeyRef.current = "";
+              selfHealKeyRef.current = `${user.uid}_${ws.ownerId}_${ws.studentId || ""}`;
               setOwnStudentStatus("loading");
               setOwnStudentError("");
               setAutoJoinDismissed(user.uid, false);
@@ -514,6 +552,18 @@ function App() {
                 setOwnStudentStatus("missing");
                 setOwnStudentError(msg);
                 throw new Error(msg);
+              }
+              if (res.role === "STUDENT") {
+                const fetched = await hydrateStudentWorkspace(
+                  res.ownerId || ws.ownerId,
+                  res.studentId || ws.studentId,
+                  res.schoolName
+                );
+                if (fetched && fetched.status !== "ready") {
+                  throw new Error(fetched.error || "Profil siswa belum bisa dimuat.");
+                }
+              } else {
+                setWorkspaceRefresh((n) => n + 1);
               }
               return res;
             }, (res) => `Profil ${res.name} berhasil dimuat ulang.`)}

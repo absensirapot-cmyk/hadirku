@@ -1193,3 +1193,155 @@ tr:last-child td { border-bottom: 0; }
   .kiosk-stage { min-height: 300px; }
   .kiosk-reticle { inset: 12% 10%; }
 }
+
+/* Bulk Attendance H/S/I/A Grid */
+.bulk-quick-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--surface-alt);
+  border-radius: 12px;
+  margin-bottom: 10px;
+}
+.bulk-quick-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  margin-right: 4px;
+}
+.bulk-student-list {
+  max-height: 320px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--surface);
+}
+.bulk-student-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: #fff;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.bulk-student-row.selected {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+.bulk-student-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.bulk-student-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.bulk-student-meta {
+  min-width: 0;
+  flex: 1;
+}
+.bulk-student-name {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bulk-student-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.hsia-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.hsia-btn {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0 8px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  background: #fff;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.hsia-btn:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary-dark);
+}
+.hsia-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.hsia-btn.active.HADIR {
+  background: var(--success);
+  border-color: var(--success);
+  color: #fff;
+}
+.hsia-btn.active.SAKIT {
+  background: var(--secondary);
+  border-color: var(--secondary);
+  color: #fff;
+}
+.hsia-btn.active.IZIN {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+.hsia-btn.active.ALPA {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+.bulk-summary-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  margin-top: 8px;
+}
+@media (max-width: 600px) {
+  .bulk-student-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .hsia-group {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+  .hsia-btn {
+    min-height: 44px;
+    width: 100%;
+  }
+}
+

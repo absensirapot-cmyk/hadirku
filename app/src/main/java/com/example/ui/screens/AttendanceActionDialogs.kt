@@ -1,14 +1,17 @@
 package com.example.ui.screens
 
 import android.app.TimePickerDialog
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,8 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.CheckBox
-import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
@@ -47,6 +48,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,6 +59,8 @@ import com.example.R
 import com.example.data.AttendanceRecord
 import com.example.data.AttendanceStatus
 import com.example.data.Student
+import com.example.ui.components.StatusBadge
+import com.example.ui.components.StudentAvatarView
 import com.example.util.QrAndGeoUtils
 import com.example.util.showDateKeyPicker
 import java.util.Locale
@@ -182,6 +187,19 @@ fun EditAttendanceDialog(
     )
 }
 
+private data class HsiaOption(
+    val code: String,
+    val status: AttendanceStatus,
+    val label: String
+)
+
+private val hsiaOptions = listOf(
+    HsiaOption("H", AttendanceStatus.HADIR, "Hadir"),
+    HsiaOption("S", AttendanceStatus.SAKIT, "Sakit"),
+    HsiaOption("I", AttendanceStatus.IZIN, "Izin"),
+    HsiaOption("A", AttendanceStatus.ALPA, "Alpa")
+)
+
 @Composable
 fun BulkManualAttendanceDialog(
     students: List<Student>,
@@ -190,84 +208,94 @@ fun BulkManualAttendanceDialog(
     defaultClass: String? = null,
     records: List<AttendanceRecord> = emptyList(),
     onDismiss: () -> Unit,
-    onSubmit: (targetStudents: List<Student>, dateKey: String, timeText: String, status: AttendanceStatus, notes: String) -> Unit
+    onSubmit: (
+        targetStudents: List<Student>,
+        statusByStudentId: Map<String, AttendanceStatus>,
+        dateKey: String,
+        timeText: String,
+        notes: String,
+        onlyUnchecked: Boolean
+    ) -> Unit
 ) {
     val context = LocalContext.current
-    val availableClasses = remember(students, assignedClass) {
+    val classScopedStudents = remember(students, isAdmin, assignedClass) {
+        if (!isAdmin && !assignedClass.isNullOrBlank()) {
+            students.filter { it.className == assignedClass }
+        } else students
+    }
+    val availableClasses = remember(classScopedStudents, isAdmin, assignedClass) {
         if (!isAdmin && !assignedClass.isNullOrBlank()) {
             listOf(assignedClass)
         } else {
-            students.map { it.className }.filter { it.isNotBlank() }.distinct().sorted()
+            classScopedStudents.map { it.className }.filter { it.isNotBlank() }.distinct().sorted()
         }
     }
 
-    // Scope: 0 = Semua (Admin only), 1 = Per Kelas, 2 = Pilih Siswa
-    val scopeOptions = remember(isAdmin) {
-        if (isAdmin) listOf(0 to "Semua Kelas", 1 to "Per Kelas", 2 to "Pilih Siswa")
-        else listOf(1 to "Sekelas", 2 to "Pilih Per Orang")
-    }
-    var scope by remember(isAdmin, defaultClass) {
-        mutableStateOf(
-            when {
-                !defaultClass.isNullOrBlank() -> 1
-                isAdmin -> 1
-                else -> 1
-            }
-        )
-    }
-    var selectedClass by remember(availableClasses, defaultClass, assignedClass) {
+    var selectedClass by remember(availableClasses, defaultClass, assignedClass, isAdmin) {
         mutableStateOf(
             when {
                 !isAdmin && !assignedClass.isNullOrBlank() -> assignedClass
                 !defaultClass.isNullOrBlank() && availableClasses.contains(defaultClass) -> defaultClass
+                isAdmin -> "ALL"
                 else -> availableClasses.firstOrNull() ?: ""
             }
         )
     }
     var dateKey by remember { mutableStateOf(QrAndGeoUtils.todayDateKey()) }
     var timeText by remember { mutableStateOf(QrAndGeoUtils.currentTimeText()) }
-    var status by remember { mutableStateOf(AttendanceStatus.HADIR) }
     var notes by remember { mutableStateOf("") }
     var search by remember { mutableStateOf("") }
-    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var onlyUnchecked by remember { mutableStateOf(true) }
-
-    val classScopedStudents = remember(students, isAdmin, assignedClass) {
-        if (!isAdmin && !assignedClass.isNullOrBlank()) {
-            students.filter { it.className == assignedClass }
-        } else students
-    }
+    var statusByStudentId by remember { mutableStateOf<Map<String, AttendanceStatus>>(emptyMap()) }
 
     val recordedByStudent = remember(records, dateKey) {
         records.filter { it.dateKey == dateKey }.associateBy { it.studentId }
     }
 
-    val totalUncheckedCount = remember(classScopedStudents, recordedByStudent) {
-        classScopedStudents.count { !recordedByStudent.containsKey(it.id) }
+    val classFiltered = remember(classScopedStudents, isAdmin, assignedClass, selectedClass) {
+        when {
+            !isAdmin && !assignedClass.isNullOrBlank() -> classScopedStudents
+            selectedClass == "ALL" -> classScopedStudents
+            else -> classScopedStudents.filter { it.className == selectedClass }
+        }
     }
 
-    val pickerStudents = remember(classScopedStudents, search, onlyUnchecked, recordedByStudent) {
+    val visibleStudents = remember(classFiltered, search, onlyUnchecked, recordedByStudent) {
         val q = search.trim().lowercase()
-        classScopedStudents.filter {
+        classFiltered.filter { stu ->
             val okQ = q.isEmpty() ||
-                it.name.lowercase().contains(q) ||
-                it.nis.lowercase().contains(q) ||
-                it.className.lowercase().contains(q)
-            val okUnchecked = !onlyUnchecked || !recordedByStudent.containsKey(it.id)
+                stu.name.lowercase().contains(q) ||
+                stu.nis.lowercase().contains(q) ||
+                (stu.nisn?.lowercase()?.contains(q) == true) ||
+                stu.className.lowercase().contains(q)
+            val okUnchecked = !onlyUnchecked || !recordedByStudent.containsKey(stu.id)
             okQ && okUnchecked
         }
     }
 
-    val baseTargets = remember(scope, selectedClass, selectedIds, classScopedStudents, isAdmin) {
-        when (scope) {
-            0 -> if (isAdmin) classScopedStudents else classScopedStudents.filter { it.className == selectedClass }
-            1 -> classScopedStudents.filter { it.className == selectedClass }
-            else -> classScopedStudents.filter { selectedIds.contains(it.id) }
+    val uncheckedCount = remember(classFiltered, recordedByStudent) {
+        classFiltered.count { !recordedByStudent.containsKey(it.id) }
+    }
+
+    val selectedTargets = remember(classScopedStudents, statusByStudentId, onlyUnchecked, recordedByStudent) {
+        classScopedStudents.filter { stu ->
+            if (!statusByStudentId.containsKey(stu.id)) return@filter false
+            if (onlyUnchecked && recordedByStudent.containsKey(stu.id)) return@filter false
+            true
         }
     }
 
-    val targets = remember(baseTargets, onlyUnchecked, recordedByStudent) {
-        if (onlyUnchecked) baseTargets.filter { !recordedByStudent.containsKey(it.id) } else baseTargets
+    val hCount = remember(selectedTargets, statusByStudentId) {
+        selectedTargets.count { statusByStudentId[it.id] == AttendanceStatus.HADIR }
+    }
+    val sCount = remember(selectedTargets, statusByStudentId) {
+        selectedTargets.count { statusByStudentId[it.id] == AttendanceStatus.SAKIT }
+    }
+    val iCount = remember(selectedTargets, statusByStudentId) {
+        selectedTargets.count { statusByStudentId[it.id] == AttendanceStatus.IZIN }
+    }
+    val aCount = remember(selectedTargets, statusByStudentId) {
+        selectedTargets.count { statusByStudentId[it.id] == AttendanceStatus.ALPA }
     }
 
     Dialog(
@@ -280,13 +308,14 @@ fun BulkManualAttendanceDialog(
             tonalElevation = 6.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 20.dp)
+                .fillMaxHeight(0.92f)
+                .padding(horizontal = 12.dp, vertical = 14.dp)
         ) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp)
+                    .padding(14.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -300,8 +329,11 @@ fun BulkManualAttendanceDialog(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = if (isAdmin) "Admin dapat mengabsen siswa yang belum absen di semua atau per kelas."
-                            else "Terkunci untuk kelas ${assignedClass ?: selectedClass}.",
+                            text = if (isAdmin) {
+                                "Klik H, S, I, atau A pada masing-masing siswa lalu simpan."
+                            } else {
+                                "Terkunci untuk kelas ${assignedClass ?: selectedClass}. Klik H, S, I, atau A."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -316,7 +348,7 @@ fun BulkManualAttendanceDialog(
                         FilterChip(
                             selected = onlyUnchecked,
                             onClick = { onlyUnchecked = true },
-                            label = { Text("Hanya Belum Absen ($totalUncheckedCount)", maxLines = 1, softWrap = false) }
+                            label = { Text("Hanya Belum Absen ($uncheckedCount)", maxLines = 1, softWrap = false) }
                         )
                     }
                     if (isAdmin) {
@@ -324,24 +356,23 @@ fun BulkManualAttendanceDialog(
                             FilterChip(
                                 selected = !onlyUnchecked,
                                 onClick = { onlyUnchecked = false },
-                                label = { Text("Semua Termasuk Sudah Absen", maxLines = 1, softWrap = false) }
+                                label = { Text("Semua (${classFiltered.size})", maxLines = 1, softWrap = false) }
                             )
                         }
                     }
                 }
 
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(scopeOptions) { (id, label) ->
-                        FilterChip(
-                            selected = scope == id,
-                            onClick = { scope = id },
-                            label = { Text(label, maxLines = 1, softWrap = false) }
-                        )
-                    }
-                }
-
-                if (scope == 1 && availableClasses.isNotEmpty()) {
+                if (availableClasses.isNotEmpty() && (isAdmin || availableClasses.size > 1)) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (isAdmin) {
+                            item {
+                                FilterChip(
+                                    selected = selectedClass == "ALL",
+                                    onClick = { selectedClass = "ALL" },
+                                    label = { Text("Semua Kelas", maxLines = 1, softWrap = false) }
+                                )
+                            }
+                        }
                         items(availableClasses) { cls ->
                             FilterChip(
                                 selected = selectedClass == cls,
@@ -352,99 +383,11 @@ fun BulkManualAttendanceDialog(
                     }
                 }
 
-                if (scope == 2) {
-                    OutlinedTextField(
-                        value = search,
-                        onValueChange = { search = it },
-                        placeholder = { Text("Cari nama, NIPD, atau kelas...") },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                        trailingIcon = {
-                            if (search.isNotEmpty()) {
-                                IconButton(onClick = { search = "" }) {
-                                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_search_clear))
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            "${selectedIds.size} siswa dipilih",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            TextButton(onClick = {
-                                selectedIds = pickerStudents.filter { !recordedByStudent.containsKey(it.id) }.map { it.id }.toSet()
-                            }) {
-                                Text("Pilih Belum Absen")
-                            }
-                            if (selectedIds.isNotEmpty()) {
-                                TextButton(onClick = { selectedIds = emptySet() }) {
-                                    Text("Bersihkan")
-                                }
-                            }
-                        }
-                    }
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 180.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        items(pickerStudents, key = { it.id }) { stu ->
-                            val checked = selectedIds.contains(stu.id)
-                            val exRec = recordedByStudent[stu.id]
-                            Surface(
-                                color = if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                                else MaterialTheme.colorScheme.surfaceContainerLow,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        selectedIds = if (checked) selectedIds - stu.id else selectedIds + stu.id
-                                    }
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (checked) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
-                                        contentDescription = null,
-                                        tint = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(stu.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(
-                                            "${stu.className} • NIPD ${stu.nis}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Text(
-                                        text = exRec?.parsedStatus?.label ?: "Belum",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (exRec != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
                         onClick = { showDateKeyPicker(context, dateKey) { dateKey = it } },
                         shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
                         modifier = Modifier.weight(1f).height(48.dp)
                     ) {
                         Icon(Icons.Rounded.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -454,7 +397,8 @@ fun BulkManualAttendanceDialog(
                     OutlinedButton(
                         onClick = { showTimeTextPicker(context, timeText) { timeText = it } },
                         shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(0.85f).height(48.dp)
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier.weight(0.75f).height(48.dp)
                     ) {
                         Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -462,51 +406,281 @@ fun BulkManualAttendanceDialog(
                     }
                 }
 
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(AttendanceStatus.entries) { st ->
-                        FilterChip(
-                            selected = status == st,
-                            onClick = { status = st },
-                            label = { Text(st.label, maxLines = 1, softWrap = false) }
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    placeholder = { Text("Cari nama, NIPD, NISN, atau kelas...") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    trailingIcon = {
+                        if (search.isNotEmpty()) {
+                            IconButton(onClick = { search = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_search_clear))
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("bulk_search_input")
+                )
+
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    item {
+                        Text(
+                            text = "Isi cepat:",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(end = 2.dp)
                         )
                     }
+                    items(hsiaOptions) { opt ->
+                        FilterChip(
+                            selected = false,
+                            enabled = visibleStudents.isNotEmpty(),
+                            onClick = {
+                                val next = statusByStudentId.toMutableMap()
+                                visibleStudents.forEach { stu ->
+                                    if (onlyUnchecked && recordedByStudent.containsKey(stu.id)) return@forEach
+                                    next[stu.id] = opt.status
+                                }
+                                statusByStudentId = next
+                            },
+                            label = { Text("Semua ${opt.code}", maxLines = 1, softWrap = false) }
+                        )
+                    }
+                    if (selectedTargets.isNotEmpty()) {
+                        item {
+                            TextButton(
+                                onClick = { statusByStudentId = emptyMap() },
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Text("Kosongkan", maxLines = 1, softWrap = false)
+                            }
+                        }
+                    }
+                }
+
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(vertical = 2.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    if (visibleStudents.isEmpty()) {
+                        item {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = if (onlyUnchecked) {
+                                        "Semua siswa pada daftar ini sudah absen pada $dateKey."
+                                    } else {
+                                        "Tidak ada data siswa yang cocok dengan pencarian."
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(20.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        items(visibleStudents, key = { it.id }) { stu ->
+                            val exRec = recordedByStudent[stu.id]
+                            val chosen = statusByStudentId[stu.id]
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (chosen != null) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                },
+                                border = BorderStroke(
+                                    width = if (chosen != null) 1.5.dp else 1.dp,
+                                    color = if (chosen != null) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant
+                                    }
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(10.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        StudentAvatarView(
+                                            photoUrl = stu.photoUrl,
+                                            name = stu.name,
+                                            sizeDp = 38.dp
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = stu.name,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = buildString {
+                                                    append("${stu.className} • NIPD ${stu.nis}")
+                                                    if (!stu.nisn.isNullOrBlank()) append(" • ${stu.nisn}")
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        if (exRec != null) {
+                                            StatusBadge(exRec.parsedStatus)
+                                        } else {
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                shape = RoundedCornerShape(50)
+                                            ) {
+                                                Text(
+                                                    text = "Belum",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        hsiaOptions.forEach { opt ->
+                                            val isSelected = chosen == opt.status
+                                            val activeBg = when (opt.status) {
+                                                AttendanceStatus.HADIR -> MaterialTheme.colorScheme.tertiary
+                                                AttendanceStatus.SAKIT -> MaterialTheme.colorScheme.secondary
+                                                AttendanceStatus.IZIN -> MaterialTheme.colorScheme.primary
+                                                else -> MaterialTheme.colorScheme.error
+                                            }
+                                            val activeFg = when (opt.status) {
+                                                AttendanceStatus.HADIR -> MaterialTheme.colorScheme.onTertiary
+                                                AttendanceStatus.SAKIT -> MaterialTheme.colorScheme.onSecondary
+                                                AttendanceStatus.IZIN -> MaterialTheme.colorScheme.onPrimary
+                                                else -> MaterialTheme.colorScheme.onError
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = if (isSelected) activeBg else MaterialTheme.colorScheme.surface,
+                                                border = BorderStroke(
+                                                    width = if (isSelected) 0.dp else 1.dp,
+                                                    color = if (isSelected) activeBg else MaterialTheme.colorScheme.outlineVariant
+                                                ),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(48.dp)
+                                                    .semantics {
+                                                        contentDescription = "${opt.label} untuk ${stu.name}"
+                                                    }
+                                                    .testTag("hsia_${stu.id}_${opt.code}")
+                                                    .clickable {
+                                                        val next = statusByStudentId.toMutableMap()
+                                                        if (isSelected) next.remove(stu.id)
+                                                        else next[stu.id] = opt.status
+                                                        statusByStudentId = next
+                                                    }
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Text(
+                                                        text = opt.code,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        color = if (isSelected) activeFg else MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "H:$hCount",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                    Text(
+                        text = "S:$sCount",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                    Text(
+                        text = "I:$iCount",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "A:$aCount",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = "${selectedTargets.size} dipilih",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
 
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it.take(200) },
                     label = { Text("Keterangan (opsional)") },
-                    placeholder = { Text("Mis. Upacara / Absen massal pagi") },
+                    placeholder = { Text("Mis. Absen pagi / Upacara") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth().testTag("bulk_attendance_notes_input")
-                )
-
-                Text(
-                    text = if (onlyUnchecked) {
-                        "${baseTargets.size - targets.size} siswa yang sudah absen pada $dateKey dilewati otomatis agar tidak ganda."
-                    } else {
-                        "Data pada tanggal $dateKey untuk siswa yang sudah tercatat akan diperbarui otomatis agar tidak ganda."
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
                         onClick = onDismiss,
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(0.8f).height(48.dp)
+                        modifier = Modifier.weight(0.75f).height(48.dp)
                     ) {
                         Text(stringResource(R.string.btn_cancel))
                     }
                     Button(
-                        onClick = { onSubmit(targets, dateKey, timeText, status, notes.trim()) },
-                        enabled = targets.isNotEmpty(),
+                        onClick = {
+                            val filteredMap = selectedTargets.associate { it.id to statusByStudentId.getValue(it.id) }
+                            onSubmit(selectedTargets, filteredMap, dateKey, timeText, notes.trim(), onlyUnchecked)
+                        },
+                        enabled = selectedTargets.isNotEmpty(),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1.4f).height(48.dp).testTag("submit_bulk_attendance_button")
+                        modifier = Modifier.weight(1.45f).height(48.dp).testTag("submit_bulk_attendance_button")
                     ) {
-                        Text("Simpan (${targets.size} Siswa)", maxLines = 1, softWrap = false)
+                        Text("Simpan (${selectedTargets.size} Siswa)", maxLines = 1, softWrap = false)
                     }
                 }
             }

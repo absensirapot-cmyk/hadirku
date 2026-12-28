@@ -83,7 +83,7 @@ fun WalasScreen(
     onNotify: (String) -> Unit,
     modifier: Modifier = Modifier,
     examSchedules: List<ExamSchedule> = emptyList(),
-    onBulkMark: ((List<Student>, String, String, AttendanceStatus, String, () -> Unit) -> Unit)? = null
+    onBulkMark: ((List<Student>, Map<String, AttendanceStatus>, String, String, String, Boolean, () -> Unit) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val todayKey = remember { QrAndGeoUtils.todayDateKey() }
@@ -512,8 +512,8 @@ fun WalasScreen(
             defaultClass = activeClass,
             records = records,
             onDismiss = { showBulkDialog = false },
-            onSubmit = { targets, dKey, tText, st, nts ->
-                onBulkMark(targets, dKey, tText, st, nts) {
+            onSubmit = { targets, statusMap, dKey, tText, nts, onlyUnchecked ->
+                onBulkMark(targets, statusMap, dKey, tText, nts, onlyUnchecked) {
                     showBulkDialog = false
                 }
             }

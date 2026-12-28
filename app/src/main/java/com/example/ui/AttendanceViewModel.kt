@@ -1378,6 +1378,56 @@ class AttendanceViewModel(
         }
     }
 
+    fun bulkRecordAttendanceWithStatuses(
+        targetStudents: List<Student>,
+        statusByStudentId: Map<String, AttendanceStatus>,
+        existingRecords: List<AttendanceRecord>,
+        dateKey: String,
+        timeText: String,
+        notes: String?,
+        onlyUnchecked: Boolean = true,
+        onDone: () -> Unit = {}
+    ) {
+        val ws = activeWorkspace.value
+        if (targetStudents.isEmpty()) {
+            _events.tryEmit("Pilih minimal 1 status H/S/I/A pada siswa.")
+            return
+        }
+        viewModelScope.launch {
+            _busy.value = true
+            val finalNotes = notes?.trim()?.takeIf { it.isNotEmpty() } ?: "Dicatat manual oleh ${ws.title.label}"
+            val result = repository.bulkRecordAttendance(
+                students = targetStudents,
+                existingRecords = existingRecords,
+                dateKey = dateKey,
+                timeText = timeText,
+                status = AttendanceStatus.HADIR,
+                notes = finalNotes,
+                ownerId = ws.ownerId,
+                recordedByName = ws.officerName,
+                recordedByRole = ws.title.label,
+                allowedClass = if (!ws.canManageSchool && !ws.assignedClass.isNullOrBlank()) ws.assignedClass else null,
+                canUpdateOthers = ws.canManageSchool || ws.title.isWalas,
+                statusByStudentId = statusByStudentId,
+                onlyUnchecked = onlyUnchecked
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = { count ->
+                    val h = targetStudents.count { statusByStudentId[it.id] == AttendanceStatus.HADIR }
+                    val s = targetStudents.count { statusByStudentId[it.id] == AttendanceStatus.SAKIT }
+                    val i = targetStudents.count { statusByStudentId[it.id] == AttendanceStatus.IZIN }
+                    val a = targetStudents.count { statusByStudentId[it.id] == AttendanceStatus.ALPA }
+                    _events.tryEmit("Absen tersimpan untuk $count siswa (H:$h S:$s I:$i A:$a).")
+                    onDone()
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal menyimpan absen manual.")
+                }
+            )
+        }
+    }
+
     fun bulkAssignExamRoom(
         targetStudents: List<Student>,
         room: String,

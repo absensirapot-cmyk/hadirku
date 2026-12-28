@@ -655,8 +655,8 @@ private fun AuthenticatedShell(
                                             viewModel.updateAttendance(rec, dKey, tText, st, nts, onDone)
                                         },
                                         onDeleteAllRecords = { list -> viewModel.deleteAttendanceBatch(list) },
-                                        onBulkRecordAttendance = { targets, dKey, tText, st, nts, onDone ->
-                                            viewModel.bulkRecordAttendance(targets, records, dKey, tText, st, nts, onDone)
+                                        onBulkRecordAttendance = { targets, statusMap, dKey, tText, nts, onlyUnchecked, onDone ->
+                                            viewModel.bulkRecordAttendanceWithStatuses(targets, statusMap, records, dKey, tText, nts, onlyUnchecked, onDone)
                                         },
                                         onOpenSettings = { showSettings = true }
                                     )
@@ -757,8 +757,8 @@ private fun AuthenticatedShell(
                                                 notes = "Dicatat oleh ${workspace.title.label}"
                                             )
                                         },
-                                        onBulkMark = { targets, dKey, tText, st, nts, onDone ->
-                                            viewModel.bulkRecordAttendance(targets, records, dKey, tText, st, nts, onDone)
+                                        onBulkMark = { targets, statusMap, dKey, tText, nts, onlyUnchecked, onDone ->
+                                            viewModel.bulkRecordAttendanceWithStatuses(targets, statusMap, records, dKey, tText, nts, onlyUnchecked, onDone)
                                         },
                                         onNotify = viewModel::emitMessage
                                     )
@@ -783,8 +783,8 @@ private fun AuthenticatedShell(
                                         viewModel.updateAttendance(rec, dKey, tText, st, nts, onDone)
                                     },
                                     onDeleteAllRecords = { list -> viewModel.deleteAttendanceBatch(list) },
-                                    onBulkRecordAttendance = { targets, dKey, tText, st, nts, onDone ->
-                                        viewModel.bulkRecordAttendance(targets, records, dKey, tText, st, nts, onDone)
+                                    onBulkRecordAttendance = { targets, statusMap, dKey, tText, nts, onlyUnchecked, onDone ->
+                                        viewModel.bulkRecordAttendanceWithStatuses(targets, statusMap, records, dKey, tText, nts, onlyUnchecked, onDone)
                                     },
                                     onOpenSettings = { showSettings = true }
                                 )

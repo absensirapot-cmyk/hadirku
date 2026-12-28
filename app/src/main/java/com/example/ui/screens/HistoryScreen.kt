@@ -67,7 +67,7 @@ fun HistoryScreen(
     assignedClass: String? = null,
     onEditRecord: ((AttendanceRecord, String, String, AttendanceStatus, String, () -> Unit) -> Unit)? = null,
     onDeleteAllRecords: ((List<AttendanceRecord>) -> Unit)? = null,
-    onBulkRecordAttendance: ((List<Student>, String, String, AttendanceStatus, String, () -> Unit) -> Unit)? = null
+    onBulkRecordAttendance: ((List<Student>, Map<String, AttendanceStatus>, String, String, String, Boolean, () -> Unit) -> Unit)? = null
 ) {
     val todayKey = remember { QrAndGeoUtils.todayDateKey() }
     val yesterdayKey = remember { QrAndGeoUtils.yesterdayDateKey() }
@@ -409,8 +409,8 @@ fun HistoryScreen(
             defaultClass = if (classFilter != "Semua") classFilter else assignedClass,
             records = records,
             onDismiss = { showBulkDialog = false },
-            onSubmit = { targets, dKey, tText, st, nts ->
-                onBulkRecordAttendance(targets, dKey, tText, st, nts) {
+            onSubmit = { targets, statusMap, dKey, tText, nts, onlyUnchecked ->
+                onBulkRecordAttendance(targets, statusMap, dKey, tText, nts, onlyUnchecked) {
                     showBulkDialog = false
                 }
             }

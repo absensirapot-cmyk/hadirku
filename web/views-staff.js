@@ -687,6 +687,13 @@ function EditAttendanceModal({ record, busy, onClose, onSave }) {
   `;
 }
 
+const HSIA_OPTIONS = [
+  { code: "H", status: "HADIR", label: "Hadir" },
+  { code: "S", status: "SAKIT", label: "Sakit" },
+  { code: "I", status: "IZIN", label: "Izin" },
+  { code: "A", status: "ALPA", label: "Alpa" }
+];
+
 export function BulkAttendanceModal({ students, records = [], isAdmin, assignedClass, defaultClass, busy, onClose, onSubmit }) {
   const scopedStudents = useMemo(
     () => (!isAdmin && assignedClass ? (students || []).filter((s) => s.className === assignedClass) : (students || [])),
@@ -701,21 +708,21 @@ export function BulkAttendanceModal({ students, records = [], isAdmin, assignedC
     return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   };
 
-  const [scope, setScope] = useState(defaultClass ? "CLASS" : isAdmin ? "ALL" : "CLASS"); // ALL | CLASS | PICK
   const [selectedClass, setSelectedClass] = useState(
     !isAdmin && assignedClass
       ? assignedClass
       : defaultClass && availableClasses.includes(defaultClass)
       ? defaultClass
+      : isAdmin
+      ? "ALL"
       : availableClasses[0] || ""
   );
   const [dateKey, setDateKey] = useState(todayKey());
   const [timeText, setTimeText] = useState(nowHm());
-  const [status, setStatus] = useState("HADIR");
   const [notes, setNotes] = useState("");
   const [search, setSearch] = useState("");
-  const [pickedIds, setPickedIds] = useState([]);
   const [onlyUnchecked, setOnlyUnchecked] = useState(true);
+  const [statusByStudentId, setStatusByStudentId] = useState({});
 
   const recordedByStudent = useMemo(() => {
     const map = new Map();
@@ -725,50 +732,88 @@ export function BulkAttendanceModal({ students, records = [], isAdmin, assignedC
     return map;
   }, [records, dateKey]);
 
-  const pickerList = useMemo(() => {
+  const classFiltered = useMemo(() => {
+    if (!isAdmin && assignedClass) return scopedStudents;
+    if (selectedClass === "ALL") return scopedStudents;
+    return scopedStudents.filter((s) => s.className === selectedClass);
+  }, [scopedStudents, isAdmin, assignedClass, selectedClass]);
+
+  const visibleStudents = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return scopedStudents.filter((s) => {
-      const okQ = !q || (s.name || "").toLowerCase().includes(q) || (s.nis || "").toLowerCase().includes(q) || (s.className || "").toLowerCase().includes(q);
+    return classFiltered.filter((s) => {
+      const okQ =
+        !q ||
+        (s.name || "").toLowerCase().includes(q) ||
+        (s.nis || "").toLowerCase().includes(q) ||
+        (s.nisn || "").toLowerCase().includes(q) ||
+        (s.className || "").toLowerCase().includes(q);
       const okUnchecked = !onlyUnchecked || !recordedByStudent.has(s.id);
       return okQ && okUnchecked;
     });
-  }, [scopedStudents, search, onlyUnchecked, recordedByStudent]);
+  }, [classFiltered, search, onlyUnchecked, recordedByStudent]);
 
-  const scopeBaseTargets = useMemo(() => {
-    if (scope === "ALL" && isAdmin) return scopedStudents;
-    if (scope === "CLASS") return scopedStudents.filter((s) => s.className === selectedClass);
-    const idSet = new Set(pickedIds);
-    return scopedStudents.filter((s) => idSet.has(s.id));
-  }, [scope, isAdmin, scopedStudents, selectedClass, pickedIds]);
-
-  const uncheckedInScope = useMemo(
-    () => scopeBaseTargets.filter((s) => !recordedByStudent.has(s.id)),
-    [scopeBaseTargets, recordedByStudent]
+  const totalUncheckedInClass = useMemo(
+    () => classFiltered.filter((s) => !recordedByStudent.has(s.id)).length,
+    [classFiltered, recordedByStudent]
   );
 
-  const targets = onlyUnchecked ? uncheckedInScope : scopeBaseTargets;
+  const selectedTargets = useMemo(
+    () =>
+      scopedStudents.filter((s) => {
+        const chosen = statusByStudentId[s.id];
+        if (!chosen) return false;
+        if (onlyUnchecked && recordedByStudent.has(s.id)) return false;
+        return true;
+      }),
+    [scopedStudents, statusByStudentId, onlyUnchecked, recordedByStudent]
+  );
 
-  const togglePick = (id) => {
-    setPickedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const counts = useMemo(() => {
+    const c = { HADIR: 0, SAKIT: 0, IZIN: 0, ALPA: 0 };
+    selectedTargets.forEach((s) => {
+      const st = statusByStudentId[s.id];
+      if (st && c[st] != null) c[st]++;
+    });
+    return c;
+  }, [selectedTargets, statusByStudentId]);
+
+  const toggleStatus = (studentId, nextStatus) => {
+    setStatusByStudentId((prev) => {
+      const copy = { ...prev };
+      if (copy[studentId] === nextStatus) delete copy[studentId];
+      else copy[studentId] = nextStatus;
+      return copy;
+    });
+  };
+
+  const applyAllVisible = (nextStatus) => {
+    setStatusByStudentId((prev) => {
+      const copy = { ...prev };
+      visibleStudents.forEach((s) => {
+        if (onlyUnchecked && recordedByStudent.has(s.id)) return;
+        copy[s.id] = nextStatus;
+      });
+      return copy;
+    });
   };
 
   return html`
     <div className="modal-backdrop" onClick=${onClose}>
-      <div className="modal" style=${{ maxWidth: 640 }} onClick=${(e) => e.stopPropagation()}>
+      <div className="modal" style=${{ maxWidth: 740 }} onClick=${(e) => e.stopPropagation()}>
         <h3>Absen Manual Sekaligus</h3>
         <p className="muted" style=${{ fontSize: 12, marginTop: -6 }}>
           ${isAdmin
-            ? "Admin dapat mengabsen siswa yang belum absen di semua kelas, per kelas, atau memilih siswa tertentu."
-            : `Terkunci untuk kelas ${assignedClass || selectedClass} (hanya siswa di kelas Anda).`}
+            ? "Klik H (Hadir), S (Sakit), I (Izin), atau A (Alpa) pada masing-masing siswa lalu simpan sekaligus."
+            : `Terkunci untuk kelas ${assignedClass || selectedClass}. Klik H, S, I, atau A pada siswa lalu simpan sekaligus.`}
         </p>
 
-        <div className="chip-row" style=${{ marginBottom: 6 }}>
+        <div className="chip-row" style=${{ marginBottom: 8 }}>
           <button
             type="button"
             className=${`chip ${onlyUnchecked ? "active" : ""}`}
             onClick=${() => setOnlyUnchecked(true)}
           >
-            Hanya Belum Absen (${scopedStudents.filter((s) => !recordedByStudent.has(s.id)).length})
+            Hanya Belum Absen (${totalUncheckedInClass})
           </button>
           ${isAdmin && html`
             <button
@@ -776,90 +821,152 @@ export function BulkAttendanceModal({ students, records = [], isAdmin, assignedC
               className=${`chip ${!onlyUnchecked ? "active" : ""}`}
               onClick=${() => setOnlyUnchecked(false)}
             >
-              Semua Termasuk Sudah Absen
+              Semua (${classFiltered.length})
             </button>
           `}
         </div>
 
-        <div className="chip-row">
-          ${isAdmin && html`<button type="button" className=${`chip ${scope === "ALL" ? "active" : ""}`} onClick=${() => setScope("ALL")}>Semua Kelas (${scopedStudents.length})</button>`}
-          <button type="button" className=${`chip ${scope === "CLASS" ? "active" : ""}`} onClick=${() => setScope("CLASS")}>${isAdmin ? "Per Kelas" : `Sekelas (${assignedClass || selectedClass})`}</button>
-          <button type="button" className=${`chip ${scope === "PICK" ? "active" : ""}`} onClick=${() => setScope("PICK")}>${isAdmin ? "Pilih Siswa" : "Pilih Per Orang"}</button>
+        <div className="filter-grid" style=${{ marginBottom: 8 }}>
+          ${availableClasses.length > 0 && html`
+            <div className="field" style=${{ marginBottom: 0 }}>
+              <label>Kelas</label>
+              <select
+                value=${selectedClass}
+                disabled=${!isAdmin && Boolean(assignedClass)}
+                onChange=${(e) => setSelectedClass(e.target.value)}
+              >
+                ${isAdmin && html`<option value="ALL">Semua Kelas (${scopedStudents.length})</option>`}
+                ${availableClasses.map((c) => html`<option key=${c} value=${c}>${c}</option>`)}
+              </select>
+            </div>
+          `}
+          <div className="field" style=${{ marginBottom: 0 }}>
+            <label>Cari Siswa</label>
+            <input value=${search} onInput=${(e) => setSearch(e.target.value)} placeholder="Nama, NIPD, NISN, atau kelas..." />
+          </div>
+          <div className="field" style=${{ marginBottom: 0 }}>
+            <label>Tanggal</label>
+            <input type="date" value=${dateKey} onInput=${(e) => setDateKey(e.target.value)} />
+          </div>
+          <div className="field" style=${{ marginBottom: 0 }}>
+            <label>Waktu / Jam</label>
+            <input type="time" value=${timeText} onInput=${(e) => setTimeText(e.target.value)} />
+          </div>
         </div>
 
-        ${scope === "CLASS" && availableClasses.length > 0 && html`
-          <div className="field">
-            <label>Pilih Kelas</label>
-            <select value=${selectedClass} disabled=${!isAdmin && Boolean(assignedClass)} onChange=${(e) => setSelectedClass(e.target.value)}>
-              ${availableClasses.map((c) => html`<option key=${c} value=${c}>${c}</option>`)}
-            </select>
-          </div>
-        `}
+        <div className="bulk-quick-bar">
+          <span className="bulk-quick-label">Isi cepat (${visibleStudents.length} siswa):</span>
+          ${HSIA_OPTIONS.map((opt) => html`
+            <button
+              key=${opt.status}
+              type="button"
+              className=${`btn sm ${opt.status === "HADIR" ? "success" : opt.status === "ALPA" ? "danger" : "outline"}`}
+              style=${{ minHeight: 34, padding: "4px 10px", fontSize: 12 }}
+              disabled=${!visibleStudents.length}
+              onClick=${() => applyAllVisible(opt.status)}
+            >Semua ${opt.code}</button>
+          `)}
+          ${selectedTargets.length > 0 && html`
+            <button
+              type="button"
+              className="btn sm soft"
+              style=${{ minHeight: 34, padding: "4px 10px", fontSize: 12 }}
+              onClick=${() => setStatusByStudentId({})}
+            >Kosongkan</button>
+          `}
+        </div>
 
-        ${scope === "PICK" && html`
-          <div>
-            <div className="field" style=${{ marginBottom: 8 }}>
-              <input value=${search} onInput=${(e) => setSearch(e.target.value)} placeholder="Cari nama, NIPD, atau kelas..." />
-            </div>
-            <div style=${{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, marginBottom: 6, flexWrap: "wrap", gap: 6 }}>
-              <span className="muted">Dipilih: <strong>${pickedIds.length}</strong> siswa</span>
-              <div className="btn-row">
-                <button type="button" className="btn sm outline" onClick=${() => setPickedIds(pickerList.filter((s) => !recordedByStudent.has(s.id)).map((s) => s.id))}>Pilih Belum Absen</button>
-                ${pickedIds.length > 0 && html`<button type="button" className="btn sm soft" onClick=${() => setPickedIds([])}>Bersihkan</button>`}
+        <div className="bulk-student-list">
+          ${visibleStudents.map((s) => {
+            const exRec = recordedByStudent.get(s.id);
+            const chosen = statusByStudentId[s.id] || "";
+            const photo = safeLogoSrc(s.photoUrl);
+            return html`
+              <div key=${s.id} className=${`bulk-student-row ${chosen ? "selected" : ""}`}>
+                <div className="bulk-student-info">
+                  ${photo
+                    ? html`<img src=${photo} alt=${s.name} className="bulk-student-avatar" />`
+                    : html`<div className="avatar" style=${{ width: 38, height: 38, fontSize: 12, flexShrink: 0 }}>${initials(s.name)}</div>`}
+                  <div className="bulk-student-meta">
+                    <span className="bulk-student-name">${s.name}</span>
+                    <div className="bulk-student-sub">
+                      <span className="mono">${s.className} • NIPD ${s.nis}</span>
+                      ${s.nisn && html`<span className="mono">• NISN ${s.nisn}</span>`}
+                      ${exRec
+                        ? html`<span className=${`badge ${exRec.status}`} style=${{ fontSize: 10, padding: "2px 7px" }}>${exRec.status}</span>`
+                        : html`<span className="pill" style=${{ fontSize: 10, padding: "2px 7px" }}>Belum</span>`}
+                    </div>
+                  </div>
+                </div>
+                <div className="hsia-group" role="group" aria-label=${`Status absensi ${s.name}`}>
+                  ${HSIA_OPTIONS.map((opt) => {
+                    const active = chosen === opt.status;
+                    return html`
+                      <button
+                        key=${opt.code}
+                        type="button"
+                        className=${`hsia-btn ${opt.status} ${active ? "active" : ""}`}
+                        title=${opt.label}
+                        aria-pressed=${active}
+                        onClick=${() => toggleStatus(s.id, opt.status)}
+                      >${opt.code}</button>
+                    `;
+                  })}
+                </div>
               </div>
+            `;
+          })}
+          ${!visibleStudents.length && html`
+            <div className="muted" style=${{ padding: 16, textAlign: "center", fontSize: 13 }}>
+              ${onlyUnchecked
+                ? `Semua siswa${selectedClass !== "ALL" ? ` kelas ${selectedClass}` : ""} sudah absen pada ${dateKey}.`
+                : "Tidak ada data siswa yang cocok dengan pencarian."}
             </div>
-            <div style=${{ maxHeight: 190, overflowY: "auto", border: "1px solid var(--border)", borderRadius: 10, padding: 6 }}>
-              ${pickerList.map((s) => {
-                const checked = pickedIds.includes(s.id);
-                const exRec = recordedByStudent.get(s.id);
-                return html`
-                  <label key=${s.id} style=${{ display: "flex", alignItems: "center", gap: 8, padding: "6px 8px", borderRadius: 8, cursor: "pointer", background: checked ? "var(--primary-soft)" : "transparent" }}>
-                    <input type="checkbox" checked=${checked} onChange=${() => togglePick(s.id)} style=${{ width: 16, height: 16 }} />
-                    <span style=${{ flex: 1 }}>
-                      <strong style=${{ fontSize: 13 }}>${s.name}</strong>
-                      <span className="muted mono" style=${{ fontSize: 11, marginLeft: 6 }}>${s.className} • ${s.nis}</span>
-                    </span>
-                    ${exRec
-                      ? html`<span className=${`badge ${exRec.status}`} style=${{ fontSize: 10 }}>${exRec.status}</span>`
-                      : html`<span className="pill" style=${{ fontSize: 10 }}>Belum</span>`}
-                  </label>
-                `;
-              })}
-              ${!pickerList.length && html`<div className="muted" style=${{ padding: 8, fontSize: 12 }}>${onlyUnchecked ? "Semua siswa di daftar ini sudah absen." : "Tidak ada siswa cocok."}</div>`}
-            </div>
-          </div>
-        `}
+          `}
+        </div>
 
-        <div className="two-col" style=${{ marginTop: 10 }}>
-          <div className="field"><label>Tanggal</label><input type="date" value=${dateKey} onInput=${(e) => setDateKey(e.target.value)} /></div>
-          <div className="field"><label>Waktu / Jam</label><input type="time" value=${timeText} onInput=${(e) => setTimeText(e.target.value)} /></div>
+        <div className="bulk-summary-bar">
+          <span className="muted">Dipilih: <strong>${selectedTargets.length}</strong> siswa</span>
+          <span className="badge HADIR">H: ${counts.HADIR}</span>
+          <span className="badge SAKIT">S: ${counts.SAKIT}</span>
+          <span className="badge IZIN">I: ${counts.IZIN}</span>
+          <span className="badge ALPA">A: ${counts.ALPA}</span>
         </div>
-        <div className="field">
-          <label>Status</label>
-          <div className="chip-row" style=${{ marginBottom: 0 }}>
-            ${["HADIR", "TERLAMBAT", "IZIN", "SAKIT", "ALPA"].map((st) => html`
-              <button key=${st} type="button" className=${`chip ${status === st ? "active" : ""}`} onClick=${() => setStatus(st)}>${st}</button>
-            `)}
-          </div>
-        </div>
-        <div className="field">
+
+        <div className="field" style=${{ marginTop: 10, marginBottom: 8 }}>
           <label>Keterangan (opsional)</label>
-          <input value=${notes} onInput=${(e) => setNotes(e.target.value)} placeholder="Mis. Upacara / Absen massal pagi" />
+          <input value=${notes} onInput=${(e) => setNotes(e.target.value)} placeholder="Mis. Absen pagi / Upacara" />
         </div>
-        <p className="muted" style=${{ fontSize: 11, marginTop: -4 }}>
+
+        <p className="muted" style=${{ fontSize: 11, marginTop: 0 }}>
           ${onlyUnchecked
-            ? `${scopeBaseTargets.length - uncheckedInScope.length} siswa yang sudah absen pada ${dateKey} dilewati otomatis agar tidak ganda.`
-            : `Siswa yang sudah memiliki catatan di tanggal ${dateKey} akan diperbarui otomatis agar tidak ganda.`}
+            ? "Siswa yang sudah absen pada tanggal tersebut otomatis disembunyikan/dilewati agar tidak ganda."
+            : "Data siswa yang sudah memiliki catatan pada tanggal tersebut akan diperbarui otomatis agar tidak ganda."}
         </p>
+
         <div className="btn-row" style=${{ justifyContent: "flex-end" }}>
           <button className="btn outline sm" onClick=${onClose}>Batal</button>
           <button
             className="btn sm"
-            disabled=${busy || !targets.length}
-            onClick=${() => onSubmit(targets, { dateKey, timeText, status, notes, onlyUnchecked })}
-          >Simpan Absen (${targets.length} Siswa)</button>
+            disabled=${busy || !selectedTargets.length}
+            onClick=${() => {
+              const filteredMap = {};
+              selectedTargets.forEach((s) => {
+                filteredMap[s.id] = statusByStudentId[s.id];
+              });
+              onSubmit(selectedTargets, {
+                dateKey,
+                timeText,
+                status: "HADIR",
+                statusByStudentId: filteredMap,
+                notes,
+                onlyUnchecked
+              });
+            }}
+          >Simpan Absen (${selectedTargets.length} Siswa)</button>
         </div>
       </div>
     </div>
   `;
 }
+

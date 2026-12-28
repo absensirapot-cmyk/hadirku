@@ -595,7 +595,9 @@ export async function bulkRecordAttendance(ws, user, targetStudents, opts, exist
   if (!targetStudents || !targetStudents.length) throw new Error("Pilih minimal 1 siswa.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) throw new Error("Format tanggal harus YYYY-MM-DD.");
   if (!/^\d{2}:\d{2}$/.test(timeText)) throw new Error("Format jam harus HH:MM.");
-  const status = ["HADIR", "TERLAMBAT", "IZIN", "SAKIT", "ALPA"].includes(opts.status) ? opts.status : "HADIR";
+  const validStatuses = ["HADIR", "TERLAMBAT", "IZIN", "SAKIT", "ALPA"];
+  const fallbackStatus = validStatuses.includes(opts.status) ? opts.status : "HADIR";
+  const statusMap = opts.statusByStudentId && typeof opts.statusByStudentId === "object" ? opts.statusByStudentId : {};
   const roleLabel = String(TITLE_LABELS[ws.title] || ws.title).slice(0, 40);
   const notes = (String(opts.notes || "").trim() || `Dicatat manual oleh ${roleLabel}`).slice(0, 200);
   const existingMap = new Map();
@@ -621,6 +623,8 @@ export async function bulkRecordAttendance(ws, user, targetStudents, opts, exist
     let chunkWrites = 0;
     const chunk = uniqueStudents.slice(i, i + 350);
     chunk.forEach((student) => {
+      const chosenRaw = statusMap[student.id];
+      const status = validStatuses.includes(chosenRaw) ? chosenRaw : fallbackStatus;
       const existing = existingMap.get(student.id);
       if (existing?.id) {
         if (onlyUnchecked) return;

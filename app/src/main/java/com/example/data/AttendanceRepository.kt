@@ -2506,7 +2506,9 @@ class AttendanceRepository(
         recordedByName: String? = null,
         recordedByRole: String? = null,
         allowedClass: String? = null,
-        canUpdateOthers: Boolean = true
+        canUpdateOthers: Boolean = true,
+        statusByStudentId: Map<String, AttendanceStatus> = emptyMap(),
+        onlyUnchecked: Boolean = false
     ): Result<Int> {
         val docPath = "users/$ownerId/attendance"
         return try {
@@ -2530,8 +2532,10 @@ class AttendanceRepository(
                 val batch = db.batch()
                 var chunkWrites = 0
                 chunk.forEach { stu ->
+                    val chosenStatus = statusByStudentId[stu.id] ?: status
                     val existing = existingByStudent[stu.id]
                     if (existing != null && existing.id.isNotBlank()) {
+                        if (onlyUnchecked) return@forEach
                         if (!canUpdateOthers && !existing.recordedByUid.isNullOrBlank() && existing.recordedByUid != actorUid) {
                             return@forEach
                         }
@@ -2542,7 +2546,7 @@ class AttendanceRepository(
                             "className" to stu.className.trim().take(40),
                             "dateKey" to cleanDate,
                             "timeText" to cleanTime,
-                            "status" to status.name,
+                            "status" to chosenStatus.name,
                             "method" to CheckInMethod.MANUAL.name,
                             "notes" to cleanNotes,
                             "recordedByUid" to actorUid,
@@ -2564,7 +2568,7 @@ class AttendanceRepository(
                             "className" to stu.className.trim().take(40),
                             "dateKey" to cleanDate,
                             "timeText" to cleanTime,
-                            "status" to status.name,
+                            "status" to chosenStatus.name,
                             "method" to CheckInMethod.MANUAL.name,
                             "locationVerified" to false,
                             "faceVerified" to false,

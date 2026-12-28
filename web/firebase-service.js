@@ -122,7 +122,7 @@ export const TITLE_LABELS = {
   KETUA_KELAS: "Ketua Kelas",
   WAKIL_KETUA: "Wakil Ketua",
   SEKRETARIS: "Sekretaris",
-  PENGURUS: "Pengurus Kelas",
+  PENGURUS: "Petugas Kelas",
   SISWA: "Siswa"
 };
 
@@ -606,19 +606,25 @@ export async function bulkRecordAttendance(ws, user, targetStudents, opts, exist
   const uniqueStudents = [];
   const seen = new Set();
   for (const stu of targetStudents) {
-    if (stu?.id && !seen.has(stu.id)) {
-      seen.add(stu.id);
-      uniqueStudents.push(stu);
-    }
+    if (!stu?.id || seen.has(stu.id)) continue;
+    if (!ws.canManageSchool && ws.assignedClass && stu.className !== ws.assignedClass) continue;
+    seen.add(stu.id);
+    uniqueStudents.push(stu);
   }
+
+  const onlyUnchecked = opts.onlyUnchecked !== false;
+  const canUpdateOthers = Boolean(ws.canManageSchool || ws.title === "WALAS");
 
   let saved = 0;
   for (let i = 0; i < uniqueStudents.length; i += 350) {
     const batch = writeBatch(dbInstance);
+    let chunkWrites = 0;
     const chunk = uniqueStudents.slice(i, i + 350);
-    chunk.forEach((student, idx) => {
+    chunk.forEach((student) => {
       const existing = existingMap.get(student.id);
       if (existing?.id) {
+        if (onlyUnchecked) return;
+        if (!canUpdateOthers && existing.recordedByUid && existing.recordedByUid !== user.uid) return;
         batch.update(doc(dbInstance, "users", ws.ownerId, "attendance", existing.id), {
           studentName: String(student.name || "").slice(0, 80),
           studentNis: String(student.nis || "").slice(0, 30),
@@ -633,8 +639,10 @@ export async function bulkRecordAttendance(ws, user, targetStudents, opts, exist
           recordedByRole: roleLabel,
           updatedAt: serverTimestamp()
         });
+        chunkWrites++;
+        saved++;
       } else {
-        const id = sanitizeDocId("att", `${dateKey}_${student.nis}_${Date.now()}_${i + idx}`);
+        const id = sanitizeDocId("att", `${dateKey}_${student.id}`);
         batch.set(doc(dbInstance, "users", ws.ownerId, "attendance", id), {
           userId: ws.ownerId,
           studentId: student.id,
@@ -655,10 +663,13 @@ export async function bulkRecordAttendance(ws, user, targetStudents, opts, exist
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp()
         });
+        chunkWrites++;
+        saved++;
       }
-      saved++;
     });
-    await batch.commit();
+    if (chunkWrites > 0) {
+      await batch.commit();
+    }
   }
   return saved;
 }

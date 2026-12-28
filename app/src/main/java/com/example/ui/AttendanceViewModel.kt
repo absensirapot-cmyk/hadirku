@@ -1361,7 +1361,9 @@ class AttendanceViewModel(
                 notes = finalNotes,
                 ownerId = ws.ownerId,
                 recordedByName = ws.officerName,
-                recordedByRole = ws.title.label
+                recordedByRole = ws.title.label,
+                allowedClass = if (!ws.canManageSchool && !ws.assignedClass.isNullOrBlank()) ws.assignedClass else null,
+                canUpdateOthers = ws.canManageSchool || ws.title.isWalas
             )
             _busy.value = false
             result.fold(

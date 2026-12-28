@@ -49,7 +49,7 @@ enum class OfficerTitle(val label: String) {
     KETUA_KELAS("Ketua Kelas"),
     WAKIL_KETUA("Wakil Ketua"),
     SEKRETARIS("Sekretaris"),
-    PENGURUS("Pengurus Kelas"),
+    PENGURUS("Petugas Kelas"),
     SISWA("Siswa");
 
     val isAdmin: Boolean get() = this == ADMIN

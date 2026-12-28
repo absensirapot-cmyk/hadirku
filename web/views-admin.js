@@ -213,7 +213,7 @@ export function AdminView({
         <button className=${`chip ${tab === "teachers" ? "active" : ""}`} onClick=${() => setTab("teachers")}>Guru (${teachers.length})</button>
         <button className=${`chip ${tab === "subjects" ? "active" : ""}`} onClick=${() => setTab("subjects")}>Mapel (${subjects.length})</button>
         <button className=${`chip ${tab === "exams" ? "active" : ""}`} onClick=${() => setTab("exams")}>Ujian (${examSchedules.length})</button>
-        <button className=${`chip ${tab === "officers" ? "active" : ""}`} onClick=${() => setTab("officers")}>Petugas (${officers.length})</button>
+        <button className=${`chip ${tab === "officers" ? "active" : ""}`} onClick=${() => setTab("officers")}>Petugas Kelas (${officers.length})</button>
       </div>
 
       ${tab === "school" && html`
@@ -788,8 +788,12 @@ export function AdminView({
           </div>
 
           <div className="card">
+            <h3 style=${{ marginTop: 0 }}>Petugas Kelas & Hak Akses</h3>
+            <p className="muted" style=${{ fontSize: 12, marginTop: -4, marginBottom: 12 }}>
+              <strong>Petugas Kelas</strong> (Ketua, Wakil, Sekretaris, Pengurus) & <strong>Wali Kelas</strong> otomatis login ke kelas tugasnya dan dapat melakukan <strong>Scan QR</strong> serta <strong>Absen Manual Sekaligus</strong> untuk siswa yang belum absen di kelasnya masing-masing.
+            </p>
             <div className="btn-row" style=${{ marginBottom: 12 }}>
-              <button className="btn sm" onClick=${() => setOffModal(true)}>+ Tambah Petugas (Ketua / Wakil / Walas)</button>
+              <button className="btn sm" onClick=${() => setOffModal(true)}>+ Tambah Petugas Kelas</button>
               ${onBulkSaveOfficers && html`
                 <label className="btn sm outline" style=${{ cursor: "pointer" }} title="Format CSV: Nama, Email, Jabatan, Kelas">
                   Impor Petugas (CSV)
@@ -805,6 +809,7 @@ export function AdminView({
                     "Nama,Email,Jabatan,Kelas",
                     `Budi Santoso,budi.walas@gmail.com,WALAS,${sampleClass}`,
                     `Siti Rahma,siti.ketua@gmail.com,KETUA_KELAS,${sampleClass}`,
+                    `Rani Putri,rani.petugas@gmail.com,PENGURUS,${sampleClass}`,
                     "Admin Sekolah,admin.sekolah@gmail.com,ADMIN,"
                   ].join("\n");
                   downloadText("contoh_impor_petugas.csv", csv);
@@ -813,7 +818,7 @@ export function AdminView({
               `}
             </div>
             <p className="muted" style=${{ fontSize: 12, marginTop: -4, marginBottom: 10 }}>
-              Format CSV petugas: <span className="mono">Nama, Email, Jabatan, Kelas</span> (Jabatan: ADMIN, WALAS, KETUA_KELAS, WAKIL_KETUA, SEKRETARIS, PENGURUS). Petugas otomatis masuk tanpa Kode Sekolah.
+              Format CSV: <span className="mono">Nama, Email, Jabatan, Kelas</span> (Jabatan: ADMIN, WALAS, KETUA_KELAS, WAKIL_KETUA, SEKRETARIS, PENGURUS). Petugas otomatis masuk tanpa Kode Sekolah.
             </p>
             <div className="table-wrap">
               <table>
@@ -1111,13 +1116,13 @@ function OfficerFormModal({ students, classes, onClose, onSave }) {
   return html`
     <div className="modal-backdrop" onClick=${onClose}>
       <div className="modal" onClick=${(e) => e.stopPropagation()}>
-        <h3>Tambah Petugas Absensi</h3>
+        <h3>Tambah Petugas Kelas / Akses</h3>
         <div className="field"><label>Jabatan</label>
           <select value=${title} onChange=${(e) => setTitle(e.target.value)}>
+            <option value="PENGURUS">Petugas Kelas (Pengurus)</option>
             <option value="KETUA_KELAS">Ketua Kelas</option>
             <option value="WAKIL_KETUA">Wakil Ketua</option>
             <option value="SEKRETARIS">Sekretaris</option>
-            <option value="PENGURUS">Pengurus Kelas</option>
             <option value="WALAS">Wali Kelas</option>
             <option value="ADMIN">Admin</option>
           </select>

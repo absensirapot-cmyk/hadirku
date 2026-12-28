@@ -170,7 +170,7 @@ fun HistoryScreen(
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = "Absen Manual",
+                            text = "Absen Sekaligus",
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
@@ -407,6 +407,7 @@ fun HistoryScreen(
             isAdmin = isAdmin,
             assignedClass = assignedClass,
             defaultClass = if (classFilter != "Semua") classFilter else assignedClass,
+            records = records,
             onDismiss = { showBulkDialog = false },
             onSubmit = { targets, dKey, tText, st, nts ->
                 onBulkRecordAttendance(targets, dKey, tText, st, nts) {

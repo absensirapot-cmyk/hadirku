@@ -56,7 +56,7 @@ import { AdminView } from "./views-admin.js";
 import { CheckInView } from "./views-checkin.js";
 import { ExamCardModal } from "./views-exam.js";
 import { KioskView } from "./views-kiosk.js";
-import { HistoryView, HomeView, ReportsView, WalasView } from "./views-staff.js";
+import { BulkAttendanceModal, HistoryView, HomeView, ReportsView, WalasView } from "./views-staff.js";
 import { StudentPortal } from "./views-student.js";
 
 function App() {
@@ -84,6 +84,7 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [showJoin, setShowJoin] = useState(false);
   const [showKiosk, setShowKiosk] = useState(false);
+  const [showHomeBulk, setShowHomeBulk] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [qrStudent, setQrStudent] = useState(null);
   const [examCardTarget, setExamCardTarget] = useState(null);
@@ -583,6 +584,7 @@ function App() {
             onNavigate=${setTab}
             onOpenJoin=${() => setShowJoin(true)}
             onOpenKiosk=${() => setShowKiosk(true)}
+            onOpenBulk=${() => setShowHomeBulk(true)}
           />
         `}
 
@@ -807,6 +809,25 @@ function App() {
               setTab("home");
               return res;
             }, (res) => `Terhubung otomatis sebagai ${TITLE_LABELS[res.title] || res.title} di ${res.schoolName}.`)
+          }
+        />
+      `}
+
+      ${showHomeBulk && !ws.isStudentPortal && html`
+        <${BulkAttendanceModal}
+          students=${visibleStudents}
+          records=${visibleRecords}
+          isAdmin=${ws.canManageSchool}
+          assignedClass=${ws.assignedClass}
+          defaultClass=${ws.isClassScoped && ws.assignedClass ? ws.assignedClass : null}
+          busy=${busy}
+          onClose=${() => setShowHomeBulk(false)}
+          onSubmit=${(targets, opts) =>
+            runBusy(async () => {
+              const n = await bulkRecordAttendance(ws, user, targets, opts, attendance);
+              setShowHomeBulk(false);
+              return n;
+            }, (n) => `Absen manual tersimpan untuk ${n} siswa.`)
           }
         />
       `}

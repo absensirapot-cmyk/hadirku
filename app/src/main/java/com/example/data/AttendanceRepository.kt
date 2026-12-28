@@ -2504,14 +2504,19 @@ class AttendanceRepository(
         notes: String?,
         ownerId: String = requireUserId(),
         recordedByName: String? = null,
-        recordedByRole: String? = null
+        recordedByRole: String? = null,
+        allowedClass: String? = null,
+        canUpdateOthers: Boolean = true
     ): Result<Int> {
         val docPath = "users/$ownerId/attendance"
         return try {
             val actorUid = requireUserId()
             val cleanDate = dateKey.trim()
             val cleanTime = timeText.trim()
-            require(students.isNotEmpty()) { "Pilih minimal 1 siswa." }
+            val scopedStudents = if (!allowedClass.isNullOrBlank()) {
+                students.filter { it.className == allowedClass }
+            } else students
+            require(scopedStudents.isNotEmpty()) { "Pilih minimal 1 siswa." }
             require(cleanDate.matches(Regex("^\\d{4}-\\d{2}-\\d{2}$"))) { "Format tanggal harus YYYY-MM-DD." }
             require(cleanTime.matches(Regex("^\\d{2}:\\d{2}$"))) { "Format jam harus HH:MM (mis. 07:15)." }
 
@@ -2521,11 +2526,15 @@ class AttendanceRepository(
             val cleanNotes = notes?.trim()?.take(200) ?: ""
             var saved = 0
 
-            students.distinctBy { it.id }.chunked(350).forEach { chunk ->
+            scopedStudents.distinctBy { it.id }.chunked(350).forEach { chunk ->
                 val batch = db.batch()
+                var chunkWrites = 0
                 chunk.forEach { stu ->
                     val existing = existingByStudent[stu.id]
                     if (existing != null && existing.id.isNotBlank()) {
+                        if (!canUpdateOthers && !existing.recordedByUid.isNullOrBlank() && existing.recordedByUid != actorUid) {
+                            return@forEach
+                        }
                         val ref = attendanceCollection(ownerId).document(existing.id)
                         val upd = mutableMapOf<String, Any>(
                             "studentName" to stu.name.trim().take(80),
@@ -2542,8 +2551,11 @@ class AttendanceRepository(
                         recordedByName?.trim()?.take(80)?.ifBlank { null }?.let { upd["recordedByName"] = it }
                         recordedByRole?.trim()?.take(40)?.ifBlank { null }?.let { upd["recordedByRole"] = it }
                         batch.update(ref, upd)
+                        chunkWrites++
+                        saved++
                     } else {
-                        val docRef = attendanceCollection(ownerId).document()
+                        val detId = sanitizeDocId("att", "${cleanDate}_${stu.id}")
+                        val docRef = attendanceCollection(ownerId).document(detId)
                         val rawMap = mutableMapOf<String, Any?>(
                             "userId" to ownerId,
                             "studentId" to stu.id,
@@ -2567,10 +2579,13 @@ class AttendanceRepository(
                         @Suppress("UNCHECKED_CAST")
                         val payload = rawMap.filterValues { it != null } as Map<String, Any>
                         batch.set(docRef, payload)
+                        chunkWrites++
+                        saved++
                     }
-                    saved++
                 }
-                batch.commit().await()
+                if (chunkWrites > 0) {
+                    batch.commit().await()
+                }
             }
             Result.success(saved)
         } catch (e: CancellationException) {

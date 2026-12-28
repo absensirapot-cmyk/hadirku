@@ -78,7 +78,7 @@ export function AttendanceTable({ records, canDelete, currentUid, isAdmin, isWal
   `;
 }
 
-export function HomeView({ ws, settings, students, records, locationState, onNavigate, onOpenJoin, onOpenKiosk }) {
+export function HomeView({ ws, settings, students, records, locationState, onNavigate, onOpenJoin, onOpenKiosk, onOpenBulk }) {
   const today = todayKey();
   const todayRecs = useMemo(() => records.filter((r) => r.dateKey === today), [records, today]);
   const hadir = todayRecs.filter((r) => r.status === "HADIR").length;
@@ -146,6 +146,7 @@ export function HomeView({ ws, settings, students, records, locationState, onNav
       <div className="card">
         <div className="btn-row">
           <button className="btn" onClick=${() => onNavigate("checkin")}>Mulai Absensi (QR / Peta / Wajah)</button>
+          ${onOpenBulk && students.length > 0 && html`<button className="btn soft" onClick=${onOpenBulk}>Absen Manual Sekaligus</button>`}
           ${onOpenKiosk && html`<button className="btn soft" onClick=${onOpenKiosk}>Mode Kios (Absen Cepat)</button>`}
           ${ws.isOwner && html`<button className="btn outline" onClick=${onOpenJoin}>Gabung Sekolah (Petugas / Siswa)</button>`}
           ${ws.canViewReports && html`<button className="btn soft" onClick=${() => onNavigate("reports")}>Lihat Laporan & Persentase</button>`}
@@ -301,6 +302,7 @@ export function WalasView({ settings, students, teachers, records, selectedClass
       ${showBulkModal && onBulkMark && html`
         <${BulkAttendanceModal}
           students=${classStudents}
+          records=${records}
           isAdmin=${false}
           assignedClass=${activeClass}
           defaultClass=${activeClass}
@@ -621,6 +623,7 @@ export function HistoryView({
       ${showBulkModal && onBulkRecordAttendance && html`
         <${BulkAttendanceModal}
           students=${students}
+          records=${records}
           isAdmin=${isAdmin}
           assignedClass=${assignedClass}
           defaultClass=${classFilter !== "Semua" ? classFilter : assignedClass}
@@ -684,7 +687,7 @@ function EditAttendanceModal({ record, busy, onClose, onSave }) {
   `;
 }
 
-export function BulkAttendanceModal({ students, isAdmin, assignedClass, defaultClass, busy, onClose, onSubmit }) {
+export function BulkAttendanceModal({ students, records = [], isAdmin, assignedClass, defaultClass, busy, onClose, onSubmit }) {
   const scopedStudents = useMemo(
     () => (!isAdmin && assignedClass ? (students || []).filter((s) => s.className === assignedClass) : (students || [])),
     [students, isAdmin, assignedClass]
@@ -712,18 +715,38 @@ export function BulkAttendanceModal({ students, isAdmin, assignedClass, defaultC
   const [notes, setNotes] = useState("");
   const [search, setSearch] = useState("");
   const [pickedIds, setPickedIds] = useState([]);
+  const [onlyUnchecked, setOnlyUnchecked] = useState(true);
+
+  const recordedByStudent = useMemo(() => {
+    const map = new Map();
+    (records || []).forEach((r) => {
+      if (r.dateKey === dateKey && r.studentId) map.set(r.studentId, r);
+    });
+    return map;
+  }, [records, dateKey]);
 
   const pickerList = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return scopedStudents.filter((s) => !q || (s.name || "").toLowerCase().includes(q) || (s.nis || "").toLowerCase().includes(q) || (s.className || "").toLowerCase().includes(q));
-  }, [scopedStudents, search]);
+    return scopedStudents.filter((s) => {
+      const okQ = !q || (s.name || "").toLowerCase().includes(q) || (s.nis || "").toLowerCase().includes(q) || (s.className || "").toLowerCase().includes(q);
+      const okUnchecked = !onlyUnchecked || !recordedByStudent.has(s.id);
+      return okQ && okUnchecked;
+    });
+  }, [scopedStudents, search, onlyUnchecked, recordedByStudent]);
 
-  const targets = useMemo(() => {
+  const scopeBaseTargets = useMemo(() => {
     if (scope === "ALL" && isAdmin) return scopedStudents;
     if (scope === "CLASS") return scopedStudents.filter((s) => s.className === selectedClass);
     const idSet = new Set(pickedIds);
     return scopedStudents.filter((s) => idSet.has(s.id));
   }, [scope, isAdmin, scopedStudents, selectedClass, pickedIds]);
+
+  const uncheckedInScope = useMemo(
+    () => scopeBaseTargets.filter((s) => !recordedByStudent.has(s.id)),
+    [scopeBaseTargets, recordedByStudent]
+  );
+
+  const targets = onlyUnchecked ? uncheckedInScope : scopeBaseTargets;
 
   const togglePick = (id) => {
     setPickedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -732,17 +755,36 @@ export function BulkAttendanceModal({ students, isAdmin, assignedClass, defaultC
   return html`
     <div className="modal-backdrop" onClick=${onClose}>
       <div className="modal" style=${{ maxWidth: 640 }} onClick=${(e) => e.stopPropagation()}>
-        <h3>Absen Manual / Massal</h3>
+        <h3>Absen Manual Sekaligus</h3>
         <p className="muted" style=${{ fontSize: 12, marginTop: -6 }}>
           ${isAdmin
-            ? "Admin dapat mengabsen semua siswa sekaligus, per kelas, atau memilih siswa tertentu."
-            : `Terkunci untuk kelas ${assignedClass || selectedClass} (bisa sekelas atau per orang).`}
+            ? "Admin dapat mengabsen siswa yang belum absen di semua kelas, per kelas, atau memilih siswa tertentu."
+            : `Terkunci untuk kelas ${assignedClass || selectedClass} (hanya siswa di kelas Anda).`}
         </p>
 
+        <div className="chip-row" style=${{ marginBottom: 6 }}>
+          <button
+            type="button"
+            className=${`chip ${onlyUnchecked ? "active" : ""}`}
+            onClick=${() => setOnlyUnchecked(true)}
+          >
+            Hanya Belum Absen (${scopedStudents.filter((s) => !recordedByStudent.has(s.id)).length})
+          </button>
+          ${isAdmin && html`
+            <button
+              type="button"
+              className=${`chip ${!onlyUnchecked ? "active" : ""}`}
+              onClick=${() => setOnlyUnchecked(false)}
+            >
+              Semua Termasuk Sudah Absen
+            </button>
+          `}
+        </div>
+
         <div className="chip-row">
-          ${isAdmin && html`<button type="button" className=${`chip ${scope === "ALL" ? "active" : ""}`} onClick=${() => setScope("ALL")}>Semua Siswa (${scopedStudents.length})</button>`}
-          <button type="button" className=${`chip ${scope === "CLASS" ? "active" : ""}`} onClick=${() => setScope("CLASS")}>${isAdmin ? "Per Kelas" : "Sekelas"}</button>
-          <button type="button" className=${`chip ${scope === "PICK" ? "active" : ""}`} onClick=${() => setScope("PICK")}>${isAdmin ? "Pilih Siswa" : "Per Orang"}</button>
+          ${isAdmin && html`<button type="button" className=${`chip ${scope === "ALL" ? "active" : ""}`} onClick=${() => setScope("ALL")}>Semua Kelas (${scopedStudents.length})</button>`}
+          <button type="button" className=${`chip ${scope === "CLASS" ? "active" : ""}`} onClick=${() => setScope("CLASS")}>${isAdmin ? "Per Kelas" : `Sekelas (${assignedClass || selectedClass})`}</button>
+          <button type="button" className=${`chip ${scope === "PICK" ? "active" : ""}`} onClick=${() => setScope("PICK")}>${isAdmin ? "Pilih Siswa" : "Pilih Per Orang"}</button>
         </div>
 
         ${scope === "CLASS" && availableClasses.length > 0 && html`
@@ -759,16 +801,17 @@ export function BulkAttendanceModal({ students, isAdmin, assignedClass, defaultC
             <div className="field" style=${{ marginBottom: 8 }}>
               <input value=${search} onInput=${(e) => setSearch(e.target.value)} placeholder="Cari nama, NIPD, atau kelas..." />
             </div>
-            <div style=${{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, marginBottom: 6 }}>
+            <div style=${{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, marginBottom: 6, flexWrap: "wrap", gap: 6 }}>
               <span className="muted">Dipilih: <strong>${pickedIds.length}</strong> siswa</span>
               <div className="btn-row">
-                <button type="button" className="btn sm outline" onClick=${() => setPickedIds(pickerList.map((s) => s.id))}>Pilih Semua</button>
+                <button type="button" className="btn sm outline" onClick=${() => setPickedIds(pickerList.filter((s) => !recordedByStudent.has(s.id)).map((s) => s.id))}>Pilih Belum Absen</button>
                 ${pickedIds.length > 0 && html`<button type="button" className="btn sm soft" onClick=${() => setPickedIds([])}>Bersihkan</button>`}
               </div>
             </div>
             <div style=${{ maxHeight: 190, overflowY: "auto", border: "1px solid var(--border)", borderRadius: 10, padding: 6 }}>
               ${pickerList.map((s) => {
                 const checked = pickedIds.includes(s.id);
+                const exRec = recordedByStudent.get(s.id);
                 return html`
                   <label key=${s.id} style=${{ display: "flex", alignItems: "center", gap: 8, padding: "6px 8px", borderRadius: 8, cursor: "pointer", background: checked ? "var(--primary-soft)" : "transparent" }}>
                     <input type="checkbox" checked=${checked} onChange=${() => togglePick(s.id)} style=${{ width: 16, height: 16 }} />
@@ -776,10 +819,13 @@ export function BulkAttendanceModal({ students, isAdmin, assignedClass, defaultC
                       <strong style=${{ fontSize: 13 }}>${s.name}</strong>
                       <span className="muted mono" style=${{ fontSize: 11, marginLeft: 6 }}>${s.className} • ${s.nis}</span>
                     </span>
+                    ${exRec
+                      ? html`<span className=${`badge ${exRec.status}`} style=${{ fontSize: 10 }}>${exRec.status}</span>`
+                      : html`<span className="pill" style=${{ fontSize: 10 }}>Belum</span>`}
                   </label>
                 `;
               })}
-              ${!pickerList.length && html`<div className="muted" style=${{ padding: 8, fontSize: 12 }}>Tidak ada siswa cocok.</div>`}
+              ${!pickerList.length && html`<div className="muted" style=${{ padding: 8, fontSize: 12 }}>${onlyUnchecked ? "Semua siswa di daftar ini sudah absen." : "Tidak ada siswa cocok."}</div>`}
             </div>
           </div>
         `}
@@ -801,14 +847,16 @@ export function BulkAttendanceModal({ students, isAdmin, assignedClass, defaultC
           <input value=${notes} onInput=${(e) => setNotes(e.target.value)} placeholder="Mis. Upacara / Absen massal pagi" />
         </div>
         <p className="muted" style=${{ fontSize: 11, marginTop: -4 }}>
-          Siswa yang sudah memiliki catatan di tanggal ${dateKey} akan diperbarui otomatis agar tidak ganda.
+          ${onlyUnchecked
+            ? `${scopeBaseTargets.length - uncheckedInScope.length} siswa yang sudah absen pada ${dateKey} dilewati otomatis agar tidak ganda.`
+            : `Siswa yang sudah memiliki catatan di tanggal ${dateKey} akan diperbarui otomatis agar tidak ganda.`}
         </p>
         <div className="btn-row" style=${{ justifyContent: "flex-end" }}>
           <button className="btn outline sm" onClick=${onClose}>Batal</button>
           <button
             className="btn sm"
             disabled=${busy || !targets.length}
-            onClick=${() => onSubmit(targets, { dateKey, timeText, status, notes })}
+            onClick=${() => onSubmit(targets, { dateKey, timeText, status, notes, onlyUnchecked })}
           >Simpan Absen (${targets.length} Siswa)</button>
         </div>
       </div>

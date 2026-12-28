@@ -131,6 +131,7 @@ fun AdminOfficersSection(
                     appendLine("Nama,Email,Jabatan,Kelas")
                     appendLine("Budi Santoso,budi.walas@gmail.com,WALAS,$sampleClass")
                     appendLine("Siti Rahma,siti.ketua@gmail.com,KETUA_KELAS,$sampleClass")
+                    appendLine("Rani Putri,rani.petugas@gmail.com,PENGURUS,$sampleClass")
                     appendLine("Admin Sekolah,admin.sekolah@gmail.com,ADMIN,")
                 }
                 context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(csv) }
@@ -271,7 +272,7 @@ fun AdminOfficersSection(
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Tambah Petugas", maxLines = 1, softWrap = false)
+                Text("Petugas Kelas", maxLines = 1, softWrap = false)
             }
             OutlinedButton(
                 onClick = {
@@ -473,7 +474,7 @@ private fun OfficerFormDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Tambah Petugas Absensi") },
+        title = { Text("Tambah Petugas Kelas / Akses") },
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),

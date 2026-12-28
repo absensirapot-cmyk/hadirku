@@ -510,6 +510,7 @@ fun WalasScreen(
             isAdmin = false,
             assignedClass = activeClass,
             defaultClass = activeClass,
+            records = records,
             onDismiss = { showBulkDialog = false },
             onSubmit = { targets, dKey, tText, st, nts ->
                 onBulkMark(targets, dKey, tText, st, nts) {

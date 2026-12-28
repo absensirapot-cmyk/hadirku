@@ -188,6 +188,7 @@ fun BulkManualAttendanceDialog(
     isAdmin: Boolean,
     assignedClass: String?,
     defaultClass: String? = null,
+    records: List<AttendanceRecord> = emptyList(),
     onDismiss: () -> Unit,
     onSubmit: (targetStudents: List<Student>, dateKey: String, timeText: String, status: AttendanceStatus, notes: String) -> Unit
 ) {
@@ -202,8 +203,8 @@ fun BulkManualAttendanceDialog(
 
     // Scope: 0 = Semua (Admin only), 1 = Per Kelas, 2 = Pilih Siswa
     val scopeOptions = remember(isAdmin) {
-        if (isAdmin) listOf(0 to "Semua Siswa", 1 to "Per Kelas", 2 to "Pilih Siswa")
-        else listOf(1 to "Sekelas", 2 to "Per Orang")
+        if (isAdmin) listOf(0 to "Semua Kelas", 1 to "Per Kelas", 2 to "Pilih Siswa")
+        else listOf(1 to "Sekelas", 2 to "Pilih Per Orang")
     }
     var scope by remember(isAdmin, defaultClass) {
         mutableStateOf(
@@ -229,6 +230,7 @@ fun BulkManualAttendanceDialog(
     var notes by remember { mutableStateOf("") }
     var search by remember { mutableStateOf("") }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var onlyUnchecked by remember { mutableStateOf(true) }
 
     val classScopedStudents = remember(students, isAdmin, assignedClass) {
         if (!isAdmin && !assignedClass.isNullOrBlank()) {
@@ -236,22 +238,36 @@ fun BulkManualAttendanceDialog(
         } else students
     }
 
-    val pickerStudents = remember(classScopedStudents, search) {
+    val recordedByStudent = remember(records, dateKey) {
+        records.filter { it.dateKey == dateKey }.associateBy { it.studentId }
+    }
+
+    val totalUncheckedCount = remember(classScopedStudents, recordedByStudent) {
+        classScopedStudents.count { !recordedByStudent.containsKey(it.id) }
+    }
+
+    val pickerStudents = remember(classScopedStudents, search, onlyUnchecked, recordedByStudent) {
         val q = search.trim().lowercase()
         classScopedStudents.filter {
-            q.isEmpty() ||
+            val okQ = q.isEmpty() ||
                 it.name.lowercase().contains(q) ||
                 it.nis.lowercase().contains(q) ||
                 it.className.lowercase().contains(q)
+            val okUnchecked = !onlyUnchecked || !recordedByStudent.containsKey(it.id)
+            okQ && okUnchecked
         }
     }
 
-    val targets = remember(scope, selectedClass, selectedIds, classScopedStudents) {
+    val baseTargets = remember(scope, selectedClass, selectedIds, classScopedStudents, isAdmin) {
         when (scope) {
             0 -> if (isAdmin) classScopedStudents else classScopedStudents.filter { it.className == selectedClass }
             1 -> classScopedStudents.filter { it.className == selectedClass }
             else -> classScopedStudents.filter { selectedIds.contains(it.id) }
         }
+    }
+
+    val targets = remember(baseTargets, onlyUnchecked, recordedByStudent) {
+        if (onlyUnchecked) baseTargets.filter { !recordedByStudent.containsKey(it.id) } else baseTargets
     }
 
     Dialog(
@@ -279,12 +295,12 @@ fun BulkManualAttendanceDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Absen Manual / Massal",
+                            text = "Absen Manual Sekaligus",
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = if (isAdmin) "Admin dapat mengabsen semua, per kelas, atau per siswa."
+                            text = if (isAdmin) "Admin dapat mengabsen siswa yang belum absen di semua atau per kelas."
                             else "Terkunci untuk kelas ${assignedClass ?: selectedClass}.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -292,6 +308,25 @@ fun BulkManualAttendanceDialog(
                     }
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_back))
+                    }
+                }
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        FilterChip(
+                            selected = onlyUnchecked,
+                            onClick = { onlyUnchecked = true },
+                            label = { Text("Hanya Belum Absen ($totalUncheckedCount)", maxLines = 1, softWrap = false) }
+                        )
+                    }
+                    if (isAdmin) {
+                        item {
+                            FilterChip(
+                                selected = !onlyUnchecked,
+                                onClick = { onlyUnchecked = false },
+                                label = { Text("Semua Termasuk Sudah Absen", maxLines = 1, softWrap = false) }
+                            )
+                        }
                     }
                 }
 
@@ -345,8 +380,10 @@ fun BulkManualAttendanceDialog(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            TextButton(onClick = { selectedIds = pickerStudents.map { it.id }.toSet() }) {
-                                Text("Pilih Semua")
+                            TextButton(onClick = {
+                                selectedIds = pickerStudents.filter { !recordedByStudent.containsKey(it.id) }.map { it.id }.toSet()
+                            }) {
+                                Text("Pilih Belum Absen")
                             }
                             if (selectedIds.isNotEmpty()) {
                                 TextButton(onClick = { selectedIds = emptySet() }) {
@@ -363,6 +400,7 @@ fun BulkManualAttendanceDialog(
                     ) {
                         items(pickerStudents, key = { it.id }) { stu ->
                             val checked = selectedIds.contains(stu.id)
+                            val exRec = recordedByStudent[stu.id]
                             Surface(
                                 color = if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
                                 else MaterialTheme.colorScheme.surfaceContainerLow,
@@ -392,6 +430,11 @@ fun BulkManualAttendanceDialog(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
+                                    Text(
+                                        text = exRec?.parsedStatus?.label ?: "Belum",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (exRec != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                         }
@@ -440,7 +483,11 @@ fun BulkManualAttendanceDialog(
                 )
 
                 Text(
-                    text = "Data pada tanggal $dateKey untuk siswa yang sudah tercatat akan diperbarui otomatis agar tidak ganda.",
+                    text = if (onlyUnchecked) {
+                        "${baseTargets.size - targets.size} siswa yang sudah absen pada $dateKey dilewati otomatis agar tidak ganda."
+                    } else {
+                        "Data pada tanggal $dateKey untuk siswa yang sudah tercatat akan diperbarui otomatis agar tidak ganda."
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

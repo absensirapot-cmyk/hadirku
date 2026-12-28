@@ -40,6 +40,7 @@ import {
   subscribeProfile,
   subscribeWorkspace,
   syncStudentEmailInvites,
+  syncTeacherEmailInvites,
   toggleOfficerActive,
   updateAttendanceRecord,
   updateOwnStudentProfile,
@@ -641,9 +642,13 @@ function App() {
                   }, (saved) => saved ? `Akun ${s.name} diatur ke ${saved} (siap auto-login).` : `Akun siswa ${s.name} diputuskan.`)}
                   onShowQr=${setQrStudent}
                   onShowExamCard=${(student, titleFilter = "Semua") => setExamCardTarget({ student, titleFilter })}
-                  onSaveTeacher=${(existing, data, onDone) => runBusy(async () => { await upsertTeacher(ws.ownerId, existing, data); onDone(); }, "Data guru disimpan.")}
+                  onSaveTeacher=${(existing, data, onDone) => runBusy(async () => { await upsertTeacher(ws.ownerId, existing, data, { schoolCode: ws.schoolCode, schoolName: settings.schoolName }); onDone(); }, "Data guru disimpan & akun login disinkronkan.")}
                   onDeleteTeacher=${(t) => { if (confirm(`Hapus guru "${t.name}"?`)) runBusy(() => deleteEntity(ws.ownerId, "teachers", t.id), "Data guru dihapus."); }}
-                  onImportTeachers=${(rows) => rows.length ? runBusy(() => importTeachersBatch(ws.ownerId, rows, teachers), `Berhasil impor ${rows.length} guru.`) : notify("CSV guru tidak valid.")}
+                  onImportTeachers=${(rows) => rows.length ? runBusy(() => importTeachersBatch(ws.ownerId, rows, teachers, { schoolCode: ws.schoolCode, schoolName: settings.schoolName }), `Berhasil impor ${rows.length} guru & akun email disinkronkan.`) : notify("CSV guru tidak valid.")}
+                  onSyncTeacherEmailInvites=${() => runBusy(
+                    () => syncTeacherEmailInvites(ws, teachers, settings.schoolName),
+                    (r) => `Sinkron selesai: ${r.synced} akun guru siap login (${r.skipped} dilewati).`
+                  )}
                   onSaveSubject=${(existing, data, onDone) => runBusy(async () => { await upsertSubject(ws.ownerId, existing, data); onDone(); }, "Mata pelajaran disimpan.")}
                   onDeleteSubject=${(m) => { if (confirm(`Hapus mata pelajaran "${m.name}"?`)) runBusy(() => deleteEntity(ws.ownerId, "subjects", m.id), "Mata pelajaran dihapus."); }}
                   onSaveExamSchedule=${(existing, data, onDone) => runBusy(async () => { await upsertExamSchedule(ws.ownerId, existing, data); onDone(); }, "Jadwal ujian disimpan.")}
@@ -673,7 +678,7 @@ function App() {
                   records=${visibleRecords}
                   selectedClass=${ws.isClassScoped && ws.assignedClass ? ws.assignedClass : selectedClass}
                   busy=${busy}
-                  onSelectClass=${(cls) => { if (!ws.isClassScoped) setSelectedClass(cls); }}
+                  onSelectClass=${(cls) => { if (!ws.isClassScoped || !ws.assignedClass) setSelectedClass(cls); }}
                   onQuickMark=${(s, status) =>
                     runBusy(() => recordAttendance(ws, user, s, {
                       status,
@@ -774,6 +779,7 @@ function App() {
           onJoinOfficer=${(code) =>
             runBusy(async () => {
               const o = await joinAsOfficer(user, code);
+              setWorkspaceRefresh((n) => n + 1);
               setShowJoin(false);
               setTab("home");
               return o;
@@ -782,6 +788,7 @@ function App() {
           onJoinStudent=${(code, nipd, nisn) =>
             runBusy(async () => {
               const reg = await joinAsStudent(user, code, nipd, nisn);
+              setWorkspaceRefresh((n) => n + 1);
               setShowJoin(false);
               setTab("home");
               return reg;
@@ -794,6 +801,7 @@ function App() {
               if (!res) {
                 throw new Error("Belum ada undangan aktif untuk email Google ini.");
               }
+              setWorkspaceRefresh((n) => n + 1);
               setShowJoin(false);
               setTab("home");
               return res;

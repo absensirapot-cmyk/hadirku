@@ -972,12 +972,18 @@ class AttendanceViewModel(
                 email = email,
                 ownerId = currentOwnerId(),
                 subject = subject,
-                phone = phone
+                phone = phone,
+                schoolCode = currentSchoolCode(),
+                schoolName = currentSchoolName()
             )
             _busy.value = false
             result.fold(
                 onSuccess = {
-                    _events.tryEmit("Guru \"$name\" ditambahkan.")
+                    val hasEmail = !email.isNullOrBlank() && email.contains("@")
+                    _events.tryEmit(
+                        if (hasEmail) "Guru \"$name\" ditambahkan & siap login."
+                        else "Guru \"$name\" ditambahkan."
+                    )
                     onDone()
                 },
                 onFailure = { e ->
@@ -1009,12 +1015,18 @@ class AttendanceViewModel(
                 email = email,
                 ownerId = currentOwnerId(),
                 subject = subject,
-                phone = phone
+                phone = phone,
+                schoolCode = currentSchoolCode(),
+                schoolName = currentSchoolName()
             )
             _busy.value = false
             result.fold(
                 onSuccess = {
-                    _events.tryEmit("Data guru diperbarui.")
+                    val hasEmail = !email.isNullOrBlank() && email.contains("@")
+                    _events.tryEmit(
+                        if (hasEmail) "Data guru diperbarui & akun login disinkronkan."
+                        else "Data guru diperbarui."
+                    )
                     onDone()
                 },
                 onFailure = { e ->
@@ -1141,14 +1153,40 @@ class AttendanceViewModel(
         }
         viewModelScope.launch {
             _busy.value = true
-            val result = repository.importTeachersBatch(rows, currentOwnerId())
+            val result = repository.importTeachersBatch(
+                rows = rows,
+                ownerId = currentOwnerId(),
+                schoolCode = currentSchoolCode(),
+                schoolName = currentSchoolName()
+            )
             _busy.value = false
             result.fold(
                 onSuccess = { count ->
-                    _events.tryEmit("Berhasil mengimpor $count data guru.")
+                    _events.tryEmit("Berhasil mengimpor $count data guru & akun email disinkronkan.")
                 },
                 onFailure = { e ->
                     _events.tryEmit(e.message ?: "Gagal impor data guru.")
+                }
+            )
+        }
+    }
+
+    fun syncTeacherEmailInvites(teachers: List<Teacher>) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.syncTeacherEmailInvites(
+                teachers = teachers,
+                ownerId = currentOwnerId(),
+                schoolCode = currentSchoolCode(),
+                schoolName = currentSchoolName()
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = { (synced, skipped) ->
+                    _events.tryEmit("Sinkron selesai: $synced akun guru siap login ($skipped dilewati).")
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal menyinkronkan akun guru.")
                 }
             )
         }

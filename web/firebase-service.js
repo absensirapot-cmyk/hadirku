@@ -9,6 +9,7 @@ import {
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -971,7 +972,77 @@ export async function syncStudentEmailInvites(ws, students, schoolName) {
   return { synced, skipped };
 }
 
-export async function upsertTeacher(ownerId, existing, input) {
+async function syncTeacherOfficerInvite(ownerId, teacher, inviteCtx = null) {
+  const email = String(teacher?.email || "").trim().toLowerCase().slice(0, 100);
+  if (!email.includes("@") || email.length < 5) return false;
+  const myEmail = String(authInstance?.currentUser?.email || "").trim().toLowerCase();
+  if (myEmail && email === myEmail) return false;
+
+  const role = String(teacher?.role || "GURU").toUpperCase();
+  const title = role === "ADMIN" ? "ADMIN" : "WALAS";
+  const assignedClass =
+    title !== "ADMIN" ? String(teacher?.homeroomClass || "").trim().slice(0, 40) : "";
+  const name = String(teacher?.name || "Guru").trim().slice(0, 80);
+  const oid = sanitizeDocId("off", email);
+  const ref = doc(dbInstance, "users", ownerId, "officers", oid);
+  const snap = await getDoc(ref);
+
+  const data = {
+    userId: ownerId,
+    name: name.length >= 2 ? name : "Guru",
+    email,
+    title,
+    active: true,
+    updatedAt: serverTimestamp()
+  };
+
+  if (snap.exists()) {
+    const updatePayload = { ...data };
+    if (assignedClass) {
+      updatePayload.assignedClass = assignedClass;
+    } else if ("assignedClass" in (snap.data() || {})) {
+      updatePayload.assignedClass = deleteField();
+    }
+    await updateDoc(ref, updatePayload);
+  } else {
+    if (assignedClass) data.assignedClass = assignedClass;
+    await setDoc(ref, { ...data, createdAt: serverTimestamp() });
+  }
+
+  await upsertEmailInvite(ownerId, {
+    schoolCode: inviteCtx?.schoolCode,
+    schoolName: inviteCtx?.schoolName,
+    email,
+    role: "OFFICER",
+    title,
+    displayName: data.name,
+    officerId: oid,
+    assignedClass: assignedClass || undefined,
+    active: true
+  });
+  return true;
+}
+
+export async function syncTeacherEmailInvites(ws, teachers, schoolName) {
+  let synced = 0;
+  let skipped = 0;
+  for (const t of teachers || []) {
+    try {
+      const ok = await syncTeacherOfficerInvite(ws.ownerId, t, {
+        schoolCode: ws.schoolCode,
+        schoolName
+      });
+      if (ok) synced++;
+      else skipped++;
+    } catch (err) {
+      console.warn("syncTeacherEmailInvites err", t?.email, err);
+      skipped++;
+    }
+  }
+  return { synced, skipped };
+}
+
+export async function upsertTeacher(ownerId, existing, input, inviteCtx = null) {
   const nip = String(input.nip || "").trim().slice(0, 40);
   const name = String(input.name || "").trim().slice(0, 80);
   if (!nip) throw new Error("NIP / NUPTK wajib diisi.");
@@ -995,6 +1066,10 @@ export async function upsertTeacher(ownerId, existing, input) {
   } else {
     const ref = doc(collection(dbInstance, "users", ownerId, "teachers"));
     await setDoc(ref, { ...data, createdAt: serverTimestamp() });
+  }
+
+  if (data.email.includes("@")) {
+    await syncTeacherOfficerInvite(ownerId, data, inviteCtx);
   }
 }
 
@@ -1052,7 +1127,7 @@ export async function upsertExamSchedule(ownerId, existing, input) {
   else await setDoc(ref, { ...data, createdAt: serverTimestamp() });
 }
 
-export async function importTeachersBatch(ownerId, rows, existingTeachers) {
+export async function importTeachersBatch(ownerId, rows, existingTeachers, inviteCtx = null) {
   const col = collection(dbInstance, "users", ownerId, "teachers");
   const existingByNipName = new Map(
     existingTeachers.map((t) => [
@@ -1060,6 +1135,7 @@ export async function importTeachersBatch(ownerId, rows, existingTeachers) {
       t.id
     ])
   );
+  const toSync = [];
   for (let i = 0; i < rows.length; i += 300) {
     const batch = writeBatch(dbInstance);
     for (const r of rows.slice(i, i + 300)) {
@@ -1084,8 +1160,16 @@ export async function importTeachersBatch(ownerId, rows, existingTeachers) {
         batch.set(ref, { ...data, createdAt: serverTimestamp() });
         existingByNipName.set(key, ref.id);
       }
+      if (data.email.includes("@")) toSync.push(data);
     }
     await batch.commit();
+  }
+  for (const t of toSync) {
+    try {
+      await syncTeacherOfficerInvite(ownerId, t, inviteCtx);
+    } catch (err) {
+      console.warn("importTeachersBatch invite sync err", t?.email, err);
+    }
   }
 }
 
@@ -1223,34 +1307,70 @@ export async function autoJoinByEmail(user, forceManual = false) {
 
   if (inv.role === "OFFICER") {
     const officerId = inv.officerId || sanitizeDocId("off", emailLower);
+    let effTitle = inv.title || "WALAS";
+    let effClass = inv.assignedClass ? String(inv.assignedClass).trim().slice(0, 40) : "";
+    let effName = (inv.displayName || user.displayName || "Petugas").slice(0, 80);
+    try {
+      const offSnap = await getDoc(doc(dbInstance, "users", inv.ownerId, "officers", officerId));
+      if (!offSnap.exists() || offSnap.data()?.active !== true) {
+        return null;
+      }
+      const offData = offSnap.data();
+      effTitle = offData.title || effTitle;
+      effClass = offData.assignedClass ? String(offData.assignedClass).trim().slice(0, 40) : "";
+      effName = String(offData.name || effName).trim().slice(0, 80);
+    } catch (err) {
+      console.warn("autoJoin officer lookup err", err);
+    }
+
     const memberRef = doc(dbInstance, "users", inv.ownerId, "members", user.uid);
     const existingMember = await getDoc(memberRef);
+    const existingData = existingMember.exists() ? existingMember.data() : null;
+    if (existingData && existingData.active === false) {
+      throw new Error("Akun petugas/guru ini sedang dinonaktifkan oleh Admin.");
+    }
+
+    const existingClass = existingData?.assignedClass ? String(existingData.assignedClass).trim() : "";
+    const needsMemberRecreate =
+      !existingMember.exists() ||
+      existingData.officerId !== officerId ||
+      existingData.title !== effTitle ||
+      existingClass !== effClass;
+
+    if (existingMember.exists() && needsMemberRecreate) {
+      await deleteDoc(memberRef);
+    }
+
     const memberPayload = {
       ownerId: inv.ownerId,
       memberUid: user.uid,
       officerId,
       email: emailLower,
-      name: (inv.displayName || user.displayName || "Petugas").slice(0, 80),
-      title: inv.title || "WALAS",
+      name: effName,
+      title: effTitle,
       active: true,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     };
-    if (inv.assignedClass) memberPayload.assignedClass = inv.assignedClass;
+    if (effClass) memberPayload.assignedClass = effClass;
 
     const profData = {
       userId: user.uid,
       activeOwnerId: inv.ownerId,
       schoolCode,
       officerId,
-      officerName: (inv.displayName || user.displayName || "Petugas").slice(0, 80),
-      title: inv.title || "WALAS",
+      officerName: effName,
+      title: effTitle,
       updatedAt: serverTimestamp()
     };
-    if (inv.assignedClass) profData.assignedClass = inv.assignedClass;
+    if (effClass) {
+      profData.assignedClass = effClass;
+    } else if (profSnap.exists() && "assignedClass" in (profSnap.data() || {})) {
+      profData.assignedClass = deleteField();
+    }
 
     const batch = writeBatch(dbInstance);
-    if (!existingMember.exists()) {
+    if (needsMemberRecreate) {
       batch.set(memberRef, memberPayload);
     }
     if (profSnap.exists()) batch.update(profRef, profData);
@@ -1259,8 +1379,11 @@ export async function autoJoinByEmail(user, forceManual = false) {
     setAutoJoinDismissed(user.uid, false);
     return {
       role: "OFFICER",
-      title: inv.title || "WALAS",
-      name: inv.displayName || "Petugas",
+      title: effTitle,
+      name: effName,
+      ownerId: inv.ownerId,
+      officerId,
+      schoolCode,
       schoolName: inv.schoolName || "Sekolah"
     };
   }

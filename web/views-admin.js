@@ -42,6 +42,7 @@ export function AdminView({
   onSaveTeacher,
   onDeleteTeacher,
   onImportTeachers,
+  onSyncTeacherEmailInvites,
   onSaveSubject,
   onDeleteSubject,
   onSaveExamSchedule,
@@ -698,6 +699,15 @@ export function AdminView({
               }} />
             </label>
             <button className="btn sm soft" disabled=${!teachers.length} onClick=${() => { downloadText("data_guru_hadirku.csv", exportTeachersCsv(teachers)); onNotify("CSV guru diunduh."); }}>Ekspor CSV</button>
+            ${onSyncTeacherEmailInvites && html`
+              <button
+                className="btn sm outline"
+                disabled=${busy || !teachers.some((t) => String(t.email || "").includes("@"))}
+                onClick=${onSyncTeacherEmailInvites}
+              >
+                Sinkron Akun Guru
+              </button>
+            `}
           </div>
           <div className="table-wrap">
             <table>

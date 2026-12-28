@@ -154,7 +154,8 @@ fun AdminScreen(
     modifier: Modifier = Modifier,
     onBulkAssignExamRoom: ((List<Student>, String) -> Unit)? = null,
     onBulkDistributeExamRooms: ((Map<String, String>, String) -> Unit)? = null,
-    onSyncStudentEmailInvites: (() -> Unit)? = null
+    onSyncStudentEmailInvites: (() -> Unit)? = null,
+    onSyncTeacherEmailInvites: (() -> Unit)? = null
 ) {
     var selectedSection by remember { mutableIntStateOf(0) } // 0=Sekolah, 1=Siswa, 2=Guru, 3=Mapel, 4=Ujian, 5=Petugas
     val availableClasses = remember(students) {
@@ -289,6 +290,7 @@ fun AdminScreen(
                 onUpdateTeacher = onUpdateTeacher,
                 onDeleteTeacher = onDeleteTeacher,
                 onImportTeachers = onImportTeachers,
+                onSyncTeacherEmailInvites = onSyncTeacherEmailInvites,
                 onNotify = onNotify
             )
             3 -> AdminSubjectsSection(
@@ -1659,6 +1661,7 @@ private fun AdminTeachersSection(
     onUpdateTeacher: (Teacher, String, String, TeacherRole, String?, String?, String?, String?, () -> Unit) -> Unit,
     onDeleteTeacher: (Teacher) -> Unit,
     onImportTeachers: (List<TeacherSeedRow>) -> Unit,
+    onSyncTeacherEmailInvites: (() -> Unit)? = null,
     onNotify: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -1744,6 +1747,22 @@ private fun AdminTeachersSection(
                 Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("Ekspor", maxLines = 1, softWrap = false)
+            }
+        }
+        if (onSyncTeacherEmailInvites != null && teachers.any { !it.email.isNullOrBlank() && it.email.contains("@") }) {
+            OutlinedButton(
+                onClick = onSyncTeacherEmailInvites,
+                enabled = !isBusy,
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("sync_teacher_email_invites_button")
+            ) {
+                Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Sinkron Akun Guru", maxLines = 1, softWrap = false)
             }
         }
 

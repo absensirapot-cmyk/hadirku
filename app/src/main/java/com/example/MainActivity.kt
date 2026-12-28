@@ -725,6 +725,9 @@ private fun AuthenticatedShell(
                                         },
                                         onSyncStudentEmailInvites = {
                                             viewModel.syncStudentEmailInvites(allStudents)
+                                        },
+                                        onSyncTeacherEmailInvites = {
+                                            viewModel.syncTeacherEmailInvites(teachers)
                                         }
                                     )
                                 } else {
@@ -738,7 +741,9 @@ private fun AuthenticatedShell(
                                             workspace.assignedClass!!
                                         } else homeroomClass,
                                         onSelectClass = { cls ->
-                                            if (!workspace.isClassScopedOfficer) viewModel.setHomeroomClass(cls)
+                                            if (!workspace.isClassScopedOfficer || workspace.assignedClass.isNullOrBlank()) {
+                                                viewModel.setHomeroomClass(cls)
+                                            }
                                         },
                                         onQuickMark = { student, status ->
                                             viewModel.recordAttendance(

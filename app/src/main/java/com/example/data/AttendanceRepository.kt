@@ -2777,5 +2777,166 @@ class AttendanceRepository(
             Result.failure(e)
         }
     }
+
+    private fun messagesCollection(ownerId: String) =
+        db.collection("users").document(ownerId).collection("messages")
+
+    fun observeMessages(
+        ownerId: String,
+        currentUid: String,
+        isAdmin: Boolean
+    ): Flow<List<SchoolMessage>> = flow {
+        require(ownerId.isNotBlank() && currentUid.isNotBlank()) { "ID pengguna tidak boleh kosong" }
+        val col = messagesCollection(ownerId)
+        val query = if (isAdmin) {
+            col
+        } else {
+            col.whereIn("recipientUid", listOf(currentUid, SchoolMessage.BROADCAST_UID))
+        }
+        emitAll(
+            query.snapshots()
+                .map { snapshot ->
+                    snapshot.documents.mapNotNull { doc ->
+                        doc.toObject(
+                            SchoolMessage::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                        )?.copy(id = doc.id)
+                    }.sortedByDescending {
+                        (it.createdAt ?: it.updatedAt)?.toDate()?.time ?: 0L
+                    }
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    emit(emptyList())
+                }
+        )
+    }
+
+    suspend fun sendSchoolMessage(
+        ownerId: String,
+        senderName: String,
+        senderRole: String,
+        recipientUid: String,
+        recipientName: String,
+        recipientTitle: String? = null,
+        recipientClass: String? = null,
+        title: String,
+        body: String,
+        priority: MessagePriority = MessagePriority.NORMAL
+    ): Result<String> {
+        var docPath = "users/$ownerId/messages"
+        return try {
+            val senderUid = requireUserId()
+            require(ownerId.isNotBlank()) { "Sekolah tidak valid." }
+            val cleanRecipientUid = recipientUid.trim()
+            require(
+                cleanRecipientUid == SchoolMessage.BROADCAST_UID ||
+                    cleanRecipientUid.matches(Regex("^[a-zA-Z0-9_\\-]{1,128}$"))
+            ) { "Penerima tidak valid." }
+            val cleanTitle = title.trim().take(100)
+            val cleanBody = body.trim().take(1500)
+            require(cleanTitle.isNotEmpty()) { "Judul pesan wajib diisi." }
+            require(cleanBody.isNotEmpty()) { "Isi pesan tidak boleh kosong." }
+
+            val docRef = messagesCollection(ownerId).document()
+            docPath = docRef.path
+            @Suppress("UNCHECKED_CAST")
+            val payload = mutableMapOf<String, Any?>(
+                "ownerId" to ownerId,
+                "senderUid" to senderUid,
+                "senderName" to senderName.trim().take(80).ifBlank { "Admin" },
+                "senderRole" to senderRole.trim().take(40).ifBlank { "ADMIN" },
+                "recipientUid" to cleanRecipientUid,
+                "recipientName" to recipientName.trim().take(80).ifBlank {
+                    if (cleanRecipientUid == SchoolMessage.BROADCAST_UID) "Semua Pengguna" else "Pengguna"
+                },
+                "recipientTitle" to recipientTitle?.trim()?.take(40)?.ifBlank { null },
+                "recipientClass" to QrAndGeoUtils.normalizeClassList(recipientClass).take(240).ifBlank { null },
+                "title" to cleanTitle,
+                "body" to cleanBody,
+                "priority" to priority.name,
+                "readByUids" to emptyList<String>(),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null } as Map<String, Any>
+            docRef.set(payload).await()
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markMessageRead(ownerId: String, messageId: String): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.success(Unit)
+        if (ownerId.isBlank() || messageId.isBlank()) return Result.success(Unit)
+        val docRef = messagesCollection(ownerId).document(messageId)
+        return try {
+            docRef.update(
+                mapOf(
+                    "readByUids" to FieldValue.arrayUnion(uid),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markAllMessagesRead(ownerId: String, messageIds: List<String>): Result<Int> {
+        val uid = auth.currentUser?.uid ?: return Result.success(0)
+        if (ownerId.isBlank() || messageIds.isEmpty()) return Result.success(0)
+        val docPath = "users/$ownerId/messages"
+        return try {
+            var count = 0
+            messageIds.distinct().filter { it.isNotBlank() }.chunked(350).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { msgId ->
+                    batch.update(
+                        messagesCollection(ownerId).document(msgId),
+                        mapOf(
+                            "readByUids" to FieldValue.arrayUnion(uid),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                batch.commit().await()
+                count += chunk.size
+            }
+            Result.success(count)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteSchoolMessage(ownerId: String, messageId: String): Result<Unit> {
+        var docPath = "users/$ownerId/messages/$messageId"
+        return try {
+            requireUserId()
+            require(ownerId.isNotBlank() && messageId.isNotBlank()) { "ID pesan tidak valid." }
+            val docRef = messagesCollection(ownerId).document(messageId)
+            docPath = docRef.path
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
 }
+
 

@@ -94,13 +94,17 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.GroupAdd
+import androidx.compose.material.icons.rounded.Mail
 import com.example.data.ExamSchedule
+import com.example.data.MessagePriority
 import com.example.data.Officer
 import com.example.data.OfficerSeedRow
 import com.example.data.OfficerTitle
+import com.example.data.SchoolMessage
 import com.example.data.StudentEmailSeedRow
 import com.example.data.Subject
 import com.example.data.TeacherSeedRow
+import com.example.data.UserPresence
 import com.example.ui.components.BannerImageView
 import com.example.ui.components.CampusMapView
 import com.example.ui.components.ExamCardDialog
@@ -156,9 +160,23 @@ fun AdminScreen(
     onBulkAssignExamRoom: ((List<Student>, String) -> Unit)? = null,
     onBulkDistributeExamRooms: ((Map<String, String>, String) -> Unit)? = null,
     onSyncStudentEmailInvites: (() -> Unit)? = null,
-    onSyncTeacherEmailInvites: (() -> Unit)? = null
+    onSyncTeacherEmailInvites: (() -> Unit)? = null,
+    presences: List<UserPresence> = emptyList(),
+    messages: List<SchoolMessage> = emptyList(),
+    currentUid: String = "",
+    onSendMessage: (
+        recipientUid: String,
+        recipientName: String,
+        recipientTitle: String?,
+        recipientClass: String?,
+        title: String,
+        body: String,
+        priority: MessagePriority,
+        onDone: () -> Unit
+    ) -> Unit = { _, _, _, _, _, _, _, onDone -> onDone() },
+    onDeleteMessage: (SchoolMessage) -> Unit = {}
 ) {
-    var selectedSection by remember { mutableIntStateOf(0) } // 0=Sekolah, 1=Siswa, 2=Guru, 3=Mapel, 4=Ujian, 5=Petugas
+    var selectedSection by remember { mutableIntStateOf(0) } // 0=Sekolah, 1=Siswa, 2=Guru, 3=Mapel, 4=Ujian, 5=Petugas, 6=Kalender, 7=Pesan
     val availableClasses = remember(students) {
         (InitialStudentData.distinctClasses + students.map { it.className }).distinct().sorted()
     }
@@ -175,7 +193,7 @@ fun AdminScreen(
             color = MaterialTheme.colorScheme.onBackground
         )
         Text(
-            text = "Kelola sekolah, siswa, guru, mapel, ujian, petugas & hari libur",
+            text = "Kelola sekolah, siswa, guru, mapel, ujian, petugas, hari libur & pesan",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -260,6 +278,17 @@ fun AdminScreen(
                     modifier = Modifier
                         .width(76.dp)
                         .testTag("admin_tab_calendar")
+                )
+            }
+            item {
+                AdminTabPill(
+                    label = "Pesan",
+                    icon = Icons.Rounded.Mail,
+                    selected = selectedSection == 7,
+                    onClick = { selectedSection = 7 },
+                    modifier = Modifier
+                        .width(76.dp)
+                        .testTag("admin_tab_messages")
                 )
             }
         }
@@ -348,6 +377,15 @@ fun AdminScreen(
                 settings = settings,
                 isBusy = isBusy,
                 onSaveSettings = onSaveSettings,
+                onNotify = onNotify
+            )
+            7 -> AdminMessagesSection(
+                presences = presences,
+                messages = messages,
+                currentUid = currentUid,
+                isBusy = isBusy,
+                onSendMessage = onSendMessage,
+                onDeleteMessage = onDeleteMessage,
                 onNotify = onNotify
             )
         }

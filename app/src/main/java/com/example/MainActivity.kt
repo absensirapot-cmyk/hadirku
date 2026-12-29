@@ -92,6 +92,9 @@ import com.example.ui.screens.StudentHomeTab
 import com.example.ui.screens.StudentProfileTab
 import com.example.ui.screens.StudentQrTab
 import com.example.ui.screens.WalasScreen
+import com.example.data.UserPresence
+import com.example.ui.components.ComposeMessageDialog
+import com.example.ui.components.InboxDialog
 import com.example.ui.components.OnlinePresenceDialog
 import com.example.ui.theme.HadirKuTheme
 import com.example.util.LocationHelper
@@ -208,6 +211,7 @@ private fun AuthenticatedShell(
     val isBusy by viewModel.busy.collectAsStateWithLifecycle()
     val isResolvingRole by viewModel.isResolvingRole.collectAsStateWithLifecycle()
     val presences by viewModel.presenceState.collectAsStateWithLifecycle()
+    val messages by viewModel.messagesState.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -215,9 +219,14 @@ private fun AuthenticatedShell(
     var showJoinDialog by remember { mutableStateOf(false) }
     var showKiosk by remember { mutableStateOf(false) }
     var showPresenceDialog by remember { mutableStateOf(false) }
+    var showInboxDialog by remember { mutableStateOf(false) }
+    var showComposeDialog by remember { mutableStateOf(false) }
+    var composeTarget by remember { mutableStateOf<UserPresence?>(null) }
     var welcomeDismissed by remember { mutableStateOf(false) }
     var greetingToastShownKey by remember { mutableStateOf("") }
     var lastPresenceKey by remember { mutableStateOf("") }
+    var seenMessageIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var messagesInitialized by remember { mutableStateOf(false) }
 
     val settings = (settingsState as? UiState.Success)?.data
         ?: SchoolSettings(userId = workspace.ownerId)
@@ -277,6 +286,29 @@ private fun AuthenticatedShell(
     LaunchedEffect(viewModel) {
         viewModel.events.collect { message ->
             snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    LaunchedEffect(workspace.ownerId) {
+        messagesInitialized = false
+        seenMessageIds = emptySet()
+    }
+
+    LaunchedEffect(messages, currentUserId, isResolvingRole) {
+        if (isResolvingRole) return@LaunchedEffect
+        val inbox = messages.filter { it.isBroadcast || it.recipientUid == currentUserId }
+        val currentIds = inbox.map { it.id }.toSet()
+        if (!messagesInitialized) {
+            seenMessageIds = currentIds
+            messagesInitialized = true
+        } else {
+            val newlyArrived = inbox.firstOrNull {
+                it.id.isNotBlank() && it.id !in seenMessageIds && !it.isReadBy(currentUserId) && it.senderUid != currentUserId
+            }
+            seenMessageIds = currentIds
+            if (newlyArrived != null) {
+                snackbarHostState.showSnackbar("Pesan baru dari ${newlyArrived.senderName}: ${newlyArrived.title}")
+            }
         }
     }
 
@@ -622,6 +654,8 @@ private fun AuthenticatedShell(
                                         welcomeSubtitle = welcomeSubtitle,
                                         onDismissWelcome = { welcomeDismissed = true },
                                         onOpenPresence = { showPresenceDialog = true },
+                                        messages = messages,
+                                        onOpenInbox = { showInboxDialog = true },
                                         onLeaveSchool = {
                                             scope.launch {
                                                 try { viewModel.markPresenceOfflineNow() } catch (_: Exception) {}
@@ -689,6 +723,8 @@ private fun AuthenticatedShell(
                                     welcomeSubtitle = welcomeSubtitle,
                                     onDismissWelcome = { welcomeDismissed = true },
                                     onOpenPresence = { showPresenceDialog = true },
+                                    messages = messages,
+                                    onOpenInbox = { showInboxDialog = true },
                                     onLeaveSchoolClick = {
                                         scope.launch {
                                             try { viewModel.markPresenceOfflineNow() } catch (_: Exception) {}
@@ -810,7 +846,23 @@ private fun AuthenticatedShell(
                                         },
                                         onSyncTeacherEmailInvites = {
                                             viewModel.syncTeacherEmailInvites(teachers)
-                                        }
+                                        },
+                                        presences = presences,
+                                        messages = messages,
+                                        currentUid = currentUserId,
+                                        onSendMessage = { recUid, recName, recTitle, recClass, title, body, priority, onDone ->
+                                            viewModel.sendSchoolMessage(
+                                                recipientUid = recUid,
+                                                recipientName = recName,
+                                                recipientTitle = recTitle,
+                                                recipientClass = recClass,
+                                                title = title,
+                                                body = body,
+                                                priority = priority,
+                                                onDone = onDone
+                                            )
+                                        },
+                                        onDeleteMessage = viewModel::deleteSchoolMessage
                                     )
                                 } else {
                                     val assignedClassList = remember(workspace.assignedClass) {
@@ -922,7 +974,54 @@ private fun AuthenticatedShell(
                 presences = presences,
                 currentUid = currentUserId,
                 canSeeEmail = !workspace.isStudentPortal,
+                canSendMessage = workspace.canManageSchool,
+                onSendMessageTo = { target ->
+                    showPresenceDialog = false
+                    composeTarget = target
+                    showComposeDialog = true
+                },
                 onDismiss = { showPresenceDialog = false }
+            )
+        }
+
+        if (showInboxDialog) {
+            InboxDialog(
+                messages = messages,
+                currentUid = currentUserId,
+                canCompose = workspace.canManageSchool,
+                onMarkRead = viewModel::markMessageRead,
+                onMarkAllRead = viewModel::markAllMessagesRead,
+                onOpenCompose = {
+                    showInboxDialog = false
+                    composeTarget = null
+                    showComposeDialog = true
+                },
+                onDismiss = { showInboxDialog = false }
+            )
+        }
+
+        if (showComposeDialog && workspace.canManageSchool) {
+            ComposeMessageDialog(
+                presences = presences,
+                currentUid = currentUserId,
+                initialRecipient = composeTarget,
+                isBusy = isBusy,
+                onSend = { recUid, recName, recTitle, recClass, title, body, priority, onDone ->
+                    viewModel.sendSchoolMessage(
+                        recipientUid = recUid,
+                        recipientName = recName,
+                        recipientTitle = recTitle,
+                        recipientClass = recClass,
+                        title = title,
+                        body = body,
+                        priority = priority,
+                        onDone = onDone
+                    )
+                },
+                onDismiss = {
+                    showComposeDialog = false
+                    composeTarget = null
+                }
             )
         }
     }

@@ -12,9 +12,11 @@ import com.example.data.CheckInMethod
 import com.example.data.DeviceLocationState
 import com.example.data.ExamSchedule
 import com.example.data.InitialStudentData
+import com.example.data.MessagePriority
 import com.example.data.Officer
 import com.example.data.OfficerSeedRow
 import com.example.data.OfficerTitle
+import com.example.data.SchoolMessage
 import com.example.data.SchoolSettings
 import com.example.data.Student
 import com.example.data.StudentEmailSeedRow
@@ -248,6 +250,22 @@ class AttendanceViewModel(
                 .catch { error ->
                     if (error is CancellationException) throw error
                     Log.w(TAG, "Error observing presence", error)
+                    emit(emptyList())
+                }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
+        )
+
+    val messagesState: StateFlow<List<SchoolMessage>> =
+        combine(activeWorkspace, workspaceRefreshEpoch) { ws, _ ->
+            ws.ownerId to ws.canManageSchool
+        }.distinctUntilChanged().flatMapLatest { (ownerId, isAdmin) ->
+            repository.observeMessages(ownerId = ownerId, currentUid = currentUserId, isAdmin = isAdmin)
+                .catch { error ->
+                    if (error is CancellationException) throw error
+                    Log.w(TAG, "Error observing messages", error)
                     emit(emptyList())
                 }
         }.stateIn(
@@ -1532,6 +1550,85 @@ class AttendanceViewModel(
     suspend fun markPresenceOfflineNow() {
         val ws = activeWorkspace.value
         repository.markPresenceOffline(ws.ownerId)
+    }
+
+    fun sendSchoolMessage(
+        recipientUid: String,
+        recipientName: String,
+        recipientTitle: String? = null,
+        recipientClass: String? = null,
+        title: String,
+        body: String,
+        priority: MessagePriority = MessagePriority.NORMAL,
+        onDone: () -> Unit = {}
+    ) {
+        val ws = activeWorkspace.value
+        if (!ws.canManageSchool) {
+            _events.tryEmit("Hanya Admin yang dapat mengirim pesan.")
+            return
+        }
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.sendSchoolMessage(
+                ownerId = ws.ownerId,
+                senderName = ws.officerName.ifBlank { currentUserDisplayName },
+                senderRole = ws.title.label,
+                recipientUid = recipientUid,
+                recipientName = recipientName,
+                recipientTitle = recipientTitle,
+                recipientClass = recipientClass,
+                title = title,
+                body = body,
+                priority = priority
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = {
+                    val label = if (recipientUid == SchoolMessage.BROADCAST_UID) "semua pengguna" else recipientName
+                    _events.tryEmit("Pesan berhasil dikirim ke $label.")
+                    onDone()
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal mengirim pesan.")
+                }
+            )
+        }
+    }
+
+    fun markMessageRead(message: SchoolMessage) {
+        if (message.id.isBlank() || message.isReadBy(currentUserId)) return
+        viewModelScope.launch {
+            repository.markMessageRead(activeWorkspace.value.ownerId, message.id)
+        }
+    }
+
+    fun markAllMessagesRead(messages: List<SchoolMessage>) {
+        val unreadIds = messages
+            .filter {
+                (it.isBroadcast || it.recipientUid == currentUserId) && !it.isReadBy(currentUserId)
+            }
+            .map { it.id }
+        if (unreadIds.isEmpty()) return
+        viewModelScope.launch {
+            val result = repository.markAllMessagesRead(activeWorkspace.value.ownerId, unreadIds)
+            result.onSuccess { count ->
+                if (count > 0) _events.tryEmit("$count pesan ditandai sudah dibaca.")
+            }
+        }
+    }
+
+    fun deleteSchoolMessage(message: SchoolMessage) {
+        val ws = activeWorkspace.value
+        if (!ws.canManageSchool) return
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.deleteSchoolMessage(ws.ownerId, message.id)
+            _busy.value = false
+            result.fold(
+                onSuccess = { _events.tryEmit("Pesan dihapus.") },
+                onFailure = { e -> _events.tryEmit(e.message ?: "Gagal menghapus pesan.") }
+            )
+        }
     }
 
     private companion object {

@@ -293,6 +293,44 @@ data class UserPresence(
     val parsedTitle: OfficerTitle get() = OfficerTitle.fromRaw(title)
 }
 
+enum class MessagePriority(val label: String) {
+    NORMAL("Normal"),
+    PENTING("Penting");
+
+    companion object {
+        fun fromRaw(raw: String?): MessagePriority =
+            entries.firstOrNull { it.name == raw?.trim()?.uppercase() } ?: NORMAL
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class SchoolMessage(
+    @DocumentId val id: String = "",
+    val ownerId: String = "",
+    val senderUid: String = "",
+    val senderName: String = "",
+    val senderRole: String = "ADMIN",
+    val recipientUid: String = "",
+    val recipientName: String = "",
+    val recipientTitle: String? = null,
+    val recipientClass: String? = null,
+    val title: String = "",
+    val body: String = "",
+    val priority: String = MessagePriority.NORMAL.name,
+    val readByUids: List<String> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val parsedPriority: MessagePriority get() = MessagePriority.fromRaw(priority)
+    val isBroadcast: Boolean get() = recipientUid == BROADCAST_UID
+    fun isReadBy(uid: String): Boolean = uid.isNotBlank() && readByUids.contains(uid)
+
+    companion object {
+        const val BROADCAST_UID = "ALL"
+    }
+}
+
 data class StudentSeedRow(
     val nipd: String,
     val nisn: String,

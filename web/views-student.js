@@ -10,6 +10,7 @@ import {
 import { compressLogoFile, downloadPrintableQrCard, effectiveQr, initials, parseDepartments, safeLogoSrc } from "./qr-csv.js";
 import { LoginGreetingBanner, OnlinePresenceCard } from "./components-presence.js";
 import { TodayScheduleBanner } from "./views-calendar.js";
+import { InboxSummaryCard } from "./views-messages.js";
 import { ExamCardContent } from "./views-exam.js";
 
 export function StudentPortal({
@@ -35,7 +36,9 @@ export function StudentPortal({
   welcomeTitle = "",
   welcomeSubtitle = "",
   onDismissWelcome,
-  onOpenPresence
+  onOpenPresence,
+  messages = [],
+  onOpenInbox
 }) {
   const cfg = settings || { schoolName: schoolName || "Sekolah" };
   const sName = cfg.schoolName || schoolName || "Sekolah";
@@ -271,6 +274,14 @@ export function StudentPortal({
           presences=${presences}
           currentUid=${currentUid}
           onOpen=${onOpenPresence}
+        />
+      `}
+
+      ${onOpenInbox && html`
+        <${InboxSummaryCard}
+          messages=${messages}
+          currentUid=${currentUid}
+          onOpen=${onOpenInbox}
         />
       `}
 

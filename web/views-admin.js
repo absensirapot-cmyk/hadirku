@@ -22,6 +22,7 @@ import {
 } from "./qr-csv.js";
 import { ExamSchedulesManager, SubjectsManager } from "./views-exam.js";
 import { CalendarManager } from "./views-calendar.js";
+import { MessagesManager } from "./views-messages.js";
 
 export function AdminView({
   ws,
@@ -62,7 +63,12 @@ export function AdminView({
   onBulkDistributeExamRooms,
   onRequestLocation,
   onSignOut,
-  onNotify
+  onNotify,
+  presences = [],
+  messages = [],
+  currentUid = "",
+  onSendMessage,
+  onDeleteMessage
 }) {
   const [tab, setTab] = useState("school");
   const [search, setSearch] = useState("");
@@ -222,6 +228,7 @@ export function AdminView({
         <button className=${`chip ${tab === "exams" ? "active" : ""}`} onClick=${() => setTab("exams")}>Ujian (${examSchedules.length})</button>
         <button className=${`chip ${tab === "officers" ? "active" : ""}`} onClick=${() => setTab("officers")}>Petugas Kelas (${officers.length})</button>
         <button className=${`chip ${tab === "calendar" ? "active" : ""}`} onClick=${() => setTab("calendar")}>Kalender & Libur</button>
+        <button className=${`chip ${tab === "messages" ? "active" : ""}`} onClick=${() => setTab("messages")}>Pesan (${messages.length})</button>
       </div>
 
       ${tab === "school" && html`
@@ -784,6 +791,18 @@ export function AdminView({
           settings=${settings}
           busy=${busy}
           onSaveSettings=${onSaveSettings}
+          onNotify=${onNotify}
+        />
+      `}
+
+      ${tab === "messages" && html`
+        <${MessagesManager}
+          presences=${presences}
+          messages=${messages}
+          currentUid=${currentUid}
+          busy=${busy}
+          onSendMessage=${onSendMessage}
+          onDeleteMessage=${onDeleteMessage}
           onNotify=${onNotify}
         />
       `}

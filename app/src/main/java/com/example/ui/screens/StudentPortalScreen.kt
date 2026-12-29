@@ -84,12 +84,14 @@ import com.example.R
 import com.example.data.AttendanceRecord
 import com.example.data.AttendanceStatus
 import com.example.data.ExamSchedule
+import com.example.data.SchoolMessage
 import com.example.data.SchoolSettings
 import com.example.data.Student
 import com.example.data.UserPresence
 import com.example.ui.components.AttendanceProgressRing
 import com.example.ui.components.BannerImageView
 import com.example.ui.components.ExamCardBody
+import com.example.ui.components.InboxSummaryCard
 import com.example.ui.components.LoginGreetingBanner
 import com.example.ui.components.OnlinePresenceSummaryCard
 import com.example.ui.components.SchoolLogoView
@@ -118,6 +120,8 @@ fun StudentHomeTab(
     welcomeSubtitle: String? = null,
     onDismissWelcome: () -> Unit = {},
     onOpenPresence: () -> Unit = {},
+    messages: List<SchoolMessage> = emptyList(),
+    onOpenInbox: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val sorted = remember(records) {
@@ -266,6 +270,14 @@ fun StudentHomeTab(
                 presences = presences,
                 currentUid = currentUid,
                 onClick = onOpenPresence
+            )
+        }
+
+        item {
+            InboxSummaryCard(
+                messages = messages,
+                currentUid = currentUid,
+                onClick = onOpenInbox
             )
         }
 

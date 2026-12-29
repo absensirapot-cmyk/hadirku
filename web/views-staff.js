@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "https://esm.sh/react@18.3.1";
 import { AttendanceRing, SchoolLetterhead, SchoolLogo, StatusBadge, VerificationPills, html } from "./components.js";
 import { LoginGreetingBanner, OnlinePresenceCard } from "./components-presence.js";
 import { TodayScheduleBanner } from "./views-calendar.js";
+import { InboxSummaryCard } from "./views-messages.js";
 import { buildReportData } from "./views-checkin.js";
 import { TITLE_LABELS } from "./firebase-service.js";
 import { DISTINCT_CLASSES } from "./initial-students.js";
@@ -97,6 +98,8 @@ export function HomeView({
   welcomeSubtitle = "",
   onDismissWelcome,
   onOpenPresence,
+  messages = [],
+  onOpenInbox,
   onNavigate,
   onOpenJoin,
   onOpenKiosk,
@@ -171,6 +174,14 @@ export function HomeView({
           presences=${presences}
           currentUid=${currentUid}
           onOpen=${onOpenPresence}
+        />
+      `}
+
+      ${onOpenInbox && html`
+        <${InboxSummaryCard}
+          messages=${messages}
+          currentUid=${currentUid}
+          onOpen=${onOpenInbox}
         />
       `}
 

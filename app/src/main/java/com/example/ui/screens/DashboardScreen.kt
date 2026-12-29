@@ -28,9 +28,12 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Mail
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -65,11 +68,13 @@ import com.example.data.AppMode
 import com.example.data.AttendanceRecord
 import com.example.data.AttendanceStatus
 import com.example.data.DeviceLocationState
+import com.example.data.SchoolMessage
 import com.example.data.SchoolSettings
 import com.example.data.Student
 import com.example.data.UserPresence
 import com.example.ui.components.AttendanceProgressRing
 import com.example.ui.components.BannerImageView
+import com.example.ui.components.InboxSummaryCard
 import com.example.ui.components.LoginGreetingBanner
 import com.example.ui.components.MetricCard
 import com.example.ui.components.OnlinePresenceSummaryCard
@@ -104,6 +109,8 @@ fun DashboardScreen(
     welcomeSubtitle: String? = null,
     onDismissWelcome: () -> Unit = {},
     onOpenPresence: () -> Unit = {},
+    messages: List<SchoolMessage> = emptyList(),
+    onOpenInbox: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val todayKey = remember { QrAndGeoUtils.todayDateKey() }
@@ -183,6 +190,29 @@ fun DashboardScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                val unreadInboxCount = remember(messages, currentUid) {
+                    messages.count { (it.isBroadcast || it.recipientUid == currentUid) && !it.isReadBy(currentUid) }
+                }
+                IconButton(
+                    onClick = onOpenInbox,
+                    modifier = Modifier.testTag("dashboard_inbox_button")
+                ) {
+                    BadgedBox(
+                        badge = {
+                            if (unreadInboxCount > 0) {
+                                Badge {
+                                    Text(if (unreadInboxCount > 99) "99+" else unreadInboxCount.toString())
+                                }
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Mail,
+                            contentDescription = stringResource(R.string.cd_messages_inbox),
+                            tint = if (unreadInboxCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 IconButton(
                     onClick = onOpenSettings,
                     modifier = Modifier.testTag("dashboard_settings_button")
@@ -212,6 +242,14 @@ fun DashboardScreen(
                 presences = presences,
                 currentUid = currentUid,
                 onClick = onOpenPresence
+            )
+        }
+
+        item {
+            InboxSummaryCard(
+                messages = messages,
+                currentUid = currentUid,
+                onClick = onOpenInbox
             )
         }
 

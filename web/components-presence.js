@@ -57,7 +57,7 @@ export function OnlinePresenceCard({ presences = [], currentUid = "", onOpen }) 
   `;
 }
 
-export function OnlinePresenceModal({ presences = [], currentUid = "", canSeeEmail = false, onClose }) {
+export function OnlinePresenceModal({ presences = [], currentUid = "", canSeeEmail = false, canSendMessage = false, onSendMessageTo = null, onClose }) {
   const [filter, setFilter] = useState("ALL");
   const nowMs = Date.now();
 
@@ -131,6 +131,13 @@ export function OnlinePresenceModal({ presences = [], currentUid = "", canSeeEma
                     ${p.platform === "WEB" ? "🌐 Web" : "📱 Android"} • ${p.isOnline ? "Online" : `Terakhir ${formatRelativeTimeId(p.seenMs, nowMs)}`}${p.loginMs ? ` • Login ${formatRelativeTimeId(p.loginMs, nowMs)}` : ""}
                   </div>
                 </div>
+                ${canSendMessage && onSendMessageTo && !isSelf && html`
+                  <button
+                    type="button"
+                    className="btn sm soft"
+                    onClick=${() => onSendMessageTo(p)}
+                  >Kirim Pesan</button>
+                `}
               </div>
             `;
           })}

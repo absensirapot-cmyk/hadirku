@@ -7,6 +7,7 @@ import {
   signOut
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
+  arrayUnion,
   collection,
   deleteDoc,
   deleteField,
@@ -379,6 +380,25 @@ export function subscribeWorkspace(ws, handlers) {
         )
       );
     }
+    if (handlers.onMessages && authInstance?.currentUser?.uid) {
+      const uid = authInstance.currentUser.uid;
+      const mq = query(
+        collection(dbInstance, "users", ws.ownerId, "messages"),
+        where("recipientUid", "in", [uid, "ALL"])
+      );
+      unsubs.push(
+        onSnapshot(
+          mq,
+          (snap) =>
+            handlers.onMessages(
+              snap.docs
+                .map((d) => ({ id: d.id, ...d.data() }))
+                .sort((a, b) => (b.createdAt?.toMillis?.() || b.updatedAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || a.updatedAt?.toMillis?.() || 0))
+            ),
+          () => handlers.onMessages([])
+        )
+      );
+    }
     return () => unsubs.forEach((fn) => { try { fn(); } catch {} });
   }
 
@@ -465,6 +485,27 @@ export function subscribeWorkspace(ws, handlers) {
         collection(dbInstance, "users", ws.ownerId, "presence"),
         (snap) => handlers.onPresence(snap.docs.map((d) => ({ id: d.id, uid: d.id, ...d.data() }))),
         () => handlers.onPresence([])
+      )
+    );
+  }
+  if (handlers.onMessages && authInstance?.currentUser?.uid) {
+    const uid = authInstance.currentUser.uid;
+    const msgRef = ws.canManageSchool
+      ? collection(dbInstance, "users", ws.ownerId, "messages")
+      : query(
+          collection(dbInstance, "users", ws.ownerId, "messages"),
+          where("recipientUid", "in", [uid, "ALL"])
+        );
+    unsubs.push(
+      onSnapshot(
+        msgRef,
+        (snap) =>
+          handlers.onMessages(
+            snap.docs
+              .map((d) => ({ id: d.id, ...d.data() }))
+              .sort((a, b) => (b.createdAt?.toMillis?.() || b.updatedAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || a.updatedAt?.toMillis?.() || 0))
+          ),
+        () => handlers.onMessages([])
       )
     );
   }
@@ -1764,4 +1805,86 @@ export async function markPresenceOffline(ws, user) {
     });
   } catch {}
 }
+
+export async function sendSchoolMessage(ws, user, input) {
+  if (!dbInstance || !ws?.ownerId || !user?.uid) {
+    throw new Error("Sesi pengguna belum siap.");
+  }
+  if (!ws.canManageSchool) {
+    throw new Error("Hanya Admin sekolah yang dapat mengirim pesan.");
+  }
+  const title = String(input.title || "").trim().slice(0, 100);
+  const body = String(input.body || "").trim().slice(0, 1500);
+  if (!title) throw new Error("Judul pesan wajib diisi.");
+  if (!body) throw new Error("Isi pesan tidak boleh kosong.");
+  const recipientUid = String(input.recipientUid || "ALL").trim().slice(0, 128) || "ALL";
+  const isBroadcast = recipientUid === "ALL";
+  const recipientName = (isBroadcast ? "Semua Pengguna" : String(input.recipientName || "Pengguna").trim()).slice(0, 80);
+  const priority = input.priority === "PENTING" ? "PENTING" : "NORMAL";
+  const senderName = (String(ws.officerName || user.displayName || (user.email || "").split("@")[0] || "Admin").trim() || "Admin").slice(0, 80);
+  const senderRole = String(TITLE_LABELS[ws.title] || "Admin").slice(0, 40);
+
+  const payload = {
+    ownerId: ws.ownerId,
+    senderUid: user.uid,
+    senderName,
+    senderRole,
+    recipientUid,
+    recipientName,
+    title,
+    body,
+    priority,
+    readByUids: [],
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  };
+  const recTitle = isBroadcast ? "ALL" : String(input.recipientTitle || "").trim().slice(0, 40);
+  const recClass = isBroadcast ? "" : normalizeClassList(input.recipientClass || "");
+  if (recTitle) payload.recipientTitle = recTitle;
+  if (recClass) payload.recipientClass = recClass;
+
+  const ref = doc(collection(dbInstance, "users", ws.ownerId, "messages"));
+  await setDoc(ref, payload);
+  return ref.id;
+}
+
+export async function markMessageRead(ws, user, messageId) {
+  if (!dbInstance || !ws?.ownerId || !user?.uid || !messageId) return;
+  try {
+    await updateDoc(doc(dbInstance, "users", ws.ownerId, "messages", messageId), {
+      readByUids: arrayUnion(user.uid),
+      updatedAt: serverTimestamp()
+    });
+  } catch (err) {
+    console.warn("markMessageRead err", err);
+  }
+}
+
+export async function markAllMessagesRead(ws, user, messages = []) {
+  if (!dbInstance || !ws?.ownerId || !user?.uid) return 0;
+  const unread = messages.filter(
+    (m) => m?.id && (m.recipientUid === "ALL" || m.recipientUid === user.uid) && !(Array.isArray(m.readByUids) && m.readByUids.includes(user.uid))
+  );
+  if (!unread.length) return 0;
+  let updated = 0;
+  for (let i = 0; i < unread.length; i += 350) {
+    const batch = writeBatch(dbInstance);
+    const chunk = unread.slice(i, i + 350);
+    chunk.forEach((m) => {
+      batch.update(doc(dbInstance, "users", ws.ownerId, "messages", m.id), {
+        readByUids: arrayUnion(user.uid),
+        updatedAt: serverTimestamp()
+      });
+    });
+    await batch.commit();
+    updated += chunk.length;
+  }
+  return updated;
+}
+
+export async function deleteSchoolMessage(ws, messageId) {
+  if (!dbInstance || !ws?.ownerId || !messageId) return;
+  await deleteDoc(doc(dbInstance, "users", ws.ownerId, "messages", messageId));
+}
+
 

@@ -52,4 +52,7 @@
     <string name="cd_delete_subject">Hapus mata pelajaran</string>
     <string name="cd_edit_exam">Ubah jadwal ujian</string>
     <string name="cd_delete_exam">Hapus jadwal ujian</string>
+    <string name="cd_messages_inbox">Buka kotak pesan</string>
+    <string name="cd_send_message">Kirim pesan</string>
+    <string name="cd_delete_message">Hapus pesan</string>
 </resources>

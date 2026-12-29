@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "https://esm.sh/reac
 import { createRoot } from "https://esm.sh/react-dom@18.3.1/client";
 import { JoinSchoolModal, NavIcon, QrCardModal, SchoolLogo, html } from "./components.js";
 import { OnlinePresenceModal } from "./components-presence.js";
+import { ComposeMessageModal, InboxModal } from "./views-messages.js";
 import {
   DEFAULT_META,
   DEFAULT_SETTINGS,
@@ -17,6 +18,7 @@ import {
   deleteAttendanceRecordsBatch,
   deleteEntity,
   deleteOfficer,
+  deleteSchoolMessage,
   fetchStudentWorkspaceData,
   heartbeatPresence,
   importStudentsBatch,
@@ -30,6 +32,8 @@ import {
   loadSavedConfig,
   loginWithGoogle,
   logoutGoogle,
+  markAllMessagesRead,
+  markMessageRead,
   markPresenceOffline,
   recordAttendance,
   regenerateSchoolCode,
@@ -38,6 +42,7 @@ import {
   saveLoginBrandingCache,
   saveOfficer,
   saveSchoolSettings,
+  sendSchoolMessage,
   setAutoJoinDismissed,
   setStudentAccountEmail,
   subscribeProfile,
@@ -91,6 +96,7 @@ function App() {
   const [ownStudentError, setOwnStudentError] = useState("");
   const [ownAttendance, setOwnAttendance] = useState([]);
   const [presences, setPresences] = useState([]);
+  const [messages, setMessages] = useState([]);
 
   const [tab, setTab] = useState("home");
   const [appMode, setAppMode] = useState("ADMIN"); // ADMIN | WALAS
@@ -101,6 +107,8 @@ function App() {
   const [showHomeBulk, setShowHomeBulk] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [showPresence, setShowPresence] = useState(false);
+  const [showInbox, setShowInbox] = useState(false);
+  const [composeState, setComposeState] = useState({ open: false, target: null });
   const [welcomeDismissed, setWelcomeDismissed] = useState(false);
   const [qrStudent, setQrStudent] = useState(null);
   const [examCardTarget, setExamCardTarget] = useState(null);
@@ -113,6 +121,8 @@ function App() {
   const lastStudentKeyRef = useRef("");
   const lastPresenceKeyRef = useRef("");
   const greetingShownKeyRef = useRef("");
+  const messagesInitRef = useRef(false);
+  const seenMessageIdsRef = useRef(new Set());
   const [locationState, setLocationState] = useState({
     lat: null,
     lon: null,
@@ -157,6 +167,12 @@ function App() {
       setOwnStudentStatus("loading");
       setOwnStudentError("");
       setOwnAttendance([]);
+      setPresences([]);
+      setMessages([]);
+      setShowInbox(false);
+      setComposeState({ open: false, target: null });
+      messagesInitRef.current = false;
+      seenMessageIdsRef.current = new Set();
       setExamCardTarget(null);
       setShowKiosk(false);
       autoJoinTriedUid.current = "";
@@ -267,9 +283,37 @@ function App() {
         setOwnStudentError(errMsg || "");
       },
       onOwnAttendance: setOwnAttendance,
-      onPresence: setPresences
+      onPresence: setPresences,
+      onMessages: setMessages
     });
   }, [configReady, user?.uid, ws.ownerId, ws.isStudentPortal, ws.studentId, workspaceRefresh]);
+
+  useEffect(() => {
+    messagesInitRef.current = false;
+    seenMessageIdsRef.current = new Set();
+  }, [ws.ownerId]);
+
+  useEffect(() => {
+    if (!user || checkingRole) return;
+    const inbox = messages.filter((m) => m?.recipientUid === "ALL" || m?.recipientUid === user.uid);
+    const currentIds = new Set(inbox.map((m) => m.id).filter(Boolean));
+    if (!messagesInitRef.current) {
+      seenMessageIdsRef.current = currentIds;
+      messagesInitRef.current = true;
+      return;
+    }
+    const newlyArrived = inbox.find(
+      (m) =>
+        m.id &&
+        !seenMessageIdsRef.current.has(m.id) &&
+        m.senderUid !== user.uid &&
+        !(Array.isArray(m.readByUids) && m.readByUids.includes(user.uid))
+    );
+    seenMessageIdsRef.current = currentIds;
+    if (newlyArrived) {
+      notify(`Pesan baru dari ${newlyArrived.senderName || "Admin"}: ${newlyArrived.title}`);
+    }
+  }, [messages, user?.uid, checkingRole]);
 
   useEffect(() => {
     if (!configReady || !user || checkingRole || !ws.ownerId) return;
@@ -313,6 +357,9 @@ function App() {
     lastPresenceKeyRef.current = "";
     greetingShownKeyRef.current = "";
     setPresences([]);
+    setMessages([]);
+    messagesInitRef.current = false;
+    seenMessageIdsRef.current = new Set();
     await logoutGoogle();
   };
 
@@ -500,6 +547,11 @@ function App() {
       ];
 
   const activeTab = navItems.some((n) => n.id === tab) ? tab : "home";
+  const unreadInboxCount = messages.filter(
+    (m) =>
+      (m?.recipientUid === "ALL" || m?.recipientUid === user.uid) &&
+      !(Array.isArray(m.readByUids) && m.readByUids.includes(user.uid))
+  ).length;
 
   if (showKiosk && !ws.isStudentPortal) {
     return html`
@@ -554,6 +606,12 @@ function App() {
           </button>
         `)}
 
+        <button type="button" className="nav-btn sidebar-msg-btn" onClick=${() => setShowInbox(true)}>
+          <${NavIcon} name="mail" size=${20} />
+          <span style=${{ flex: 1, textAlign: "left" }}>Kotak Pesan</span>
+          ${unreadInboxCount > 0 && html`<span className="msg-badge">${unreadInboxCount > 99 ? "99+" : unreadInboxCount}</span>`}
+        </button>
+
         <div className="sidebar-footer">
           <div className="user-pill">
             <strong>${ws.officerName}</strong>
@@ -581,6 +639,14 @@ function App() {
               <button className=${effectiveMode === "WALAS" ? "active" : ""} onClick=${() => { setAppMode("WALAS"); setTab("panel"); }}>Walas</button>
             </div>
           `}
+          <button
+            className="mobile-icon-btn mobile-inbox-btn"
+            aria-label="Kotak Pesan"
+            onClick=${() => setShowInbox(true)}
+          >
+            <${NavIcon} name="mail" size=${20} />
+            ${unreadInboxCount > 0 && html`<span className="mobile-badge-dot">${unreadInboxCount > 9 ? "9+" : unreadInboxCount}</span>`}
+          </button>
           <button
             className="mobile-icon-btn"
             aria-label="Menu akun"
@@ -642,6 +708,8 @@ function App() {
             welcomeSubtitle=${`Yang login: ${String(ownStudent?.name || ws.officerName || "Siswa").trim()}${user.email ? ` (${user.email})` : ""} • ${TITLE_LABELS[ws.title] || ws.title} di ${settings.schoolName || "HadirKu"}.`}
             onDismissWelcome=${() => setWelcomeDismissed(true)}
             onOpenPresence=${() => setShowPresence(true)}
+            messages=${messages}
+            onOpenInbox=${() => setShowInbox(true)}
           />
         `}
 
@@ -658,6 +726,8 @@ function App() {
             welcomeSubtitle=${`Yang login: ${String(ws.officerName || user.displayName || "Pengguna").trim()}${user.email ? ` (${user.email})` : ""} • ${TITLE_LABELS[ws.title] || ws.title}${ws.assignedClass ? ` (${formatClassList(ws.assignedClass)})` : ""} di ${settings.schoolName || "HadirKu"}.`}
             onDismissWelcome=${() => setWelcomeDismissed(true)}
             onOpenPresence=${() => setShowPresence(true)}
+            messages=${messages}
+            onOpenInbox=${() => setShowInbox(true)}
             onNavigate=${setTab}
             onOpenJoin=${() => setShowJoin(true)}
             onOpenKiosk=${() => setShowKiosk(true)}
@@ -748,6 +818,14 @@ function App() {
                   onRequestLocation=${requestLocation}
                   onSignOut=${logoutGoogle}
                   onNotify=${notify}
+                  presences=${presences}
+                  messages=${messages}
+                  currentUid=${user.uid}
+                  onSendMessage=${(payload, onDone) => runBusy(async () => {
+                    await sendSchoolMessage(ws, user, payload);
+                    if (onDone) onDone();
+                  }, payload.recipientUid === "ALL" ? "Pesan siaran terkirim ke semua pengguna." : `Pesan terkirim ke ${payload.recipientName}.`)}
+                  onDeleteMessage=${(m) => runBusy(() => deleteSchoolMessage(ws, m.id), "Pesan dihapus.")}
                 />
               `
             : html`
@@ -936,7 +1014,41 @@ function App() {
           presences=${presences}
           currentUid=${user.uid}
           canSeeEmail=${!ws.isStudentPortal}
+          canSendMessage=${ws.canManageSchool}
+          onSendMessageTo=${(target) => {
+            setShowPresence(false);
+            setComposeState({ open: true, target });
+          }}
           onClose=${() => setShowPresence(false)}
+        />
+      `}
+
+      ${showInbox && html`
+        <${InboxModal}
+          messages=${messages}
+          currentUid=${user.uid}
+          canCompose=${ws.canManageSchool}
+          onMarkRead=${(m) => markMessageRead(ws, user, m.id)}
+          onMarkAllRead=${(list) => runBusy(() => markAllMessagesRead(ws, user, list), "Semua pesan ditandai sudah dibaca.")}
+          onOpenCompose=${() => {
+            setShowInbox(false);
+            setComposeState({ open: true, target: null });
+          }}
+          onClose=${() => setShowInbox(false)}
+        />
+      `}
+
+      ${composeState.open && ws.canManageSchool && html`
+        <${ComposeMessageModal}
+          presences=${presences}
+          currentUid=${user.uid}
+          initialRecipient=${composeState.target}
+          busy=${busy}
+          onSend=${(payload, onDone) => runBusy(async () => {
+            await sendSchoolMessage(ws, user, payload);
+            if (onDone) onDone();
+          }, payload.recipientUid === "ALL" ? "Pesan siaran terkirim ke semua pengguna." : `Pesan terkirim ke ${payload.recipientName}.`)}
+          onClose=${() => setComposeState({ open: false, target: null })}
         />
       `}
 

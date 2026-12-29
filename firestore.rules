@@ -130,6 +130,24 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidSchoolMessage(data, ownerId) {
+      return data.ownerId is string && data.ownerId == ownerId &&
+             data.senderUid is string && isValidId(data.senderUid) &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+             data.senderRole is string && data.senderRole.size() >= 1 && data.senderRole.size() <= 40 &&
+             data.recipientUid is string &&
+             (data.recipientUid == 'ALL' || isValidId(data.recipientUid)) &&
+             data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 80 &&
+             (!('recipientTitle' in data) || (data.recipientTitle is string && data.recipientTitle.size() <= 40)) &&
+             (!('recipientClass' in data) || (data.recipientClass is string && data.recipientClass.size() <= 240)) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.body is string && data.body.size() >= 1 && data.body.size() <= 1500 &&
+             data.priority is string && data.priority in ['NORMAL', 'PENTING'] &&
+             data.readByUids is list && data.readByUids.size() <= 300 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     function isValidLogoUrl(url) {
       return url is string && url.size() <= 150000 &&
              (url == '' ||
@@ -844,6 +862,58 @@ service cloud.firestore {
                        ]);
 
       allow delete: if isOwner(memberUid) || isSchoolAdmin(userId);
+    }
+
+    // School messages (Admin -> active user accounts / broadcast)
+    match /users/{userId}/messages/{messageId} {
+      allow get: if isValidId(messageId) && (
+                    isSchoolAdmin(userId) ||
+                    (
+                      (isSchoolStaffOrMember(userId) || isActiveStudentMember(userId)) &&
+                      (existing().recipientUid == request.auth.uid || existing().recipientUid == 'ALL')
+                    )
+                  );
+      allow list: if isSchoolAdmin(userId) ||
+                     (
+                       (isSchoolStaffOrMember(userId) || isActiveStudentMember(userId)) &&
+                       (existing().recipientUid == request.auth.uid || existing().recipientUid == 'ALL')
+                     );
+
+      allow create: if isValidId(messageId) &&
+                       isSchoolAdmin(userId) &&
+                       isValidSchoolMessage(incoming(), userId) &&
+                       incoming().senderUid == request.auth.uid &&
+                       incoming().readByUids.size() == 0 &&
+                       incoming().keys().hasAll([
+                         'ownerId', 'senderUid', 'senderName', 'senderRole',
+                         'recipientUid', 'recipientName',
+                         'title', 'body', 'priority', 'readByUids',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerId', 'senderUid', 'senderName', 'senderRole',
+                         'recipientUid', 'recipientName', 'recipientTitle', 'recipientClass',
+                         'title', 'body', 'priority', 'readByUids',
+                         'createdAt', 'updatedAt'
+                       ]);
+
+      allow update: if isValidId(messageId) &&
+                       (
+                         isSchoolAdmin(userId) ||
+                         (
+                           (isSchoolStaffOrMember(userId) || isActiveStudentMember(userId)) &&
+                           (existing().recipientUid == request.auth.uid || existing().recipientUid == 'ALL')
+                         )
+                       ) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['readByUids', 'updatedAt']) &&
+                       incoming().readByUids is list &&
+                       incoming().readByUids.size() <= 300 &&
+                       incoming().readByUids.hasAll(existing().readByUids) &&
+                       incoming().readByUids.size() <= existing().readByUids.size() + 1 &&
+                       request.auth.uid in incoming().readByUids &&
+                       isValidTimestamp(incoming().updatedAt);
+
+      allow delete: if isValidId(messageId) && isSchoolAdmin(userId);
     }
 
     // Shared real-time attendance records

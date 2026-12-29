@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Devices
@@ -276,6 +277,8 @@ fun OnlinePresenceDialog(
     presences: List<UserPresence>,
     currentUid: String,
     canSeeEmail: Boolean,
+    canSendMessage: Boolean = false,
+    onSendMessageTo: ((UserPresence) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     var filter by remember { mutableStateOf(PresenceFilter.ALL) }
@@ -485,6 +488,18 @@ fun OnlinePresenceDialog(
                                                 color = if (isOnline) Color(0xFF15803D) else MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    if (canSendMessage && onSendMessageTo != null && !isSelf) {
+                                        IconButton(
+                                            onClick = { onSendMessageTo(item) },
+                                            modifier = Modifier.testTag("presence_send_msg_${item.uid}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                                contentDescription = "Kirim pesan ke ${item.displayName}",
+                                                tint = MaterialTheme.colorScheme.primary
                                             )
                                         }
                                     }

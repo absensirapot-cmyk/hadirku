@@ -58,6 +58,10 @@ export function NavIcon({ name, active = false, size = 22 }) {
       return html`<svg ...${props}><path d="M3 5h18l-7 8v6l-4-2v-4L3 5Z" /></svg>`;
     case "menu":
       return html`<svg ...${props}><circle cx="12" cy="5" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="12" cy="19" r="1.5" /></svg>`;
+    case "mail":
+      return html`<svg ...${props}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>`;
+    case "send":
+      return html`<svg ...${props}><path d="M22 2 11 13" /><path d="M22 2 15 22l-4-9-9-4Z" /></svg>`;
     default:
       return html`<svg ...${props}><circle cx="12" cy="12" r="9" /></svg>`;
   }

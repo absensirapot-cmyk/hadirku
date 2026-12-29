@@ -367,6 +367,15 @@ export function subscribeWorkspace(ws, handlers) {
         )
       );
     }
+    if (handlers.onPresence) {
+      unsubs.push(
+        onSnapshot(
+          collection(dbInstance, "users", ws.ownerId, "presence"),
+          (snap) => handlers.onPresence(snap.docs.map((d) => ({ id: d.id, uid: d.id, ...d.data() }))),
+          () => handlers.onPresence([])
+        )
+      );
+    }
     return () => unsubs.forEach((fn) => { try { fn(); } catch {} });
   }
 
@@ -443,6 +452,16 @@ export function subscribeWorkspace(ws, handlers) {
               .sort((a, b) => `${a.dateKey} ${a.startTime}`.localeCompare(`${b.dateKey} ${b.startTime}`))
           ),
         () => {}
+      )
+    );
+  }
+
+  if (handlers.onPresence) {
+    unsubs.push(
+      onSnapshot(
+        collection(dbInstance, "users", ws.ownerId, "presence"),
+        (snap) => handlers.onPresence(snap.docs.map((d) => ({ id: d.id, uid: d.id, ...d.data() }))),
+        () => handlers.onPresence([])
       )
     );
   }
@@ -1674,9 +1693,69 @@ export async function updateOwnStudentProfile(ws, fields) {
 }
 
 export async function leaveSchool(user, ws) {
+  await markPresenceOffline(ws, user);
   if (!ws.isOwner) {
     const col = ws.isStudentPortal ? "studentMembers" : "members";
     try { await deleteDoc(doc(dbInstance, "users", ws.ownerId, col, user.uid)); } catch {}
   }
   await deleteDoc(doc(dbInstance, "users", user.uid, "profile", "workspace"));
 }
+
+export async function upsertPresenceLogin(ws, user) {
+  if (!dbInstance || !ws?.ownerId || !user?.uid) return;
+  const cleanName = (String(ws.officerName || user.displayName || (user.email || "").split("@")[0] || "Pengguna").trim() || "Pengguna").slice(0, 80);
+  const cleanEmail = String(user.email || "").trim().toLowerCase().slice(0, 100);
+  const cleanClass = normalizeClassList(ws.assignedClass);
+  const payload = {
+    ownerId: ws.ownerId,
+    uid: user.uid,
+    displayName: cleanName,
+    title: ws.title || "ADMIN",
+    platform: "WEB",
+    online: true,
+    lastLoginAt: serverTimestamp(),
+    lastSeenAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  };
+  if (cleanEmail) payload.email = cleanEmail;
+  if (cleanClass) payload.assignedClass = cleanClass;
+  try {
+    await setDoc(doc(dbInstance, "users", ws.ownerId, "presence", user.uid), payload);
+  } catch (err) {
+    console.warn("upsertPresenceLogin err", err);
+  }
+}
+
+export async function heartbeatPresence(ws, user) {
+  if (!dbInstance || !ws?.ownerId || !user?.uid) return;
+  const cleanName = (String(ws.officerName || user.displayName || (user.email || "").split("@")[0] || "Pengguna").trim() || "Pengguna").slice(0, 80);
+  const cleanEmail = String(user.email || "").trim().toLowerCase().slice(0, 100);
+  const cleanClass = normalizeClassList(ws.assignedClass);
+  const updateData = {
+    displayName: cleanName,
+    title: ws.title || "ADMIN",
+    platform: "WEB",
+    online: true,
+    lastSeenAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  };
+  if (cleanEmail) updateData.email = cleanEmail;
+  if (cleanClass) updateData.assignedClass = cleanClass;
+  try {
+    await updateDoc(doc(dbInstance, "users", ws.ownerId, "presence", user.uid), updateData);
+  } catch {
+    await upsertPresenceLogin(ws, user);
+  }
+}
+
+export async function markPresenceOffline(ws, user) {
+  if (!dbInstance || !ws?.ownerId || !user?.uid) return;
+  try {
+    await updateDoc(doc(dbInstance, "users", ws.ownerId, "presence", user.uid), {
+      online: false,
+      lastSeenAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+  } catch {}
+}
+

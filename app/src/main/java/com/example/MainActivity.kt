@@ -92,6 +92,7 @@ import com.example.ui.screens.StudentHomeTab
 import com.example.ui.screens.StudentProfileTab
 import com.example.ui.screens.StudentQrTab
 import com.example.ui.screens.WalasScreen
+import com.example.ui.components.OnlinePresenceDialog
 import com.example.ui.theme.HadirKuTheme
 import com.example.util.LocationHelper
 import com.example.util.QrAndGeoUtils
@@ -99,6 +100,8 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.osmdroid.config.Configuration
 
 private data class NavDestination(
@@ -204,12 +207,17 @@ private fun AuthenticatedShell(
     val homeroomClass by viewModel.selectedHomeroomClass.collectAsStateWithLifecycle()
     val isBusy by viewModel.busy.collectAsStateWithLifecycle()
     val isResolvingRole by viewModel.isResolvingRole.collectAsStateWithLifecycle()
+    val presences by viewModel.presenceState.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by remember { mutableIntStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
     var showJoinDialog by remember { mutableStateOf(false) }
     var showKiosk by remember { mutableStateOf(false) }
+    var showPresenceDialog by remember { mutableStateOf(false) }
+    var welcomeDismissed by remember { mutableStateOf(false) }
+    var greetingToastShownKey by remember { mutableStateOf("") }
+    var lastPresenceKey by remember { mutableStateOf("") }
 
     val settings = (settingsState as? UiState.Success)?.data
         ?: SchoolSettings(userId = workspace.ownerId)
@@ -316,6 +324,63 @@ private fun AuthenticatedShell(
         }
     }
 
+    val effectiveDisplayName = currentStudent?.name?.takeIf { workspace.isStudentPortal && it.isNotBlank() }
+        ?: workspace.officerName.ifBlank { userName }
+    val welcomeTitle = remember(effectiveDisplayName) {
+        val first = effectiveDisplayName.trim().substringBefore(" ").ifBlank { "Pengguna" }
+        "${QrAndGeoUtils.timeGreetingId()}, $first!"
+    }
+    val welcomeSubtitle = remember(workspace, settings.schoolName) {
+        val cls = QrAndGeoUtils.formatClassList(workspace.assignedClass)
+        val roleText = if (cls.isNotBlank()) "${workspace.title.label} ($cls)" else workspace.title.label
+        "Anda masuk sebagai $roleText di ${settings.schoolName.ifBlank { "HadirKu" }}."
+    }
+
+    LaunchedEffect(
+        isResolvingRole,
+        workspace.ownerId,
+        workspace.title,
+        workspace.assignedClass,
+        effectiveDisplayName
+    ) {
+        if (isResolvingRole) return@LaunchedEffect
+        val key = "${currentUserId}_${workspace.ownerId}_${workspace.title.name}_${workspace.assignedClass.orEmpty()}"
+        if (lastPresenceKey != key) {
+            lastPresenceKey = key
+            viewModel.recordLoginPresence(userEmail, effectiveDisplayName)
+        }
+        val toastKey = "${currentUserId}_${workspace.ownerId}_${workspace.title.name}"
+        if (greetingToastShownKey != toastKey) {
+            greetingToastShownKey = toastKey
+            welcomeDismissed = false
+            snackbarHostState.showSnackbar(
+                QrAndGeoUtils.buildLoginGreeting(
+                    name = effectiveDisplayName,
+                    roleLabel = workspace.title.label,
+                    schoolName = settings.schoolName,
+                    assignedClass = workspace.assignedClass
+                )
+            )
+        }
+    }
+
+    LaunchedEffect(isResolvingRole, workspace.ownerId, workspace.title, workspace.assignedClass) {
+        if (isResolvingRole) return@LaunchedEffect
+        while (true) {
+            delay(120_000L)
+            viewModel.heartbeatPresence(userEmail, effectiveDisplayName)
+        }
+    }
+
+    val handleSignOut: () -> Unit = {
+        scope.launch {
+            try {
+                viewModel.markPresenceOfflineNow()
+            } catch (_: Exception) {}
+            signOut(credentialManager = credentialManager, scope = scope)
+        }
+    }
+
     if (isResolvingRole) {
         Box(
             modifier = Modifier.fillMaxSize(),
@@ -363,9 +428,7 @@ private fun AuthenticatedShell(
                     showSettings = false
                 }
             },
-            onSignOut = {
-                signOut(credentialManager = credentialManager, scope = scope)
-            },
+            onSignOut = handleSignOut,
             canEditSchool = workspace.canManageSchool
         )
         return
@@ -551,9 +614,18 @@ private fun AuthenticatedShell(
                                         onOpenQr = { selectedTab = 1 },
                                         onOpenExamCard = { selectedTab = 2 },
                                         onOpenProfile = { selectedTab = 3 },
+                                        presences = presences,
+                                        currentUid = currentUserId,
+                                        welcomeTitle = if (!welcomeDismissed) welcomeTitle else null,
+                                        welcomeSubtitle = welcomeSubtitle,
+                                        onDismissWelcome = { welcomeDismissed = true },
+                                        onOpenPresence = { showPresenceDialog = true },
                                         onLeaveSchool = {
-                                            QrAndGeoUtils.saveAutoJoinDismissed(context, currentUserId, true)
-                                            viewModel.leaveSchool { selectedTab = 0 }
+                                            scope.launch {
+                                                try { viewModel.markPresenceOfflineNow() } catch (_: Exception) {}
+                                                QrAndGeoUtils.saveAutoJoinDismissed(context, currentUserId, true)
+                                                viewModel.leaveSchool { selectedTab = 0 }
+                                            }
                                         }
                                     )
                                     1 -> StudentQrTab(
@@ -586,9 +658,7 @@ private fun AuthenticatedShell(
                                         onLeaveSchool = {
                                             viewModel.leaveSchool { selectedTab = 0 }
                                         },
-                                        onSignOut = {
-                                            signOut(credentialManager = credentialManager, scope = scope)
-                                        }
+                                        onSignOut = handleSignOut
                                     )
                                 }
                             }
@@ -611,9 +681,18 @@ private fun AuthenticatedShell(
                                     onOpenHistory = { selectedTab = if (workspace.canViewReports) 4 else 2 },
                                     onOpenSettings = { showSettings = true },
                                     onJoinSchoolClick = { showJoinDialog = true },
+                                    presences = presences,
+                                    currentUid = currentUserId,
+                                    welcomeTitle = if (!welcomeDismissed) welcomeTitle else null,
+                                    welcomeSubtitle = welcomeSubtitle,
+                                    onDismissWelcome = { welcomeDismissed = true },
+                                    onOpenPresence = { showPresenceDialog = true },
                                     onLeaveSchoolClick = {
-                                        QrAndGeoUtils.saveAutoJoinDismissed(context, currentUserId, true)
-                                        viewModel.leaveSchool { selectedTab = 0 }
+                                        scope.launch {
+                                            try { viewModel.markPresenceOfflineNow() } catch (_: Exception) {}
+                                            QrAndGeoUtils.saveAutoJoinDismissed(context, currentUserId, true)
+                                            viewModel.leaveSchool { selectedTab = 0 }
+                                        }
                                     }
                                 )
 
@@ -833,6 +912,15 @@ private fun AuthenticatedShell(
                         }
                     }
                 }
+            )
+        }
+
+        if (showPresenceDialog) {
+            OnlinePresenceDialog(
+                presences = presences,
+                currentUid = currentUserId,
+                canSeeEmail = !workspace.isStudentPortal,
+                onDismiss = { showPresenceDialog = false }
             )
         }
     }

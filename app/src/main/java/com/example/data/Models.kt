@@ -272,6 +272,24 @@ data class ActiveWorkspace(
     val isClassScopedOfficer: Boolean get() = !isOwner && !title.isAdmin && !title.isStudent
 }
 
+@Keep
+@IgnoreExtraProperties
+data class UserPresence(
+    val uid: String = "",
+    val ownerId: String = "",
+    val displayName: String = "",
+    val email: String = "",
+    val title: String = OfficerTitle.ADMIN.name,
+    val assignedClass: String? = null,
+    val platform: String = "ANDROID",
+    val online: Boolean = false,
+    @ServerTimestamp val lastLoginAt: Timestamp? = null,
+    @ServerTimestamp val lastSeenAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val parsedTitle: OfficerTitle get() = OfficerTitle.fromRaw(title)
+}
+
 data class StudentSeedRow(
     val nipd: String,
     val nisn: String,

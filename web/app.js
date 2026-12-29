@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "https://esm.sh/react@18.3.1";
 import { createRoot } from "https://esm.sh/react-dom@18.3.1/client";
 import { JoinSchoolModal, NavIcon, QrCardModal, SchoolLogo, html } from "./components.js";
+import { OnlinePresenceModal } from "./components-presence.js";
 import {
   DEFAULT_META,
   DEFAULT_SETTINGS,
@@ -17,6 +18,7 @@ import {
   deleteEntity,
   deleteOfficer,
   fetchStudentWorkspaceData,
+  heartbeatPresence,
   importStudentsBatch,
   importTeachersBatch,
   initFirebaseServices,
@@ -28,6 +30,7 @@ import {
   loadSavedConfig,
   loginWithGoogle,
   logoutGoogle,
+  markPresenceOffline,
   recordAttendance,
   regenerateSchoolCode,
   resetStudentAccountLink,
@@ -45,13 +48,23 @@ import {
   updateAttendanceRecord,
   updateOwnStudentProfile,
   upsertExamSchedule,
+  upsertPresenceLogin,
   upsertStudent,
   upsertSubject,
   upsertTeacher,
   watchAuth
 } from "./firebase-service.js";
 import { DISTINCT_CLASSES, INITIAL_STUDENTS } from "./initial-students.js";
-import { calculateDistanceMeters, matchesAssignedClass, parseClassList, resolveFontStack, safeLogoSrc } from "./qr-csv.js";
+import {
+  buildLoginGreeting,
+  calculateDistanceMeters,
+  formatClassList,
+  matchesAssignedClass,
+  parseClassList,
+  resolveFontStack,
+  safeLogoSrc,
+  timeGreetingId
+} from "./qr-csv.js";
 import { AdminView } from "./views-admin.js";
 import { CheckInView } from "./views-checkin.js";
 import { ExamCardModal } from "./views-exam.js";
@@ -77,6 +90,7 @@ function App() {
   const [ownStudentStatus, setOwnStudentStatus] = useState("loading");
   const [ownStudentError, setOwnStudentError] = useState("");
   const [ownAttendance, setOwnAttendance] = useState([]);
+  const [presences, setPresences] = useState([]);
 
   const [tab, setTab] = useState("home");
   const [appMode, setAppMode] = useState("ADMIN"); // ADMIN | WALAS
@@ -86,6 +100,8 @@ function App() {
   const [showKiosk, setShowKiosk] = useState(false);
   const [showHomeBulk, setShowHomeBulk] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
+  const [showPresence, setShowPresence] = useState(false);
+  const [welcomeDismissed, setWelcomeDismissed] = useState(false);
   const [qrStudent, setQrStudent] = useState(null);
   const [examCardTarget, setExamCardTarget] = useState(null);
   const [toastMsg, setToastMsg] = useState("");
@@ -95,6 +111,8 @@ function App() {
   const autoJoinInFlight = useRef(false);
   const selfHealKeyRef = useRef("");
   const lastStudentKeyRef = useRef("");
+  const lastPresenceKeyRef = useRef("");
+  const greetingShownKeyRef = useRef("");
   const [locationState, setLocationState] = useState({
     lat: null,
     lon: null,
@@ -248,9 +266,55 @@ function App() {
         setOwnStudentStatus(status);
         setOwnStudentError(errMsg || "");
       },
-      onOwnAttendance: setOwnAttendance
+      onOwnAttendance: setOwnAttendance,
+      onPresence: setPresences
     });
   }, [configReady, user?.uid, ws.ownerId, ws.isStudentPortal, ws.studentId, workspaceRefresh]);
+
+  useEffect(() => {
+    if (!configReady || !user || checkingRole || !ws.ownerId) return;
+    const effectiveName = (ws.isStudentPortal && ownStudent?.name) ? ownStudent.name : (ws.officerName || user.displayName || "Pengguna");
+    const wsForPresence = { ...ws, officerName: effectiveName };
+    const presenceKey = `${user.uid}_${ws.ownerId}_${ws.title}_${ws.assignedClass || ""}`;
+    if (lastPresenceKeyRef.current !== presenceKey) {
+      lastPresenceKeyRef.current = presenceKey;
+      upsertPresenceLogin(wsForPresence, user);
+    }
+    const toastKey = `${user.uid}_${ws.ownerId}_${ws.title}`;
+    if (greetingShownKeyRef.current !== toastKey) {
+      greetingShownKeyRef.current = toastKey;
+      setWelcomeDismissed(false);
+      notify(buildLoginGreeting(effectiveName, TITLE_LABELS[ws.title] || ws.title, settings.schoolName, ws.assignedClass));
+    }
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        heartbeatPresence(wsForPresence, user);
+      }
+    }, 120000);
+    const onVisChange = () => {
+      if (document.visibilityState === "visible") heartbeatPresence(wsForPresence, user);
+    };
+    const onPageHide = () => {
+      markPresenceOffline(wsForPresence, user);
+    };
+    document.addEventListener("visibilitychange", onVisChange);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisChange);
+      window.removeEventListener("pagehide", onPageHide);
+    };
+  }, [configReady, user?.uid, checkingRole, ws.ownerId, ws.title, ws.assignedClass, ownStudent?.name]);
+
+  const handleLogout = async () => {
+    try {
+      await markPresenceOffline(ws, user);
+    } catch {}
+    lastPresenceKeyRef.current = "";
+    greetingShownKeyRef.current = "";
+    setPresences([]);
+    await logoutGoogle();
+  };
 
   useEffect(() => {
     if (!configReady || !user || !ws.isStudentPortal) return;
@@ -498,7 +562,7 @@ function App() {
           ${ws.isOwner
             ? html`<button className="btn soft sm" onClick=${() => setShowJoin(true)}>Gabung Sekolah</button>`
             : html`<button className="btn outline sm" onClick=${() => runBusy(async () => { setAutoJoinDismissed(user.uid, true); await leaveSchool(user, ws); }, "Keluar dari sekolah.")}>Keluar dari Sekolah</button>`}
-          <button className="btn danger sm" onClick=${logoutGoogle}>Keluar Akun</button>
+          <button className="btn danger sm" onClick=${handleLogout}>Keluar Akun</button>
         </div>
       </aside>
 
@@ -570,8 +634,14 @@ function App() {
               }
               return res;
             }, (res) => `Profil ${res.name} berhasil dimuat ulang.`)}
-            onSignOut=${logoutGoogle}
+            onSignOut=${handleLogout}
             onNotify=${notify}
+            presences=${presences}
+            currentUid=${user.uid}
+            welcomeTitle=${!welcomeDismissed ? `${timeGreetingId()}, ${(String((ownStudent?.name || ws.officerName || "Siswa")).trim().split(/\s+/)[0])}!` : ""}
+            welcomeSubtitle=${`Anda masuk sebagai ${TITLE_LABELS[ws.title] || ws.title} di ${settings.schoolName || "HadirKu"}.`}
+            onDismissWelcome=${() => setWelcomeDismissed(true)}
+            onOpenPresence=${() => setShowPresence(true)}
           />
         `}
 
@@ -582,6 +652,12 @@ function App() {
             students=${visibleStudents}
             records=${visibleRecords}
             locationState=${locationState}
+            presences=${presences}
+            currentUid=${user.uid}
+            welcomeTitle=${!welcomeDismissed ? `${timeGreetingId()}, ${(String(ws.officerName || user.displayName || "Pengguna").trim().split(/\s+/)[0])}!` : ""}
+            welcomeSubtitle=${`Anda masuk sebagai ${TITLE_LABELS[ws.title] || ws.title}${ws.assignedClass ? ` (${formatClassList(ws.assignedClass)})` : ""} di ${settings.schoolName || "HadirKu"}.`}
+            onDismissWelcome=${() => setWelcomeDismissed(true)}
+            onOpenPresence=${() => setShowPresence(true)}
             onNavigate=${setTab}
             onOpenJoin=${() => setShowJoin(true)}
             onOpenKiosk=${() => setShowKiosk(true)}
@@ -766,7 +842,7 @@ function App() {
               ${ws.isOwner
                 ? html`<button className="btn soft full" onClick=${() => { setShowMobileMenu(false); setShowJoin(true); }}>Gabung Sekolah Lain</button>`
                 : html`<button className="btn outline full" onClick=${() => { setShowMobileMenu(false); runBusy(async () => { setAutoJoinDismissed(user.uid, true); await leaveSchool(user, ws); }, "Keluar dari sekolah."); }}>Keluar dari Sekolah</button>`}
-              <button className="btn danger full" onClick=${() => { setShowMobileMenu(false); logoutGoogle(); }}>
+              <button className="btn danger full" onClick=${() => { setShowMobileMenu(false); handleLogout(); }}>
                 <${NavIcon} name="logout" size=${18} />
                 <span>Keluar Akun</span>
               </button>
@@ -852,6 +928,15 @@ function App() {
           examTitleFilter=${examCardTarget.titleFilter || "Semua"}
           onClose=${() => setExamCardTarget(null)}
           onNotify=${notify}
+        />
+      `}
+
+      ${showPresence && html`
+        <${OnlinePresenceModal}
+          presences=${presences}
+          currentUid=${user.uid}
+          canSeeEmail=${!ws.isStudentPortal}
+          onClose=${() => setShowPresence(false)}
         />
       `}
 

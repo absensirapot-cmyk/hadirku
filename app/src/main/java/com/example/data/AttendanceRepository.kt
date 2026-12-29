@@ -2671,4 +2671,108 @@ class AttendanceRepository(
             Result.failure(e)
         }
     }
+
+    private fun presenceCollection(ownerId: String) =
+        db.collection("users").document(ownerId).collection("presence")
+
+    fun observePresence(ownerId: String): Flow<List<UserPresence>> =
+        presenceCollection(ownerId)
+            .snapshots()
+            .map { snapshot ->
+                snapshot.documents.mapNotNull { doc ->
+                    doc.toObject(UserPresence::class.java)?.copy(uid = doc.id)
+                }.sortedWith(
+                    compareByDescending<UserPresence> { it.online }
+                        .thenByDescending { (it.lastSeenAt ?: it.updatedAt ?: it.lastLoginAt)?.toDate()?.time ?: 0L }
+                )
+            }
+            .catch { emit(emptyList()) }
+
+    suspend fun upsertPresenceLogin(
+        ownerId: String,
+        displayName: String,
+        email: String,
+        title: OfficerTitle,
+        assignedClass: String?
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.success(Unit)
+        if (ownerId.isBlank()) return Result.success(Unit)
+        return try {
+            val cleanName = displayName.trim().take(80).ifBlank { "Pengguna" }
+            val cleanEmail = email.trim().lowercase().take(100)
+            val cleanClass = QrAndGeoUtils.normalizeClassList(assignedClass).ifBlank { null }
+            @Suppress("UNCHECKED_CAST")
+            val payload = mutableMapOf<String, Any?>(
+                "ownerId" to ownerId,
+                "uid" to uid,
+                "displayName" to cleanName,
+                "email" to cleanEmail.ifBlank { null },
+                "title" to title.name,
+                "assignedClass" to cleanClass,
+                "platform" to "ANDROID",
+                "online" to true,
+                "lastLoginAt" to FieldValue.serverTimestamp(),
+                "lastSeenAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null } as Map<String, Any>
+            presenceCollection(ownerId).document(uid).set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun heartbeatPresence(
+        ownerId: String,
+        displayName: String,
+        email: String,
+        title: OfficerTitle,
+        assignedClass: String?
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.success(Unit)
+        if (ownerId.isBlank()) return Result.success(Unit)
+        return try {
+            val cleanName = displayName.trim().take(80).ifBlank { "Pengguna" }
+            val cleanEmail = email.trim().lowercase().take(100)
+            val cleanClass = QrAndGeoUtils.normalizeClassList(assignedClass).ifBlank { null }
+            val updateData = mutableMapOf<String, Any>(
+                "displayName" to cleanName,
+                "title" to title.name,
+                "platform" to "ANDROID",
+                "online" to true,
+                "lastSeenAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (cleanEmail.isNotBlank()) updateData["email"] = cleanEmail
+            if (cleanClass != null) updateData["assignedClass"] = cleanClass
+            presenceCollection(ownerId).document(uid).update(updateData).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            upsertPresenceLogin(ownerId, displayName, email, title, assignedClass)
+        }
+    }
+
+    suspend fun markPresenceOffline(ownerId: String): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.success(Unit)
+        if (ownerId.isBlank()) return Result.success(Unit)
+        return try {
+            presenceCollection(ownerId).document(uid).update(
+                mapOf(
+                    "online" to false,
+                    "lastSeenAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 }
+

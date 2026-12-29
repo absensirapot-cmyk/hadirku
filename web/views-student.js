@@ -8,6 +8,7 @@ import {
   html
 } from "./components.js";
 import { compressLogoFile, downloadPrintableQrCard, effectiveQr, initials, parseDepartments, safeLogoSrc } from "./qr-csv.js";
+import { LoginGreetingBanner, OnlinePresenceCard } from "./components-presence.js";
 import { ExamCardContent } from "./views-exam.js";
 
 export function StudentPortal({
@@ -27,7 +28,13 @@ export function StudentPortal({
   onLeaveSchool,
   onRetryJoin,
   onSignOut,
-  onNotify
+  onNotify,
+  presences = [],
+  currentUid = "",
+  welcomeTitle = "",
+  welcomeSubtitle = "",
+  onDismissWelcome,
+  onOpenPresence
 }) {
   const cfg = settings || { schoolName: schoolName || "Sekolah" };
   const sName = cfg.schoolName || schoolName || "Sekolah";
@@ -236,7 +243,23 @@ export function StudentPortal({
         </div>
       </div>
 
+      ${welcomeTitle && html`
+        <${LoginGreetingBanner}
+          title=${welcomeTitle}
+          subtitle=${welcomeSubtitle}
+          onDismiss=${onDismissWelcome}
+        />
+      `}
+
       ${bannerNote && html`<div className="home-banner">📢 ${bannerNote}</div>`}
+
+      ${onOpenPresence && html`
+        <${OnlinePresenceCard}
+          presences=${presences}
+          currentUid=${currentUid}
+          onOpen=${onOpenPresence}
+        />
+      `}
 
       <div className="btn-row" style=${{ marginBottom: 14 }}>
         <button className="btn" onClick=${() => onChangeTab("qr")}>Buka & Download Kartu QR</button>

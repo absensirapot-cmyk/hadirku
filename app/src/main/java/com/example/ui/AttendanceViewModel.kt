@@ -24,6 +24,7 @@ import com.example.data.Teacher
 import com.example.data.TeacherRole
 import com.example.data.TeacherSeedRow
 import com.example.data.UiState
+import com.example.data.UserPresence
 import com.example.data.WorkspaceProfile
 import com.example.util.QrAndGeoUtils
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -239,6 +240,20 @@ class AttendanceViewModel(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
             initialValue = UiState.Loading
+        )
+
+    val presenceState: StateFlow<List<UserPresence>> =
+        ownerIdFlow.flatMapLatest { ownerId ->
+            repository.observePresence(ownerId)
+                .catch { error ->
+                    if (error is CancellationException) throw error
+                    Log.w(TAG, "Error observing presence", error)
+                    emit(emptyList())
+                }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
         )
 
     val attendanceState: StateFlow<UiState<List<AttendanceRecord>>> =
@@ -1484,6 +1499,39 @@ class AttendanceViewModel(
                 }
             )
         }
+    }
+
+    fun recordLoginPresence(email: String, overrideDisplayName: String? = null) {
+        val ws = activeWorkspace.value
+        val name = overrideDisplayName?.takeIf { it.isNotBlank() } ?: ws.officerName.ifBlank { currentUserDisplayName }
+        viewModelScope.launch {
+            repository.upsertPresenceLogin(
+                ownerId = ws.ownerId,
+                displayName = name,
+                email = email,
+                title = ws.title,
+                assignedClass = ws.assignedClass
+            )
+        }
+    }
+
+    fun heartbeatPresence(email: String, overrideDisplayName: String? = null) {
+        val ws = activeWorkspace.value
+        val name = overrideDisplayName?.takeIf { it.isNotBlank() } ?: ws.officerName.ifBlank { currentUserDisplayName }
+        viewModelScope.launch {
+            repository.heartbeatPresence(
+                ownerId = ws.ownerId,
+                displayName = name,
+                email = email,
+                title = ws.title,
+                assignedClass = ws.assignedClass
+            )
+        }
+    }
+
+    suspend fun markPresenceOfflineNow() {
+        val ws = activeWorkspace.value
+        repository.markPresenceOffline(ws.ownerId)
     }
 
     private companion object {

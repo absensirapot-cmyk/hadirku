@@ -1345,3 +1345,199 @@ tr:last-child td { border-bottom: 0; }
   }
 }
 
+/* Login Greeting Banner & Online Presence */
+.welcome-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: linear-gradient(90deg, var(--primary-soft), #fef3c7);
+  border: 1px solid #99d5dd;
+  border-radius: 16px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  color: var(--primary-dark);
+}
+.welcome-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: rgba(15, 92, 110, 0.12);
+  display: grid;
+  place-items: center;
+  font-size: 19px;
+  flex-shrink: 0;
+}
+.welcome-banner strong {
+  display: block;
+  font-size: 15px;
+  line-height: 1.25;
+}
+.welcome-banner span {
+  display: block;
+  font-size: 12.5px;
+  color: #1f4f5c;
+  margin-top: 2px;
+}
+.welcome-close {
+  border: none;
+  background: rgba(15, 92, 110, 0.08);
+  color: var(--primary-dark);
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  font-size: 19px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.presence-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.12s ease;
+}
+.presence-card:hover {
+  border-color: var(--primary);
+}
+.presence-badge-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #94a3b8;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 5px rgba(148, 163, 184, 0.18);
+}
+.presence-badge-dot.online {
+  background: #16a34a;
+  box-shadow: 0 0 0 5px rgba(22, 163, 74, 0.18);
+}
+.presence-card-body {
+  flex: 1;
+  min-width: 0;
+}
+.presence-card-body strong {
+  display: block;
+  font-size: 14px;
+  color: var(--text);
+}
+.presence-card-body span {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.presence-avatars {
+  display: flex;
+  align-items: center;
+}
+.presence-mini-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #e2e8f0;
+  color: #475569;
+  font-size: 10px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  border: 2px solid #fff;
+  margin-left: -8px;
+}
+.presence-mini-avatar:first-child { margin-left: 0; }
+.presence-mini-avatar.online {
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+}
+.presence-arrow {
+  font-size: 20px;
+  color: var(--muted);
+  line-height: 1;
+}
+.presence-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 55vh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.presence-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+}
+.presence-row.online {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+.presence-row-avatar-wrap {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+}
+.presence-row-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: #e2e8f0;
+  color: #475569;
+  font-weight: 800;
+  font-size: 14px;
+  display: grid;
+  place-items: center;
+}
+.presence-row-avatar.online {
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+}
+.presence-row-dot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #cbd5e1;
+  border: 2px solid #fff;
+}
+.presence-row-dot.online { background: #16a34a; }
+.presence-row-info {
+  flex: 1;
+  min-width: 0;
+}
+.presence-row-info strong {
+  display: block;
+  font-size: 14px;
+  color: var(--text);
+}
+.presence-row-role {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary-dark);
+}
+.presence-row-meta {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.presence-row-meta.online {
+  color: #15803d;
+  font-weight: 600;
+}
+
+

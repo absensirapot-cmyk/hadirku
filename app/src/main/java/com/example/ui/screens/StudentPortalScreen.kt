@@ -85,9 +85,12 @@ import com.example.data.AttendanceStatus
 import com.example.data.ExamSchedule
 import com.example.data.SchoolSettings
 import com.example.data.Student
+import com.example.data.UserPresence
 import com.example.ui.components.AttendanceProgressRing
 import com.example.ui.components.BannerImageView
 import com.example.ui.components.ExamCardBody
+import com.example.ui.components.LoginGreetingBanner
+import com.example.ui.components.OnlinePresenceSummaryCard
 import com.example.ui.components.SchoolLogoView
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.StudentAvatarView
@@ -107,6 +110,12 @@ fun StudentHomeTab(
     onLeaveSchool: () -> Unit,
     settings: SchoolSettings? = null,
     onOpenExamCard: () -> Unit = {},
+    presences: List<UserPresence> = emptyList(),
+    currentUid: String = "",
+    welcomeTitle: String? = null,
+    welcomeSubtitle: String? = null,
+    onDismissWelcome: () -> Unit = {},
+    onOpenPresence: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val sorted = remember(records) {
@@ -237,6 +246,25 @@ fun StudentHomeTab(
                     )
                 }
             }
+        }
+
+        if (!welcomeTitle.isNullOrBlank()) {
+            item {
+                LoginGreetingBanner(
+                    visible = true,
+                    greetingTitle = welcomeTitle,
+                    greetingSubtitle = welcomeSubtitle.orEmpty(),
+                    onDismiss = onDismissWelcome
+                )
+            }
+        }
+
+        item {
+            OnlinePresenceSummaryCard(
+                presences = presences,
+                currentUid = currentUid,
+                onClick = onOpenPresence
+            )
         }
 
         val bannerNote = settings?.homeBannerNote?.trim().orEmpty()

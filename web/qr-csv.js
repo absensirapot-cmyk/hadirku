@@ -88,6 +88,50 @@ export function nowTimeText(date = new Date()) {
   return `${hh}:${mm}`;
 }
 
+export function timeGreetingId(hour = new Date().getHours()) {
+  if (hour >= 4 && hour <= 10) return "Selamat pagi";
+  if (hour >= 11 && hour <= 14) return "Selamat siang";
+  if (hour >= 15 && hour <= 17) return "Selamat sore";
+  return "Selamat malam";
+}
+
+export function buildLoginGreeting(name, roleLabel, schoolName, assignedClass = "") {
+  const greeting = timeGreetingId();
+  const cleanName = String(name || "").trim();
+  const firstName = (cleanName.split(/\s+/)[0] || cleanName || "Pengguna").slice(0, 40);
+  const formattedClass = formatClassList(assignedClass);
+  const rolePart = formattedClass ? `${roleLabel} (${formattedClass})` : roleLabel;
+  const schoolPart = String(schoolName || "").trim() || "HadirKu";
+  return `${greeting}, ${firstName}! Anda masuk sebagai ${rolePart} di ${schoolPart}.`;
+}
+
+export function toMillisSafe(ts) {
+  if (!ts) return 0;
+  if (typeof ts.toMillis === "function") return ts.toMillis();
+  if (typeof ts.seconds === "number") return ts.seconds * 1000;
+  if (typeof ts === "number") return ts;
+  return 0;
+}
+
+export function isPresenceOnline(entry, nowMs = Date.now()) {
+  if (!entry?.online) return false;
+  const seen = toMillisSafe(entry.lastSeenAt || entry.updatedAt || entry.lastLoginAt);
+  if (!seen) return false;
+  return nowMs - seen <= 5 * 60 * 1000;
+}
+
+export function formatRelativeTimeId(ts, nowMs = Date.now()) {
+  const ms = toMillisSafe(ts);
+  if (!ms) return "-";
+  const diffSec = Math.max(0, Math.floor((nowMs - ms) / 1000));
+  if (diffSec < 60) return "Baru saja";
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} mnt lalu`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} jam lalu`;
+  if (diffSec < 172800) return "Kemarin";
+  const d = new Date(ms);
+  return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
 export function computeStatus(settings) {
   const now = new Date();
   const nowMin = now.getHours() * 60 + now.getMinutes();

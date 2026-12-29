@@ -116,6 +116,20 @@ service cloud.firestore {
               activeOfficerData(ownerId).assignedClass.split(',').hasAny([className]));
     }
 
+    function isValidPresence(data, ownerId, uid) {
+      return data.ownerId is string && data.ownerId == ownerId &&
+             data.uid is string && data.uid == uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 100)) &&
+             data.title is string && isValidOfficerTitle(data.title) &&
+             (!('assignedClass' in data) || (data.assignedClass is string && data.assignedClass.size() <= 240)) &&
+             data.platform is string && data.platform in ['ANDROID', 'WEB'] &&
+             data.online is bool &&
+             isValidTimestamp(data.lastLoginAt) &&
+             isValidTimestamp(data.lastSeenAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     function isValidLogoUrl(url) {
       return url is string && url.size() <= 150000 &&
              (url == '' ||
@@ -791,6 +805,40 @@ service cloud.firestore {
                        ]);
 
       allow delete: if isSchoolAdmin(userId) || isOwner(memberUid);
+    }
+
+    // Active / logged-in user presence inside a school workspace
+    match /users/{userId}/presence/{memberUid} {
+      allow get: if isValidId(memberUid) &&
+                    (isSchoolStaffOrMember(userId) || isActiveStudentMember(userId));
+      allow list: if isSchoolStaffOrMember(userId) || isActiveStudentMember(userId);
+
+      allow create: if isValidId(memberUid) &&
+                       isOwner(memberUid) &&
+                       (isSchoolStaffOrMember(userId) || isActiveStudentMember(userId)) &&
+                       isValidPresence(incoming(), userId, memberUid) &&
+                       incoming().keys().hasAll([
+                         'ownerId', 'uid', 'displayName', 'title',
+                         'platform', 'online', 'lastLoginAt', 'lastSeenAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerId', 'uid', 'displayName', 'email', 'title',
+                         'assignedClass', 'platform', 'online',
+                         'lastLoginAt', 'lastSeenAt', 'updatedAt'
+                       ]);
+
+      allow update: if isValidId(memberUid) &&
+                       isOwner(memberUid) &&
+                       (isSchoolStaffOrMember(userId) || isActiveStudentMember(userId)) &&
+                       isValidPresence(incoming(), userId, memberUid) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().uid == existing().uid &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'email', 'title', 'assignedClass',
+                         'platform', 'online', 'lastLoginAt', 'lastSeenAt', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(memberUid) || isSchoolAdmin(userId);
     }
 
     // Shared real-time attendance records

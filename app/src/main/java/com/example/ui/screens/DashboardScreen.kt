@@ -67,9 +67,12 @@ import com.example.data.AttendanceStatus
 import com.example.data.DeviceLocationState
 import com.example.data.SchoolSettings
 import com.example.data.Student
+import com.example.data.UserPresence
 import com.example.ui.components.AttendanceProgressRing
 import com.example.ui.components.BannerImageView
+import com.example.ui.components.LoginGreetingBanner
 import com.example.ui.components.MetricCard
+import com.example.ui.components.OnlinePresenceSummaryCard
 import com.example.ui.components.SchoolLogoView
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.VerificationSummaryRow
@@ -94,10 +97,17 @@ fun DashboardScreen(
     onOpenSettings: () -> Unit,
     onJoinSchoolClick: () -> Unit,
     onLeaveSchoolClick: () -> Unit,
+    presences: List<UserPresence> = emptyList(),
+    currentUid: String = "",
+    welcomeTitle: String? = null,
+    welcomeSubtitle: String? = null,
+    onDismissWelcome: () -> Unit = {},
+    onOpenPresence: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val todayKey = remember { QrAndGeoUtils.todayDateKey() }
     val todayLabel = remember { QrAndGeoUtils.formatGreetingDate() }
+    val greetingWord = remember { QrAndGeoUtils.timeGreetingId() }
 
     val todayRecords = remember(records, todayKey) {
         records.filter { it.dateKey == todayKey }
@@ -165,7 +175,7 @@ fun DashboardScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Halo, ${userName.substringBefore(" ")}",
+                        text = "$greetingWord, ${userName.substringBefore(" ")}",
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,
@@ -183,6 +193,25 @@ fun DashboardScreen(
                     )
                 }
             }
+        }
+
+        if (!welcomeTitle.isNullOrBlank()) {
+            item {
+                LoginGreetingBanner(
+                    visible = true,
+                    greetingTitle = welcomeTitle,
+                    greetingSubtitle = welcomeSubtitle.orEmpty(),
+                    onDismiss = onDismissWelcome
+                )
+            }
+        }
+
+        item {
+            OnlinePresenceSummaryCard(
+                presences = presences,
+                currentUid = currentUid,
+                onClick = onOpenPresence
+            )
         }
 
         // Active Role & Multi-Device School Workspace Row

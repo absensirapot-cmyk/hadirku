@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "https://esm.sh/react@18.3.1";
 import { AttendanceRing, SchoolLetterhead, SchoolLogo, StatusBadge, VerificationPills, html } from "./components.js";
+import { LoginGreetingBanner, OnlinePresenceCard } from "./components-presence.js";
 import { buildReportData } from "./views-checkin.js";
 import { TITLE_LABELS } from "./firebase-service.js";
 import { DISTINCT_CLASSES } from "./initial-students.js";
@@ -81,7 +82,23 @@ export function AttendanceTable({ records, canDelete, currentUid, isAdmin, isWal
   `;
 }
 
-export function HomeView({ ws, settings, students, records, locationState, onNavigate, onOpenJoin, onOpenKiosk, onOpenBulk }) {
+export function HomeView({
+  ws,
+  settings,
+  students,
+  records,
+  locationState,
+  presences = [],
+  currentUid = "",
+  welcomeTitle = "",
+  welcomeSubtitle = "",
+  onDismissWelcome,
+  onOpenPresence,
+  onNavigate,
+  onOpenJoin,
+  onOpenKiosk,
+  onOpenBulk
+}) {
   const today = todayKey();
   const todayRecs = useMemo(() => records.filter((r) => r.dateKey === today), [records, today]);
   const hadir = todayRecs.filter((r) => r.status === "HADIR").length;
@@ -97,6 +114,13 @@ export function HomeView({ ws, settings, students, records, locationState, onNav
 
   return html`
     <div>
+      ${welcomeTitle && html`
+        <${LoginGreetingBanner}
+          title=${welcomeTitle}
+          subtitle=${welcomeSubtitle}
+          onDismiss=${onDismissWelcome}
+        />
+      `}
       <div className="hero-card">
         <div className="hero-photo-wrap">
           <img
@@ -138,6 +162,14 @@ export function HomeView({ ws, settings, students, records, locationState, onNav
       </div>
 
       ${bannerNote && html`<div className="home-banner">📢 ${bannerNote}</div>`}
+
+      ${onOpenPresence && html`
+        <${OnlinePresenceCard}
+          presences=${presences}
+          currentUid=${currentUid}
+          onOpen=${onOpenPresence}
+        />
+      `}
 
       <div className="kpi-grid">
         <div className="kpi"><div className="val">${students.length}</div><div className="lbl">Total Siswa</div><div className="sub">Terdaftar</div></div>

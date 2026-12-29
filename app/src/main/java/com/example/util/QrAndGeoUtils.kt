@@ -84,6 +84,45 @@ object QrAndGeoUtils {
         return parseClassList(assignedRaw).any { it.lowercase(Locale.ROOT) == targetLower }
     }
 
+    fun timeGreetingId(hourOfDay: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)): String = when (hourOfDay) {
+        in 4..10 -> "Selamat pagi"
+        in 11..14 -> "Selamat siang"
+        in 15..17 -> "Selamat sore"
+        else -> "Selamat malam"
+    }
+
+    fun buildLoginGreeting(
+        name: String,
+        roleLabel: String,
+        schoolName: String,
+        assignedClass: String? = null
+    ): String {
+        val greeting = timeGreetingId()
+        val firstName = name.trim().substringBefore(" ").ifBlank { name.trim().ifBlank { "Pengguna" } }
+        val cleanClass = formatClassList(assignedClass)
+        val rolePart = if (cleanClass.isNotBlank()) "$roleLabel ($cleanClass)" else roleLabel
+        val schoolPart = schoolName.trim().ifBlank { "HadirKu" }
+        return "$greeting, $firstName! Anda masuk sebagai $rolePart di $schoolPart."
+    }
+
+    fun isPresenceOnline(online: Boolean, lastSeenMillis: Long, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (!online) return false
+        if (lastSeenMillis <= 0L) return false
+        return (nowMillis - lastSeenMillis) <= 5L * 60L * 1000L
+    }
+
+    fun formatRelativeTimeId(timeMillis: Long, nowMillis: Long = System.currentTimeMillis()): String {
+        if (timeMillis <= 0L) return "-"
+        val diffSec = ((nowMillis - timeMillis) / 1000L).coerceAtLeast(0L)
+        return when {
+            diffSec < 60L -> "Baru saja"
+            diffSec < 3600L -> "${diffSec / 60L} mnt lalu"
+            diffSec < 86400L -> "${diffSec / 3600L} jam lalu"
+            diffSec < 172800L -> "Kemarin"
+            else -> SimpleDateFormat("dd MMM HH:mm", Locale.forLanguageTag("id-ID")).format(Date(timeMillis))
+        }
+    }
+
     fun generateQrBitmap(content: String, sizePx: Int = 512): Bitmap? {
         if (content.isBlank()) return null
         return try {

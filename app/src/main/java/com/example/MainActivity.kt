@@ -875,7 +875,13 @@ private fun AuthenticatedShell(
                                             replyTarget = msg
                                         },
                                         onMarkReadMessage = viewModel::markMessageRead,
-                                        onDeleteMessage = viewModel::deleteSchoolMessage
+                                        onDeleteMessage = viewModel::deleteSchoolMessage,
+                                        ownerId = workspace.ownerId,
+                                        attendanceRecords = records,
+                                        onRestoreBackup = { backup, incSet, incAtt, onDone ->
+                                            viewModel.restoreSchoolBackup(backup, incSet, incAtt) { onDone() }
+                                        },
+                                        onRefreshData = viewModel::refreshWorkspaceData
                                     )
                                 } else {
                                     val assignedClassList = remember(workspace.assignedClass) {

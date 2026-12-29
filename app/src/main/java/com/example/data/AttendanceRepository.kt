@@ -2973,6 +2973,370 @@ class AttendanceRepository(
             Result.failure(e)
         }
     }
+
+    suspend fun restoreSchoolBackup(
+        ownerId: String,
+        backup: com.example.util.SchoolBackupData,
+        includeSettings: Boolean = true,
+        includeAttendance: Boolean = true
+    ): Result<com.example.util.BackupRestoreSummary> {
+        val docPath = "users/$ownerId"
+        return try {
+            requireUserId()
+            require(ownerId.isNotBlank()) { "Sekolah tidak valid." }
+            val idRegex = Regex("^[a-zA-Z0-9_\\-]{1,128}$")
+            var skipped = 0
+            var settingsUpdated = false
+
+            if (includeSettings && backup.settings != null) {
+                val settingsRes = saveSchoolSettings(backup.settings, ownerId)
+                if (settingsRes.isFailure) return Result.failure(settingsRes.exceptionOrNull() ?: IllegalStateException("Gagal memperbarui pengaturan sekolah."))
+                settingsUpdated = true
+            }
+
+            // 1. Students & studentRegistry (must commit before attendance)
+            val existingStudentsSnap = studentsCollection(ownerId).get().await()
+            val existingStudentIds = mutableSetOf<String>()
+            val existingStudentIdByNis = mutableMapOf<String, String>()
+            val studentClassById = mutableMapOf<String, String>()
+            existingStudentsSnap.documents.forEach { d ->
+                existingStudentIds.add(d.id)
+                val nis = d.getString("nis")?.trim().orEmpty()
+                if (nis.isNotEmpty()) existingStudentIdByNis[nis.lowercase()] = d.id
+                val cls = d.getString("className")?.trim().orEmpty()
+                if (cls.isNotEmpty()) studentClassById[d.id] = cls
+            }
+            val existingRegIds = studentRegistryCollection(ownerId).get().await().documents.map { it.id }.toMutableSet()
+
+            val studentOps = mutableListOf<Pair<Boolean, Pair<com.google.firebase.firestore.DocumentReference, Map<String, Any>>>>()
+            val regOps = mutableListOf<Pair<Boolean, Pair<com.google.firebase.firestore.DocumentReference, Map<String, Any>>>>()
+            val backupStudentIdRemap = mutableMapOf<String, String>()
+            var studentsCount = 0
+
+            backup.students.forEach { s ->
+                val nis = s.nis.trim().take(30)
+                val name = s.name.trim().take(80)
+                val cls = s.className.trim().take(40)
+                if (nis.isEmpty() || name.length < 2 || cls.isEmpty()) {
+                    skipped++
+                    return@forEach
+                }
+                val validBackupId = s.id.trim().takeIf { idRegex.matches(it) }
+                val targetId = when {
+                    validBackupId != null && validBackupId in existingStudentIds -> validBackupId
+                    existingStudentIdByNis.containsKey(nis.lowercase()) -> existingStudentIdByNis[nis.lowercase()]!!
+                    validBackupId != null -> validBackupId
+                    else -> sanitizeDocId("stu", nis)
+                }
+                if (validBackupId != null) backupStudentIdRemap[validBackupId] = targetId
+                existingStudentIdByNis[nis.lowercase()] = targetId
+                studentClassById[targetId] = cls
+
+                val safeQr = QrAndGeoUtils.effectiveQrCode(s.qrCode, nis).take(80).let {
+                    if (it.length >= 3) it else "${it}000".take(maxOf(3, it.length))
+                }
+                val ref = studentsCollection(ownerId).document(targetId)
+                val isUpdate = targetId in existingStudentIds
+                @Suppress("UNCHECKED_CAST")
+                val fields = mutableMapOf<String, Any?>(
+                    "nis" to nis,
+                    "nisn" to s.nisn?.trim()?.take(30)?.ifBlank { null },
+                    "name" to name,
+                    "className" to cls,
+                    "qrCode" to safeQr,
+                    "faceEnrolled" to s.faceEnrolled,
+                    "linkedEmail" to s.linkedEmail?.trim()?.lowercase()?.take(100)?.takeIf { it.contains("@") && it.length >= 5 },
+                    "phone" to s.phone?.trim()?.take(30)?.ifBlank { null },
+                    "parentPhone" to s.parentPhone?.trim()?.take(30)?.ifBlank { null },
+                    "address" to s.address?.trim()?.take(200)?.ifBlank { null },
+                    "bio" to s.bio?.trim()?.take(200)?.ifBlank { null },
+                    "examRoom" to s.examRoom?.trim()?.take(40)?.ifBlank { null },
+                    "examNumber" to s.examNumber?.trim()?.take(40)?.ifBlank { null },
+                    "photoUrl" to s.photoUrl?.trim()?.takeIf { isValidLogoField(it) && it.isNotEmpty() },
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null }.toMutableMap() as MutableMap<String, Any>
+
+                if (!isUpdate) {
+                    fields["userId"] = ownerId
+                    fields["createdAt"] = FieldValue.serverTimestamp()
+                    existingStudentIds.add(targetId)
+                }
+                studentOps.add(isUpdate to (ref to fields))
+                studentsCount++
+
+                val nisn = s.nisn?.trim()?.take(30).orEmpty()
+                if (nisn.isNotEmpty()) {
+                    val regKey = studentRegistryKey(nis, nisn)
+                    val regRef = studentRegistryCollection(ownerId).document(regKey)
+                    val regUpdate = regKey in existingRegIds
+                    val regPayload = mutableMapOf<String, Any>(
+                        "studentId" to targetId,
+                        "nis" to nis,
+                        "nisn" to nisn,
+                        "name" to name,
+                        "className" to cls,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    if (!regUpdate) {
+                        regPayload["ownerId"] = ownerId
+                        regPayload["createdAt"] = FieldValue.serverTimestamp()
+                        existingRegIds.add(regKey)
+                    }
+                    regOps.add(regUpdate to (regRef to regPayload))
+                }
+            }
+            commitBatchedOps(studentOps)
+            commitBatchedOps(regOps)
+
+            // 2. Teachers
+            val existingTeachersSnap = teachersCollection(ownerId).get().await()
+            val existingTeacherIds = existingTeachersSnap.documents.map { it.id }.toMutableSet()
+            val existingTeacherIdByNip = existingTeachersSnap.documents.mapNotNull { d ->
+                val nip = d.getString("nip")?.trim()?.lowercase().orEmpty()
+                if (nip.isNotEmpty()) nip to d.id else null
+            }.toMap().toMutableMap()
+            val teacherOps = mutableListOf<Pair<Boolean, Pair<com.google.firebase.firestore.DocumentReference, Map<String, Any>>>>()
+            var teachersCount = 0
+            backup.teachers.forEach { t ->
+                val nip = t.nip.trim().take(40)
+                val name = t.name.trim().take(80)
+                if (nip.isEmpty() || name.length < 2) { skipped++; return@forEach }
+                val validBackupId = t.id.trim().takeIf { idRegex.matches(it) }
+                val targetId = when {
+                    validBackupId != null && validBackupId in existingTeacherIds -> validBackupId
+                    existingTeacherIdByNip.containsKey(nip.lowercase()) -> existingTeacherIdByNip[nip.lowercase()]!!
+                    validBackupId != null -> validBackupId
+                    else -> sanitizeDocId("tch", nip)
+                }
+                existingTeacherIdByNip[nip.lowercase()] = targetId
+                val isUpdate = targetId in existingTeacherIds
+                val ref = teachersCollection(ownerId).document(targetId)
+                @Suppress("UNCHECKED_CAST")
+                val fields = mutableMapOf<String, Any?>(
+                    "nip" to nip,
+                    "name" to name,
+                    "role" to TeacherRole.fromRaw(t.role).name,
+                    "homeroomClass" to QrAndGeoUtils.normalizeClassList(t.homeroomClass).ifBlank { null },
+                    "email" to t.email?.trim()?.lowercase()?.take(100)?.ifBlank { null },
+                    "subject" to t.subject?.trim()?.take(80)?.ifBlank { null },
+                    "phone" to t.phone?.trim()?.take(30)?.ifBlank { null },
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null }.toMutableMap() as MutableMap<String, Any>
+                if (!isUpdate) {
+                    fields["userId"] = ownerId
+                    fields["createdAt"] = FieldValue.serverTimestamp()
+                    existingTeacherIds.add(targetId)
+                }
+                teacherOps.add(isUpdate to (ref to fields))
+                teachersCount++
+            }
+            commitBatchedOps(teacherOps)
+
+            // 3. Subjects
+            val existingSubjectsSnap = subjectsCollection(ownerId).get().await()
+            val existingSubjectIds = existingSubjectsSnap.documents.map { it.id }.toMutableSet()
+            val existingSubjectIdByCode = existingSubjectsSnap.documents.mapNotNull { d ->
+                val code = d.getString("code")?.trim()?.lowercase().orEmpty()
+                if (code.isNotEmpty()) code to d.id else null
+            }.toMap().toMutableMap()
+            val subjectOps = mutableListOf<Pair<Boolean, Pair<com.google.firebase.firestore.DocumentReference, Map<String, Any>>>>()
+            var subjectsCount = 0
+            backup.subjects.forEach { m ->
+                val code = m.code.trim().take(20)
+                val name = m.name.trim().take(80)
+                if (code.isEmpty() || name.length < 2) { skipped++; return@forEach }
+                val validBackupId = m.id.trim().takeIf { idRegex.matches(it) }
+                val targetId = when {
+                    validBackupId != null && validBackupId in existingSubjectIds -> validBackupId
+                    existingSubjectIdByCode.containsKey(code.lowercase()) -> existingSubjectIdByCode[code.lowercase()]!!
+                    validBackupId != null -> validBackupId
+                    else -> sanitizeDocId("sub", code)
+                }
+                existingSubjectIdByCode[code.lowercase()] = targetId
+                val isUpdate = targetId in existingSubjectIds
+                val ref = subjectsCollection(ownerId).document(targetId)
+                @Suppress("UNCHECKED_CAST")
+                val fields = mutableMapOf<String, Any?>(
+                    "code" to code,
+                    "name" to name,
+                    "className" to m.className?.trim()?.take(40)?.ifBlank { null },
+                    "teacherName" to m.teacherName?.trim()?.take(80)?.ifBlank { null },
+                    "kkm" to m.kkm.coerceIn(0L, 100L),
+                    "notes" to m.notes?.trim()?.take(200)?.ifBlank { null },
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null }.toMutableMap() as MutableMap<String, Any>
+                if (!isUpdate) {
+                    fields["userId"] = ownerId
+                    fields["createdAt"] = FieldValue.serverTimestamp()
+                    existingSubjectIds.add(targetId)
+                }
+                subjectOps.add(isUpdate to (ref to fields))
+                subjectsCount++
+            }
+            commitBatchedOps(subjectOps)
+
+            // 4. Exam Schedules
+            val existingExamsIds = examSchedulesCollection(ownerId).get().await().documents.map { it.id }.toMutableSet()
+            val examOps = mutableListOf<Pair<Boolean, Pair<com.google.firebase.firestore.DocumentReference, Map<String, Any>>>>()
+            var examsCount = 0
+            backup.examSchedules.forEach { ex ->
+                val validBackupId = ex.id.trim().takeIf { idRegex.matches(it) }
+                val targetId = validBackupId ?: sanitizeDocId("exm", "${ex.dateKey}_${ex.startTime}_${ex.subjectName}")
+                val isUpdate = targetId in existingExamsIds
+                val ref = examSchedulesCollection(ownerId).document(targetId)
+                @Suppress("UNCHECKED_CAST")
+                val fields = mutableMapOf<String, Any?>(
+                    "examTitle" to ex.examTitle.trim().take(80),
+                    "subjectCode" to ex.subjectCode?.trim()?.take(20)?.ifBlank { null },
+                    "subjectName" to ex.subjectName.trim().take(80),
+                    "className" to ex.className.trim().take(40),
+                    "dateKey" to ex.dateKey.trim(),
+                    "startTime" to ex.startTime.trim(),
+                    "endTime" to ex.endTime.trim(),
+                    "room" to ex.room.trim().take(40),
+                    "proctorName" to ex.proctorName?.trim()?.take(80)?.ifBlank { null },
+                    "notes" to ex.notes?.trim()?.take(200)?.ifBlank { null },
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null }.toMutableMap() as MutableMap<String, Any>
+                if (!isUpdate) {
+                    fields["userId"] = ownerId
+                    fields["createdAt"] = FieldValue.serverTimestamp()
+                    existingExamsIds.add(targetId)
+                }
+                examOps.add(isUpdate to (ref to fields))
+                examsCount++
+            }
+            commitBatchedOps(examOps)
+
+            // 5. Officers
+            val existingOfficersSnap = officersCollection(ownerId).get().await()
+            val existingOfficerIds = existingOfficersSnap.documents.map { it.id }.toMutableSet()
+            val existingOfficerByEmail = existingOfficersSnap.documents.mapNotNull { d ->
+                val em = d.getString("email")?.trim()?.lowercase().orEmpty()
+                if (em.isNotEmpty()) em to d.id else null
+            }.toMap().toMutableMap()
+            val officerOps = mutableListOf<Pair<Boolean, Pair<com.google.firebase.firestore.DocumentReference, Map<String, Any>>>>()
+            var officersCount = 0
+            backup.officers.forEach { o ->
+                val email = o.email.trim().lowercase().take(100)
+                val name = o.name.trim().take(80)
+                if (name.length < 2 || !email.contains("@") || email.length < 5) { skipped++; return@forEach }
+                val safeTitle = OfficerTitle.fromRaw(o.title).let { if (it == OfficerTitle.SISWA) OfficerTitle.PENGURUS else it }
+                val validBackupId = o.id.trim().takeIf { idRegex.matches(it) }
+                val targetId = when {
+                    validBackupId != null && validBackupId in existingOfficerIds -> validBackupId
+                    existingOfficerByEmail.containsKey(email) -> existingOfficerByEmail[email]!!
+                    validBackupId != null -> validBackupId
+                    else -> sanitizeDocId("off", email)
+                }
+                existingOfficerByEmail[email] = targetId
+                val isUpdate = targetId in existingOfficerIds
+                val ref = officersCollection(ownerId).document(targetId)
+                @Suppress("UNCHECKED_CAST")
+                val fields = mutableMapOf<String, Any?>(
+                    "name" to name,
+                    "email" to email,
+                    "title" to safeTitle.name,
+                    "assignedClass" to QrAndGeoUtils.normalizeClassList(o.assignedClass).ifBlank { null },
+                    "studentId" to o.studentId?.trim()?.takeIf { idRegex.matches(it) },
+                    "active" to o.active,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null }.toMutableMap() as MutableMap<String, Any>
+                if (!isUpdate) {
+                    fields["userId"] = ownerId
+                    fields["createdAt"] = FieldValue.serverTimestamp()
+                    existingOfficerIds.add(targetId)
+                }
+                officerOps.add(isUpdate to (ref to fields))
+                officersCount++
+            }
+            commitBatchedOps(officerOps)
+
+            // 6. Attendance (strictly match existing/restored studentId & className)
+            var attendanceCount = 0
+            if (includeAttendance && backup.attendance.isNotEmpty()) {
+                val existingAttendanceIds = attendanceCollection(ownerId).get().await().documents.map { it.id }.toMutableSet()
+                val attOps = mutableListOf<Pair<Boolean, Pair<com.google.firebase.firestore.DocumentReference, Map<String, Any>>>>()
+                backup.attendance.forEach { a ->
+                    val resolvedStudentId = backupStudentIdRemap[a.studentId]
+                        ?: existingStudentIdByNis[a.studentNis.trim().lowercase()]
+                        ?: a.studentId.takeIf { it in existingStudentIds }
+                    if (resolvedStudentId == null || resolvedStudentId !in studentClassById) {
+                        skipped++
+                        return@forEach
+                    }
+                    val actualClass = studentClassById[resolvedStudentId] ?: a.className
+                    val validBackupId = a.id.trim().takeIf { idRegex.matches(it) }
+                    val targetId = validBackupId ?: sanitizeDocId("att", "${resolvedStudentId}_${a.dateKey}")
+                    val isUpdate = targetId in existingAttendanceIds
+                    val ref = attendanceCollection(ownerId).document(targetId)
+                    @Suppress("UNCHECKED_CAST")
+                    val fields = mutableMapOf<String, Any?>(
+                        "studentName" to a.studentName.trim().take(80).ifBlank { "Siswa" },
+                        "studentNis" to a.studentNis.trim().take(30),
+                        "className" to actualClass.take(40),
+                        "dateKey" to a.dateKey.trim(),
+                        "timeText" to a.timeText.trim(),
+                        "status" to AttendanceStatus.fromRaw(a.status).name,
+                        "method" to CheckInMethod.fromRaw(a.method).name,
+                        "latitude" to a.latitude,
+                        "longitude" to a.longitude,
+                        "distanceMeters" to a.distanceMeters?.coerceIn(0L, 20000000L),
+                        "locationVerified" to a.locationVerified,
+                        "faceVerified" to a.faceVerified,
+                        "qrVerified" to a.qrVerified,
+                        "notes" to a.notes?.trim()?.take(200)?.ifBlank { null },
+                        "recordedByUid" to a.recordedByUid?.trim()?.take(128)?.ifBlank { null },
+                        "recordedByName" to a.recordedByName?.trim()?.take(80)?.ifBlank { null },
+                        "recordedByRole" to a.recordedByRole?.trim()?.take(40)?.ifBlank { null },
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ).filterValues { it != null }.toMutableMap() as MutableMap<String, Any>
+                    if (!isUpdate) {
+                        fields["userId"] = ownerId
+                        fields["studentId"] = resolvedStudentId
+                        fields["createdAt"] = FieldValue.serverTimestamp()
+                        existingAttendanceIds.add(targetId)
+                    }
+                    attOps.add(isUpdate to (ref to fields))
+                    attendanceCount++
+                }
+                commitBatchedOps(attOps)
+            }
+
+            Result.success(
+                com.example.util.BackupRestoreSummary(
+                    settingsUpdated = settingsUpdated,
+                    studentsCount = studentsCount,
+                    teachersCount = teachersCount,
+                    subjectsCount = subjectsCount,
+                    examsCount = examsCount,
+                    officersCount = officersCount,
+                    attendanceCount = attendanceCount,
+                    skippedCount = skipped
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun commitBatchedOps(
+        ops: List<Pair<Boolean, Pair<com.google.firebase.firestore.DocumentReference, Map<String, Any>>>>
+    ) {
+        if (ops.isEmpty()) return
+        ops.chunked(300).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { (isUpdate, pair) ->
+                val (ref, data) = pair
+                if (isUpdate) batch.update(ref, data) else batch.set(ref, data)
+            }
+            batch.commit().await()
+        }
+    }
 }
+
 
 

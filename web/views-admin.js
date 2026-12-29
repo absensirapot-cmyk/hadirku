@@ -23,6 +23,7 @@ import {
 import { ExamSchedulesManager, SubjectsManager } from "./views-exam.js";
 import { CalendarManager } from "./views-calendar.js";
 import { MessagesManager } from "./views-messages.js";
+import { BackupManagerCard } from "./views-backup.js";
 
 export function AdminView({
   ws,
@@ -70,7 +71,10 @@ export function AdminView({
   onSendMessage,
   onReplyMessage,
   onMarkReadMessage,
-  onDeleteMessage
+  onDeleteMessage,
+  attendance = [],
+  onRestoreBackup,
+  onRefreshData
 }) {
   const [tab, setTab] = useState("school");
   const [search, setSearch] = useState("");
@@ -577,6 +581,20 @@ export function AdminView({
             onClick=${() => onSaveSettings(buildSettingsPayload())}
           >Simpan Halaman Utama</button>
         </div>
+        <${BackupManagerCard}
+          ownerId=${ws.ownerId}
+          settings=${settings}
+          students=${students}
+          teachers=${teachers}
+          subjects=${subjects}
+          examSchedules=${examSchedules}
+          officers=${officers}
+          attendance=${attendance}
+          busy=${busy}
+          onRestoreBackup=${onRestoreBackup}
+          onRefreshData=${onRefreshData}
+          onNotify=${onNotify}
+        />
         <div className="card">
           <h3>Akun Google Terhubung</h3>
           <p className="muted" style=${{ fontSize: 13 }}>${userEmail}</p>

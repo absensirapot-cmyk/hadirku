@@ -176,7 +176,11 @@ fun AdminScreen(
     ) -> Unit = { _, _, _, _, _, _, _, onDone -> onDone() },
     onReplyMessage: (SchoolMessage) -> Unit = {},
     onMarkReadMessage: (SchoolMessage) -> Unit = {},
-    onDeleteMessage: (SchoolMessage) -> Unit = {}
+    onDeleteMessage: (SchoolMessage) -> Unit = {},
+    ownerId: String = "",
+    attendanceRecords: List<com.example.data.AttendanceRecord> = emptyList(),
+    onRestoreBackup: (com.example.util.SchoolBackupData, Boolean, Boolean, () -> Unit) -> Unit = { _, _, _, onDone -> onDone() },
+    onRefreshData: () -> Unit = {}
 ) {
     var selectedSection by remember { mutableIntStateOf(0) } // 0=Sekolah, 1=Siswa, 2=Guru, 3=Mapel, 4=Ujian, 5=Petugas, 6=Kalender, 7=Pesan
     val availableClasses = remember(students) {
@@ -300,10 +304,19 @@ fun AdminScreen(
         when (selectedSection) {
             0 -> AdminSchoolSection(
                 userEmail = userEmail,
+                ownerId = ownerId,
                 settings = settings,
+                students = students,
+                teachers = teachers,
+                subjects = subjects,
+                examSchedules = examSchedules,
+                officers = officers,
+                attendanceRecords = attendanceRecords,
                 locationState = locationState,
                 isBusy = isBusy,
                 onSaveSettings = onSaveSettings,
+                onRestoreBackup = onRestoreBackup,
+                onRefreshData = onRefreshData,
                 onNotify = onNotify,
                 onSignOut = onSignOut
             )
@@ -439,10 +452,19 @@ private fun AdminTabPill(
 @Composable
 private fun AdminSchoolSection(
     userEmail: String,
+    ownerId: String,
     settings: SchoolSettings,
+    students: List<Student>,
+    teachers: List<Teacher>,
+    subjects: List<Subject>,
+    examSchedules: List<ExamSchedule>,
+    officers: List<Officer>,
+    attendanceRecords: List<com.example.data.AttendanceRecord>,
     locationState: DeviceLocationState,
     isBusy: Boolean,
     onSaveSettings: (SchoolSettings) -> Unit,
+    onRestoreBackup: (com.example.util.SchoolBackupData, Boolean, Boolean, () -> Unit) -> Unit,
+    onRefreshData: () -> Unit,
     onNotify: (String) -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -1109,6 +1131,22 @@ private fun AdminSchoolSection(
                 }
             }
         }
+
+        // Backup & Update Data
+        AdminBackupCard(
+            ownerId = ownerId,
+            settings = settings,
+            students = students,
+            teachers = teachers,
+            subjects = subjects,
+            examSchedules = examSchedules,
+            officers = officers,
+            attendance = attendanceRecords,
+            isBusy = isBusy,
+            onRestoreBackup = onRestoreBackup,
+            onRefreshData = onRefreshData,
+            onNotify = onNotify
+        )
 
         Card(
             shape = MaterialTheme.shapes.large,

@@ -1993,4 +1993,345 @@ export async function deleteSchoolMessage(ws, messageId) {
   await deleteDoc(doc(dbInstance, "users", ws.ownerId, "messages", messageId));
 }
 
+async function commitWebBatchedOps(ops) {
+  for (let i = 0; i < ops.length; i += 300) {
+    const batch = writeBatch(dbInstance);
+    ops.slice(i, i + 300).forEach((op) => {
+      if (op.isUpdate) batch.update(op.ref, op.data);
+      else batch.set(op.ref, op.data);
+    });
+    await batch.commit();
+  }
+}
+
+function stripUndefined(obj) {
+  const out = {};
+  Object.keys(obj).forEach((k) => {
+    if (obj[k] !== undefined && obj[k] !== null) out[k] = obj[k];
+  });
+  return out;
+}
+
+export async function restoreSchoolBackup(ownerId, backup, { includeSettings = true, includeAttendance = true } = {}) {
+  if (!dbInstance || !ownerId) throw new Error("Sekolah tidak valid.");
+  const idRe = /^[a-zA-Z0-9_\-]{1,128}$/;
+  let skippedCount = 0;
+  let settingsUpdated = false;
+
+  if (includeSettings && backup.settings) {
+    await saveSchoolSettings(ownerId, backup.settings);
+    settingsUpdated = true;
+  }
+
+  // 1. Students & studentRegistry (commit before attendance)
+  const stuSnap = await getDocs(collection(dbInstance, "users", ownerId, "students"));
+  const existingStudentIds = new Set();
+  const studentIdByNis = new Map();
+  const studentClassById = new Map();
+  stuSnap.docs.forEach((d) => {
+    const data = d.data() || {};
+    existingStudentIds.add(d.id);
+    if (data.nis) studentIdByNis.set(String(data.nis).trim().toLowerCase(), d.id);
+    if (data.className) studentClassById.set(d.id, String(data.className).trim());
+  });
+  const regSnap = await getDocs(collection(dbInstance, "users", ownerId, "studentRegistry"));
+  const existingRegIds = new Set(regSnap.docs.map((d) => d.id));
+
+  const studentOps = [];
+  const regOps = [];
+  const studentIdRemap = new Map();
+  let studentsCount = 0;
+
+  for (const s of backup.students || []) {
+    const nis = String(s.nis || "").trim().slice(0, 30);
+    const name = String(s.name || "").trim().slice(0, 80);
+    const cls = String(s.className || "").trim().slice(0, 40);
+    if (!nis || name.length < 2 || !cls) { skippedCount++; continue; }
+    const validId = idRe.test(String(s.id || "").trim()) ? String(s.id).trim() : null;
+    const targetId =
+      (validId && existingStudentIds.has(validId) ? validId : null) ||
+      studentIdByNis.get(nis.toLowerCase()) ||
+      validId ||
+      sanitizeDocId("stu", nis);
+    if (validId) studentIdRemap.set(validId, targetId);
+    studentIdByNis.set(nis.toLowerCase(), targetId);
+    studentClassById.set(targetId, cls);
+
+    const isUpdate = existingStudentIds.has(targetId);
+    const ref = doc(dbInstance, "users", ownerId, "students", targetId);
+    const fields = stripUndefined({
+      nis,
+      nisn: s.nisn ? String(s.nisn).trim().slice(0, 30) : undefined,
+      name,
+      className: cls,
+      qrCode: effectiveQr(s.qrCode, nis).slice(0, 80),
+      faceEnrolled: Boolean(s.faceEnrolled),
+      linkedEmail: s.linkedEmail ? String(s.linkedEmail).trim().toLowerCase().slice(0, 100) : undefined,
+      phone: s.phone ? String(s.phone).trim().slice(0, 30) : undefined,
+      parentPhone: s.parentPhone ? String(s.parentPhone).trim().slice(0, 30) : undefined,
+      address: s.address ? String(s.address).trim().slice(0, 200) : undefined,
+      bio: s.bio ? String(s.bio).trim().slice(0, 200) : undefined,
+      examRoom: s.examRoom ? String(s.examRoom).trim().slice(0, 40) : undefined,
+      examNumber: s.examNumber ? String(s.examNumber).trim().slice(0, 40) : undefined,
+      photoUrl: s.photoUrl || undefined,
+      updatedAt: serverTimestamp()
+    });
+    if (fields.qrCode.length < 3) fields.qrCode = `${fields.qrCode}000`.slice(0, 3);
+    if (!isUpdate) {
+      fields.userId = ownerId;
+      fields.createdAt = serverTimestamp();
+      existingStudentIds.add(targetId);
+    }
+    studentOps.push({ isUpdate, ref, data: fields });
+    studentsCount++;
+
+    const nisn = String(s.nisn || "").trim().slice(0, 30);
+    if (nisn) {
+      const regKey = studentRegistryKey(nis, nisn);
+      const regRef = doc(dbInstance, "users", ownerId, "studentRegistry", regKey);
+      const regUpdate = existingRegIds.has(regKey);
+      const regData = {
+        studentId: targetId,
+        nis,
+        nisn,
+        name,
+        className: cls,
+        updatedAt: serverTimestamp()
+      };
+      if (!regUpdate) {
+        regData.ownerId = ownerId;
+        regData.createdAt = serverTimestamp();
+        existingRegIds.add(regKey);
+      }
+      regOps.push({ isUpdate: regUpdate, ref: regRef, data: regData });
+    }
+  }
+  await commitWebBatchedOps(studentOps);
+  await commitWebBatchedOps(regOps);
+
+  // 2. Teachers
+  const tchSnap = await getDocs(collection(dbInstance, "users", ownerId, "teachers"));
+  const existingTchIds = new Set(tchSnap.docs.map((d) => d.id));
+  const tchByNip = new Map();
+  tchSnap.docs.forEach((d) => {
+    const nip = String(d.data()?.nip || "").trim().toLowerCase();
+    if (nip) tchByNip.set(nip, d.id);
+  });
+  const tchOps = [];
+  let teachersCount = 0;
+  for (const t of backup.teachers || []) {
+    const nip = String(t.nip || "").trim().slice(0, 40);
+    const name = String(t.name || "").trim().slice(0, 80);
+    if (!nip || name.length < 2) { skippedCount++; continue; }
+    const validId = idRe.test(String(t.id || "").trim()) ? String(t.id).trim() : null;
+    const targetId =
+      (validId && existingTchIds.has(validId) ? validId : null) ||
+      tchByNip.get(nip.toLowerCase()) ||
+      validId ||
+      sanitizeDocId("tch", nip);
+    tchByNip.set(nip.toLowerCase(), targetId);
+    const isUpdate = existingTchIds.has(targetId);
+    const ref = doc(dbInstance, "users", ownerId, "teachers", targetId);
+    const fields = stripUndefined({
+      nip,
+      name,
+      role: ["ADMIN", "WALAS", "GURU"].includes(t.role) ? t.role : "GURU",
+      homeroomClass: t.homeroomClass ? normalizeClassList(t.homeroomClass) : undefined,
+      email: t.email ? String(t.email).trim().toLowerCase().slice(0, 100) : undefined,
+      subject: t.subject ? String(t.subject).trim().slice(0, 80) : undefined,
+      phone: t.phone ? String(t.phone).trim().slice(0, 30) : undefined,
+      updatedAt: serverTimestamp()
+    });
+    if (!isUpdate) {
+      fields.userId = ownerId;
+      fields.createdAt = serverTimestamp();
+      existingTchIds.add(targetId);
+    }
+    tchOps.push({ isUpdate, ref, data: fields });
+    teachersCount++;
+  }
+  await commitWebBatchedOps(tchOps);
+
+  // 3. Subjects
+  const subSnap = await getDocs(collection(dbInstance, "users", ownerId, "subjects"));
+  const existingSubIds = new Set(subSnap.docs.map((d) => d.id));
+  const subByCode = new Map();
+  subSnap.docs.forEach((d) => {
+    const code = String(d.data()?.code || "").trim().toLowerCase();
+    if (code) subByCode.set(code, d.id);
+  });
+  const subOps = [];
+  let subjectsCount = 0;
+  for (const m of backup.subjects || []) {
+    const code = String(m.code || "").trim().slice(0, 20);
+    const name = String(m.name || "").trim().slice(0, 80);
+    if (!code || name.length < 2) { skippedCount++; continue; }
+    const validId = idRe.test(String(m.id || "").trim()) ? String(m.id).trim() : null;
+    const targetId =
+      (validId && existingSubIds.has(validId) ? validId : null) ||
+      subByCode.get(code.toLowerCase()) ||
+      validId ||
+      sanitizeDocId("sub", code);
+    subByCode.set(code.toLowerCase(), targetId);
+    const isUpdate = existingSubIds.has(targetId);
+    const ref = doc(dbInstance, "users", ownerId, "subjects", targetId);
+    const fields = stripUndefined({
+      code,
+      name,
+      className: m.className ? String(m.className).trim().slice(0, 40) : undefined,
+      teacherName: m.teacherName ? String(m.teacherName).trim().slice(0, 80) : undefined,
+      kkm: Math.min(100, Math.max(0, Math.round(Number(m.kkm ?? 75)))),
+      notes: m.notes ? String(m.notes).trim().slice(0, 200) : undefined,
+      updatedAt: serverTimestamp()
+    });
+    if (!isUpdate) {
+      fields.userId = ownerId;
+      fields.createdAt = serverTimestamp();
+      existingSubIds.add(targetId);
+    }
+    subOps.push({ isUpdate, ref, data: fields });
+    subjectsCount++;
+  }
+  await commitWebBatchedOps(subOps);
+
+  // 4. Exam schedules
+  const exmSnap = await getDocs(collection(dbInstance, "users", ownerId, "examSchedules"));
+  const existingExmIds = new Set(exmSnap.docs.map((d) => d.id));
+  const exmOps = [];
+  let examsCount = 0;
+  for (const ex of backup.examSchedules || []) {
+    const validId = idRe.test(String(ex.id || "").trim()) ? String(ex.id).trim() : null;
+    const targetId = validId || sanitizeDocId("exm", `${ex.dateKey}_${ex.startTime}_${ex.subjectName}`);
+    const isUpdate = existingExmIds.has(targetId);
+    const ref = doc(dbInstance, "users", ownerId, "examSchedules", targetId);
+    const fields = stripUndefined({
+      examTitle: String(ex.examTitle || "").trim().slice(0, 80),
+      subjectCode: ex.subjectCode ? String(ex.subjectCode).trim().slice(0, 20) : undefined,
+      subjectName: String(ex.subjectName || "").trim().slice(0, 80),
+      className: String(ex.className || "").trim().slice(0, 40),
+      dateKey: String(ex.dateKey || "").trim(),
+      startTime: String(ex.startTime || "").trim(),
+      endTime: String(ex.endTime || "").trim(),
+      room: String(ex.room || "").trim().slice(0, 40),
+      proctorName: ex.proctorName ? String(ex.proctorName).trim().slice(0, 80) : undefined,
+      notes: ex.notes ? String(ex.notes).trim().slice(0, 200) : undefined,
+      updatedAt: serverTimestamp()
+    });
+    if (!isUpdate) {
+      fields.userId = ownerId;
+      fields.createdAt = serverTimestamp();
+      existingExmIds.add(targetId);
+    }
+    exmOps.push({ isUpdate, ref, data: fields });
+    examsCount++;
+  }
+  await commitWebBatchedOps(exmOps);
+
+  // 5. Officers
+  const offSnap = await getDocs(collection(dbInstance, "users", ownerId, "officers"));
+  const existingOffIds = new Set(offSnap.docs.map((d) => d.id));
+  const offByEmail = new Map();
+  offSnap.docs.forEach((d) => {
+    const em = String(d.data()?.email || "").trim().toLowerCase();
+    if (em) offByEmail.set(em, d.id);
+  });
+  const offOps = [];
+  let officersCount = 0;
+  for (const o of backup.officers || []) {
+    const email = String(o.email || "").trim().toLowerCase().slice(0, 100);
+    const name = String(o.name || "").trim().slice(0, 80);
+    if (name.length < 2 || !email.includes("@") || email.length < 5) { skippedCount++; continue; }
+    const validId = idRe.test(String(o.id || "").trim()) ? String(o.id).trim() : null;
+    const targetId =
+      (validId && existingOffIds.has(validId) ? validId : null) ||
+      offByEmail.get(email) ||
+      validId ||
+      sanitizeDocId("off", email);
+    offByEmail.set(email, targetId);
+    const isUpdate = existingOffIds.has(targetId);
+    const ref = doc(dbInstance, "users", ownerId, "officers", targetId);
+    const fields = stripUndefined({
+      name,
+      email,
+      title: o.title === "SISWA" ? "PENGURUS" : (o.title || "PENGURUS"),
+      assignedClass: o.assignedClass ? normalizeClassList(o.assignedClass) : undefined,
+      studentId: o.studentId && idRe.test(o.studentId) ? o.studentId : undefined,
+      active: o.active !== false,
+      updatedAt: serverTimestamp()
+    });
+    if (!isUpdate) {
+      fields.userId = ownerId;
+      fields.createdAt = serverTimestamp();
+      existingOffIds.add(targetId);
+    }
+    offOps.push({ isUpdate, ref, data: fields });
+    officersCount++;
+  }
+  await commitWebBatchedOps(offOps);
+
+  // 6. Attendance
+  let attendanceCount = 0;
+  if (includeAttendance && (backup.attendance || []).length > 0) {
+    const attSnap = await getDocs(collection(dbInstance, "users", ownerId, "attendance"));
+    const existingAttIds = new Set(attSnap.docs.map((d) => d.id));
+    const attOps = [];
+    for (const a of backup.attendance) {
+      const resolvedId =
+        studentIdRemap.get(a.studentId) ||
+        studentIdByNis.get(String(a.studentNis || "").trim().toLowerCase()) ||
+        (existingStudentIds.has(a.studentId) ? a.studentId : null);
+      if (!resolvedId || !studentClassById.has(resolvedId)) {
+        skippedCount++;
+        continue;
+      }
+      const actualClass = studentClassById.get(resolvedId) || a.className;
+      const validId = idRe.test(String(a.id || "").trim()) ? String(a.id).trim() : null;
+      const targetId = validId || sanitizeDocId("att", `${resolvedId}_${a.dateKey}`);
+      const isUpdate = existingAttIds.has(targetId);
+      const ref = doc(dbInstance, "users", ownerId, "attendance", targetId);
+      const fields = stripUndefined({
+        studentName: String(a.studentName || "Siswa").trim().slice(0, 80),
+        studentNis: String(a.studentNis || "").trim().slice(0, 30),
+        className: String(actualClass).slice(0, 40),
+        dateKey: String(a.dateKey || "").trim(),
+        timeText: String(a.timeText || "").trim(),
+        status: a.status || "HADIR",
+        method: a.method || "MANUAL",
+        latitude: typeof a.latitude === "number" ? a.latitude : undefined,
+        longitude: typeof a.longitude === "number" ? a.longitude : undefined,
+        distanceMeters: typeof a.distanceMeters === "number" ? Math.round(a.distanceMeters) : undefined,
+        locationVerified: Boolean(a.locationVerified),
+        faceVerified: Boolean(a.faceVerified),
+        qrVerified: Boolean(a.qrVerified),
+        notes: a.notes ? String(a.notes).trim().slice(0, 200) : undefined,
+        recordedByUid: a.recordedByUid ? String(a.recordedByUid).trim().slice(0, 128) : undefined,
+        recordedByName: a.recordedByName ? String(a.recordedByName).trim().slice(0, 80) : undefined,
+        recordedByRole: a.recordedByRole ? String(a.recordedByRole).trim().slice(0, 40) : undefined,
+        updatedAt: serverTimestamp()
+      });
+      if (!isUpdate) {
+        fields.userId = ownerId;
+        fields.studentId = resolvedId;
+        fields.createdAt = serverTimestamp();
+        existingAttIds.add(targetId);
+      }
+      attOps.push({ isUpdate, ref, data: fields });
+      attendanceCount++;
+    }
+    await commitWebBatchedOps(attOps);
+  }
+
+  return {
+    settingsUpdated,
+    studentsCount,
+    teachersCount,
+    subjectsCount,
+    examsCount,
+    officersCount,
+    attendanceCount,
+    skippedCount
+  };
+}
+
+
 

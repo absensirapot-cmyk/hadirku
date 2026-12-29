@@ -39,6 +39,7 @@ import {
   regenerateSchoolCode,
   replyToSchoolMessage,
   resetStudentAccountLink,
+  restoreSchoolBackup,
   saveConfigLocally,
   saveLoginBrandingCache,
   saveOfficer,
@@ -837,6 +838,30 @@ function App() {
                   }}
                   onMarkReadMessage=${(m) => markMessageRead(ws, user, m.id)}
                   onDeleteMessage=${(m) => runBusy(() => deleteSchoolMessage(ws, m.id), "Pesan dihapus.")}
+                  attendance=${attendance}
+                  onRestoreBackup=${(backup, opts, onDone) => runBusy(async () => {
+                    const sum = await restoreSchoolBackup(ws.ownerId, backup, opts);
+                    setWorkspaceRefresh((n) => n + 1);
+                    if (onDone) onDone();
+                    return sum;
+                  }, (sum) => {
+                    const parts = [];
+                    if (sum.settingsUpdated) parts.push("pengaturan");
+                    if (sum.studentsCount) parts.push(`${sum.studentsCount} siswa`);
+                    if (sum.teachersCount) parts.push(`${sum.teachersCount} guru`);
+                    if (sum.subjectsCount) parts.push(`${sum.subjectsCount} mapel`);
+                    if (sum.examsCount) parts.push(`${sum.examsCount} ujian`);
+                    if (sum.officersCount) parts.push(`${sum.officersCount} petugas`);
+                    if (sum.attendanceCount) parts.push(`${sum.attendanceCount} absensi`);
+                    const skip = sum.skippedCount ? ` (${sum.skippedCount} dilewati)` : "";
+                    return parts.length
+                      ? `Update backup selesai: ${parts.join(", ")}${skip}.`
+                      : `Tidak ada data baru untuk diperbarui${skip}.`;
+                  })}
+                  onRefreshData=${() => {
+                    setWorkspaceRefresh((n) => n + 1);
+                    notify("Data sekolah disegarkan dari server.");
+                  }}
                 />
               `
             : html`

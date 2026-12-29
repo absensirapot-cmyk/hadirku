@@ -1699,6 +1699,56 @@ class AttendanceViewModel(
         }
     }
 
+    fun restoreSchoolBackup(
+        backup: com.example.util.SchoolBackupData,
+        includeSettings: Boolean,
+        includeAttendance: Boolean,
+        onDone: (com.example.util.BackupRestoreSummary) -> Unit = {}
+    ) {
+        val ws = activeWorkspace.value
+        if (!ws.canManageSchool) {
+            _events.tryEmit("Hanya Admin yang dapat memulihkan atau memperbarui data dari backup.")
+            return
+        }
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.restoreSchoolBackup(
+                ownerId = ws.ownerId,
+                backup = backup,
+                includeSettings = includeSettings,
+                includeAttendance = includeAttendance
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = { sum ->
+                    val parts = buildList {
+                        if (sum.settingsUpdated) add("pengaturan")
+                        if (sum.studentsCount > 0) add("${sum.studentsCount} siswa")
+                        if (sum.teachersCount > 0) add("${sum.teachersCount} guru")
+                        if (sum.subjectsCount > 0) add("${sum.subjectsCount} mapel")
+                        if (sum.examsCount > 0) add("${sum.examsCount} ujian")
+                        if (sum.officersCount > 0) add("${sum.officersCount} petugas")
+                        if (sum.attendanceCount > 0) add("${sum.attendanceCount} absensi")
+                    }
+                    val skipNote = if (sum.skippedCount > 0) " (${sum.skippedCount} dilewati)" else ""
+                    val msg = if (parts.isEmpty()) "Tidak ada data baru untuk diperbarui$skipNote."
+                    else "Update backup selesai: ${parts.joinToString(", ")}$skipNote."
+                    _events.tryEmit(msg)
+                    workspaceRefreshEpoch.value += 1
+                    onDone(sum)
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal memperbarui data dari file backup.")
+                }
+            )
+        }
+    }
+
+    fun refreshWorkspaceData() {
+        workspaceRefreshEpoch.value += 1
+        _events.tryEmit("Data sekolah disegarkan dari server.")
+    }
+
     private companion object {
         const val TAG = "AttendanceVM"
         const val STOP_TIMEOUT_MILLIS = 5000L

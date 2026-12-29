@@ -90,6 +90,7 @@ import com.example.data.StudentSeedRow
 import com.example.data.Teacher
 import com.example.data.TeacherRole
 import androidx.compose.material.icons.rounded.Book
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.GroupAdd
@@ -174,7 +175,7 @@ fun AdminScreen(
             color = MaterialTheme.colorScheme.onBackground
         )
         Text(
-            text = "Kelola sekolah, siswa, guru, mapel, jadwal & kartu ujian",
+            text = "Kelola sekolah, siswa, guru, mapel, ujian, petugas & hari libur",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -248,6 +249,17 @@ fun AdminScreen(
                     modifier = Modifier
                         .width(76.dp)
                         .testTag("admin_tab_officers")
+                )
+            }
+            item {
+                AdminTabPill(
+                    label = "Kalender",
+                    icon = Icons.Rounded.CalendarMonth,
+                    selected = selectedSection == 6,
+                    onClick = { selectedSection = 6 },
+                    modifier = Modifier
+                        .width(76.dp)
+                        .testTag("admin_tab_calendar")
                 )
             }
         }
@@ -330,6 +342,12 @@ fun AdminScreen(
                 onBulkImportOfficers = onBulkImportOfficers,
                 onToggleActive = onToggleOfficerActive,
                 onDeleteOfficer = onDeleteOfficer,
+                onNotify = onNotify
+            )
+            6 -> AdminCalendarSection(
+                settings = settings,
+                isBusy = isBusy,
+                onSaveSettings = onSaveSettings,
                 onNotify = onNotify
             )
         }

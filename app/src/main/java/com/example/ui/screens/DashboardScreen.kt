@@ -75,6 +75,7 @@ import com.example.ui.components.MetricCard
 import com.example.ui.components.OnlinePresenceSummaryCard
 import com.example.ui.components.SchoolLogoView
 import com.example.ui.components.StatusBadge
+import com.example.ui.components.TodayScheduleBanner
 import com.example.ui.components.VerificationSummaryRow
 import com.example.util.QrAndGeoUtils
 
@@ -212,6 +213,10 @@ fun DashboardScreen(
                 currentUid = currentUid,
                 onClick = onOpenPresence
             )
+        }
+
+        item {
+            TodayScheduleBanner(settings = settings)
         }
 
         // Active Role & Multi-Device School Workspace Row

@@ -786,6 +786,188 @@ export function filterRecordsByStatus(records, statusFilter = "Semua") {
   return records.filter((r) => r.status === statusFilter);
 }
 
+export const CALENDAR_CATEGORIES = {
+  LIBUR_SEMESTER: { id: "LIBUR_SEMESTER", label: "Libur Semester", short: "Semester", isHoliday: true },
+  LIBUR_BESAR: { id: "LIBUR_BESAR", label: "Hari Besar / Nasional", short: "Hari Besar", isHoliday: true },
+  LIBUR_KHUSUS: { id: "LIBUR_KHUSUS", label: "Libur Khusus Sekolah", short: "Khusus", isHoliday: true },
+  HARI_EFEKTIF: { id: "HARI_EFEKTIF", label: "Hari Efektif (Override)", short: "Efektif", isHoliday: false }
+};
+
+export const WEEKDAY_ITEMS = [
+  { iso: 1, short: "Sen", full: "Senin" },
+  { iso: 2, short: "Sel", full: "Selasa" },
+  { iso: 3, short: "Rab", full: "Rabu" },
+  { iso: 4, short: "Kam", full: "Kamis" },
+  { iso: 5, short: "Jum", full: "Jumat" },
+  { iso: 6, short: "Sab", full: "Sabtu" },
+  { iso: 7, short: "Min", full: "Minggu" }
+];
+
+export function isValidDateKey(raw) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(raw || "").trim());
+}
+
+export function parseWeekendDaysOff(raw) {
+  if (raw == null) return [6, 7];
+  const clean = String(raw).trim();
+  if (!clean) return [6, 7];
+  if (clean.toUpperCase() === "NONE") return [];
+  return Array.from(
+    new Set(
+      clean
+        .split(/[,;\s]+/)
+        .map((x) => Number(x.trim()))
+        .filter((n) => Number.isInteger(n) && n >= 1 && n <= 7)
+    )
+  ).sort((a, b) => a - b);
+}
+
+export function serializeWeekendDaysOff(days) {
+  const clean = Array.from(new Set((days || []).map(Number).filter((n) => n >= 1 && n <= 7))).sort((a, b) => a - b);
+  return clean.length ? clean.join(",") : "NONE";
+}
+
+export function formatWeekendSummary(raw) {
+  const days = parseWeekendDaysOff(raw);
+  if (!days.length) return "Tidak ada libur rutin (semua hari aktif)";
+  return days.map((iso) => WEEKDAY_ITEMS.find((w) => w.iso === iso)?.full || iso).join(" & ");
+}
+
+export function parseCalendarEntries(raw) {
+  if (!raw) return [];
+  return String(raw)
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((line, idx) => {
+      const parts = line.split("|");
+      if (parts.length < 4) return null;
+      const startDate = parts[0].trim();
+      if (!isValidDateKey(startDate)) return null;
+      const rawEnd = parts[1].trim() || startDate;
+      const endDate = isValidDateKey(rawEnd) && rawEnd >= startDate ? rawEnd : startDate;
+      const rawCat = String(parts[2] || "").trim().toUpperCase();
+      const category = CALENDAR_CATEGORIES[rawCat] ? rawCat : "LIBUR_KHUSUS";
+      const label = parts.slice(3).join(" ").trim().slice(0, 80) || CALENDAR_CATEGORIES[category].label;
+      return { id: `${idx}_${startDate}_${category}_${label}`, startDate, endDate, category, label };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.endDate.localeCompare(b.endDate) || a.label.localeCompare(b.label));
+}
+
+export function serializeCalendarEntries(entries, maxLen = 4000) {
+  const lines = (entries || [])
+    .filter((e) => e && isValidDateKey(e.startDate))
+    .map((e) => {
+      const end = isValidDateKey(e.endDate) && e.endDate >= e.startDate ? e.endDate : e.startDate;
+      const cat = CALENDAR_CATEGORIES[e.category] ? e.category : "LIBUR_KHUSUS";
+      const label = String(e.label || CALENDAR_CATEGORIES[cat].label).replace(/[|\r\n]+/g, " ").trim().slice(0, 80) || CALENDAR_CATEGORIES[cat].label;
+      return `${e.startDate}|${end}|${cat}|${label}`;
+    })
+    .sort();
+  let out = "";
+  for (const line of lines) {
+    const next = out ? `${out}\n${line}` : line;
+    if (next.length > maxLen) break;
+    out = next;
+  }
+  return out;
+}
+
+export function isoDayOfWeek(dateKey) {
+  if (!isValidDateKey(dateKey)) return 1;
+  const [y, m, d] = dateKey.split("-").map(Number);
+  const jsDay = new Date(y, m - 1, d).getDay(); // 0=Sun..6=Sat
+  return jsDay === 0 ? 7 : jsDay;
+}
+
+export function evaluateDayStatus(dateKey, settings) {
+  const entries = parseCalendarEntries(settings?.holidaysText);
+  const override = entries.find((e) => e.category === "HARI_EFEKTIF" && dateKey >= e.startDate && dateKey <= e.endDate);
+  if (override) {
+    return {
+      dateKey,
+      isHoliday: false,
+      isWeekendDefault: false,
+      isEffectiveOverride: true,
+      title: "Hari Efektif Khusus",
+      subtitle: override.label,
+      category: "HARI_EFEKTIF"
+    };
+  }
+  const holiday = entries.find((e) => e.category !== "HARI_EFEKTIF" && dateKey >= e.startDate && dateKey <= e.endDate);
+  if (holiday) {
+    const cat = CALENDAR_CATEGORIES[holiday.category] || CALENDAR_CATEGORIES.LIBUR_KHUSUS;
+    return {
+      dateKey,
+      isHoliday: true,
+      isWeekendDefault: false,
+      isEffectiveOverride: false,
+      title: `Hari Libur • ${cat.short}`,
+      subtitle: holiday.label,
+      category: holiday.category
+    };
+  }
+  const weekendSet = parseWeekendDaysOff(settings?.weekendDaysOff);
+  const dow = isoDayOfWeek(dateKey);
+  if (weekendSet.includes(dow)) {
+    const dayName = WEEKDAY_ITEMS.find((w) => w.iso === dow)?.full || "Akhir Pekan";
+    return {
+      dateKey,
+      isHoliday: true,
+      isWeekendDefault: true,
+      isEffectiveOverride: false,
+      title: `Hari Libur • ${dayName}`,
+      subtitle: `Libur rutin mingguan (${dayName})`,
+      category: null
+    };
+  }
+  return {
+    dateKey,
+    isHoliday: false,
+    isWeekendDefault: false,
+    isEffectiveOverride: false,
+    title: "Hari Efektif",
+    subtitle: "Kegiatan belajar mengajar normal",
+    category: null
+  };
+}
+
+export function countEffectiveAndHolidayDays(startDateKey, endDateKey, settings) {
+  if (!isValidDateKey(startDateKey) || !isValidDateKey(endDateKey) || endDateKey < startDateKey) {
+    return { effective: 0, holidays: 0 };
+  }
+  const [sy, sm, sd] = startDateKey.split("-").map(Number);
+  const [ey, em, ed] = endDateKey.split("-").map(Number);
+  const cur = new Date(sy, sm - 1, sd);
+  const end = new Date(ey, em - 1, ed);
+  let effective = 0;
+  let holidays = 0;
+  let guard = 0;
+  while (cur <= end && guard < 400) {
+    if (evaluateDayStatus(todayKey(cur), settings).isHoliday) holidays++;
+    else effective++;
+    cur.setDate(cur.getDate() + 1);
+    guard++;
+  }
+  return { effective, holidays };
+}
+
+export function countForReportRange(range, customStart, customEnd, settings) {
+  const today = todayKey();
+  if (range === "TODAY") return countEffectiveAndHolidayDays(today, today, settings);
+  if (range === "WEEK") {
+    const d = new Date();
+    d.setDate(d.getDate() - 6);
+    return countEffectiveAndHolidayDays(todayKey(d), today, settings);
+  }
+  if (range === "MONTH") {
+    return countEffectiveAndHolidayDays(`${today.slice(0, 7)}-01`, today, settings);
+  }
+  if (range === "CUSTOM") return countEffectiveAndHolidayDays(customStart, customEnd, settings);
+  return null;
+}
+
 export function exportReportHtml(settings, rangeLabel, classSummaries, rows, filterSummary = "") {
   const totalH = rows.reduce((a, r) => a + r.hadir, 0);
   const totalT = rows.reduce((a, r) => a + r.terlambat, 0);

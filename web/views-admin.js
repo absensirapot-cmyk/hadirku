@@ -21,6 +21,7 @@ import {
   safeLogoSrc
 } from "./qr-csv.js";
 import { ExamSchedulesManager, SubjectsManager } from "./views-exam.js";
+import { CalendarManager } from "./views-calendar.js";
 
 export function AdminView({
   ws,
@@ -161,7 +162,9 @@ export function AdminView({
       academicYear: settings.academicYear ?? "2026/2027",
       defaultExamTitle: settings.defaultExamTitle ?? "PAS Ganjil",
       defaultExamRoom: settings.defaultExamRoom ?? "",
-      examCardPublished: Boolean(settings.examCardPublished)
+      examCardPublished: Boolean(settings.examCardPublished),
+      weekendDaysOff: settings.weekendDaysOff ?? "6,7",
+      holidaysText: settings.holidaysText ?? ""
     };
   };
 
@@ -218,6 +221,7 @@ export function AdminView({
         <button className=${`chip ${tab === "subjects" ? "active" : ""}`} onClick=${() => setTab("subjects")}>Mapel (${subjects.length})</button>
         <button className=${`chip ${tab === "exams" ? "active" : ""}`} onClick=${() => setTab("exams")}>Ujian (${examSchedules.length})</button>
         <button className=${`chip ${tab === "officers" ? "active" : ""}`} onClick=${() => setTab("officers")}>Petugas Kelas (${officers.length})</button>
+        <button className=${`chip ${tab === "calendar" ? "active" : ""}`} onClick=${() => setTab("calendar")}>Kalender & Libur</button>
       </div>
 
       ${tab === "school" && html`
@@ -771,6 +775,15 @@ export function AdminView({
           onSaveExamSchedule=${onSaveExamSchedule}
           onDeleteExamSchedule=${onDeleteExamSchedule}
           onShowExamCard=${onShowExamCard}
+          onNotify=${onNotify}
+        />
+      `}
+
+      ${tab === "calendar" && html`
+        <${CalendarManager}
+          settings=${settings}
+          busy=${busy}
+          onSaveSettings=${onSaveSettings}
           onNotify=${onNotify}
         />
       `}

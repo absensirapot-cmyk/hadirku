@@ -9,6 +9,7 @@ import {
 } from "./components.js";
 import { compressLogoFile, downloadPrintableQrCard, effectiveQr, initials, parseDepartments, safeLogoSrc } from "./qr-csv.js";
 import { LoginGreetingBanner, OnlinePresenceCard } from "./components-presence.js";
+import { TodayScheduleBanner } from "./views-calendar.js";
 import { ExamCardContent } from "./views-exam.js";
 
 export function StudentPortal({
@@ -272,6 +273,8 @@ export function StudentPortal({
           onOpen=${onOpenPresence}
         />
       `}
+
+      <${TodayScheduleBanner} settings=${cfg} />
 
       <div className="btn-row" style=${{ marginBottom: 14 }}>
         <button className="btn" onClick=${() => onChangeTab("qr")}>Buka & Download Kartu QR</button>

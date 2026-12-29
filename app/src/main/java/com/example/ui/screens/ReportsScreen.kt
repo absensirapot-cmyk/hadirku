@@ -65,6 +65,7 @@ import com.example.ui.components.PercentBarCard
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.util.CsvAndReportUtils
 import com.example.util.QrAndGeoUtils
+import com.example.util.SchoolCalendarUtils
 import com.example.util.firstDayOfMonthKey
 import com.example.util.showDateKeyPicker
 import java.util.Locale
@@ -99,6 +100,9 @@ fun ReportsScreen(
 
     val rangeLabel = remember(range, customStart, customEnd) {
         CsvAndReportUtils.buildRangeLabel(range, customStart, customEnd)
+    }
+    val dayCounts = remember(range, customStart, customEnd, settings.weekendDaysOff, settings.holidaysText) {
+        SchoolCalendarUtils.countForReportRange(range, customStart, customEnd, settings)
     }
     val filterSummary = remember(selectedClass, statusFilter, searchQuery) {
         buildList {
@@ -276,6 +280,21 @@ fun ReportsScreen(
                                 selected = range == r,
                                 onClick = { range = r },
                                 label = { Text(r.label, maxLines = 1, softWrap = false) }
+                            )
+                        }
+                    }
+
+                    if (dayCounts != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Kalender periode: ${dayCounts.first} hari efektif • ${dayCounts.second} hari libur (rutin: ${SchoolCalendarUtils.formatWeekendSummary(settings.weekendDaysOff)})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                             )
                         }
                     }

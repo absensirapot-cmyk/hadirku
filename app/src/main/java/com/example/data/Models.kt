@@ -105,6 +105,8 @@ data class SchoolSettings(
     val defaultExamTitle: String = "PAS Ganjil",
     val defaultExamRoom: String = "",
     val examCardPublished: Boolean = false,
+    val weekendDaysOff: String = "6,7",
+    val holidaysText: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {

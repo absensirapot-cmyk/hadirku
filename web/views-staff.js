@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from "https://esm.sh/react@18.3.1";
 import { AttendanceRing, SchoolLetterhead, SchoolLogo, StatusBadge, VerificationPills, html } from "./components.js";
 import { LoginGreetingBanner, OnlinePresenceCard } from "./components-presence.js";
+import { TodayScheduleBanner } from "./views-calendar.js";
 import { buildReportData } from "./views-checkin.js";
 import { TITLE_LABELS } from "./firebase-service.js";
 import { DISTINCT_CLASSES } from "./initial-students.js";
 import {
   buildRangeLabel,
+  countForReportRange,
   downloadText,
   exportReportCsv,
   exportReportHtml,
@@ -13,6 +15,7 @@ import {
   filterRecordsByStatus,
   formatClassList,
   formatDistance,
+  formatWeekendSummary,
   initials,
   matchesAssignedClass,
   parseClassList,
@@ -170,6 +173,8 @@ export function HomeView({
           onOpen=${onOpenPresence}
         />
       `}
+
+      <${TodayScheduleBanner} settings=${settings} />
 
       <div className="kpi-grid">
         <div className="kpi"><div className="val">${students.length}</div><div className="lbl">Total Siswa</div><div className="sub">Terdaftar</div></div>
@@ -446,6 +451,16 @@ export function ReportsView({ settings, students, records, onNotify }) {
             <button key=${id} className=${`chip ${range === id ? "active" : ""}`} onClick=${() => setRange(id)}>${label}</button>
           `)}
         </div>
+
+        ${(() => {
+          const dayCounts = countForReportRange(range, customStart, customEnd, settings);
+          if (!dayCounts) return null;
+          return html`
+            <div style=${{ background: "#ecfdf5", color: "#065f46", border: "1px solid #a7f3d0", borderRadius: 10, padding: "8px 12px", fontSize: 12.5, marginBottom: 10 }}>
+              Kalender periode: <strong>${dayCounts.effective}</strong> hari efektif • <strong>${dayCounts.holidays}</strong> hari libur (rutin: ${formatWeekendSummary(settings?.weekendDaysOff)})
+            </div>
+          `;
+        })()}
 
         <div className="filter-grid">
           ${range === "CUSTOM" && html`

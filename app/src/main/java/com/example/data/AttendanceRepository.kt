@@ -464,6 +464,8 @@ class AttendanceRepository(
                 "defaultExamTitle" to settings.defaultExamTitle.trim().take(80),
                 "defaultExamRoom" to settings.defaultExamRoom.trim().take(40),
                 "examCardPublished" to settings.examCardPublished,
+                "weekendDaysOff" to settings.weekendDaysOff.trim().take(30).ifBlank { "NONE" },
+                "holidaysText" to settings.holidaysText.trim().take(4000),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
 

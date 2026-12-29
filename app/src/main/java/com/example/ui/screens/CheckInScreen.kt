@@ -79,6 +79,7 @@ import com.example.ui.components.CampusMapView
 import com.example.ui.components.FaceDetectorView
 import com.example.ui.components.QrScannerView
 import com.example.ui.components.StatusBadge
+import com.example.ui.components.TodayScheduleBanner
 import com.example.ui.components.VerificationSummaryRow
 import com.example.util.LocationHelper
 import com.example.util.QrAndGeoUtils
@@ -237,6 +238,11 @@ fun CheckInScreen(
                 }
             }
         }
+
+        TodayScheduleBanner(
+            settings = settings,
+            noteSuffix = "Absensi tetap dapat dicatat bila ada kegiatan khusus"
+        )
 
         // Active Student Selector Card
         Card(

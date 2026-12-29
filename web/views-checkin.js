@@ -6,6 +6,7 @@ import {
   VerificationPills,
   html
 } from "./components.js";
+import { TodayScheduleBanner } from "./views-calendar.js";
 import {
   calculateDistanceMeters,
   computeMethod,
@@ -344,6 +345,11 @@ export function CheckInView({
           </button>
         </div>
       </div>
+
+      <${TodayScheduleBanner}
+        settings=${settings}
+        noteSuffix="Absensi tetap dapat dicatat bila ada kegiatan khusus"
+      />
 
       <div className="card" style=${{ cursor: "pointer" }} onClick=${() => (students.length ? setPickerOpen(true) : onOpenStudents())}>
         <div style=${{ display: "flex", alignItems: "center", gap: 12 }}>

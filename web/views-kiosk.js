@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "https://esm.sh/react@18.3.1";
 import { SchoolLogo, html } from "./components.js";
+import { TodayScheduleBanner } from "./views-calendar.js";
 import { computeStatus, effectiveQr, normalizeQr, nowTimeText, todayKey } from "./qr-csv.js";
 
 function playBeep(kind) {
@@ -248,6 +249,13 @@ export function KioskView({ settings, students, records, locationState, onRecord
           <button className="btn sm danger" onClick=${onExit}>Keluar</button>
         </div>
       </header>
+
+      <div style=${{ padding: "0 16px" }}>
+        <${TodayScheduleBanner}
+          settings=${settings}
+          noteSuffix="Kios tetap aktif bila ada kegiatan khusus"
+        />
+      </div>
 
       <main className="kiosk-body">
         <section className="kiosk-stage">

@@ -79,6 +79,7 @@ import com.example.data.SchoolSettings
 import com.example.data.Student
 import com.example.ui.components.QrScannerView
 import com.example.ui.components.SchoolLogoView
+import com.example.ui.components.TodayScheduleBanner
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.util.QrAndGeoUtils
 import kotlinx.coroutines.delay
@@ -334,6 +335,11 @@ fun KioskScreen(
                 }
             }
         }
+
+        TodayScheduleBanner(
+            settings = settings,
+            noteSuffix = "Kios tetap aktif bila ada kegiatan khusus"
+        )
 
         // Camera Scanner Stage
         Box(

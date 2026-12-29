@@ -95,6 +95,7 @@ import com.example.ui.components.OnlinePresenceSummaryCard
 import com.example.ui.components.SchoolLogoView
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.StudentAvatarView
+import com.example.ui.components.TodayScheduleBanner
 import com.example.ui.components.VerificationSummaryRow
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.util.QrAndGeoUtils
@@ -266,6 +267,12 @@ fun StudentHomeTab(
                 currentUid = currentUid,
                 onClick = onOpenPresence
             )
+        }
+
+        if (settings != null) {
+            item {
+                TodayScheduleBanner(settings = settings)
+            }
         }
 
         val bannerNote = settings?.homeBannerNote?.trim().orEmpty()

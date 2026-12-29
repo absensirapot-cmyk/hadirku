@@ -284,7 +284,7 @@ function App() {
     if (greetingShownKeyRef.current !== toastKey) {
       greetingShownKeyRef.current = toastKey;
       setWelcomeDismissed(false);
-      notify(buildLoginGreeting(effectiveName, TITLE_LABELS[ws.title] || ws.title, settings.schoolName, ws.assignedClass));
+      notify(buildLoginGreeting(effectiveName, TITLE_LABELS[ws.title] || ws.title, settings.schoolName, ws.assignedClass, user.email || ""));
     }
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") {
@@ -638,8 +638,8 @@ function App() {
             onNotify=${notify}
             presences=${presences}
             currentUid=${user.uid}
-            welcomeTitle=${!welcomeDismissed ? `${timeGreetingId()}, ${(String((ownStudent?.name || ws.officerName || "Siswa")).trim().split(/\s+/)[0])}!` : ""}
-            welcomeSubtitle=${`Anda masuk sebagai ${TITLE_LABELS[ws.title] || ws.title} di ${settings.schoolName || "HadirKu"}.`}
+            welcomeTitle=${!welcomeDismissed ? `${timeGreetingId()}, ${String(ownStudent?.name || ws.officerName || "Siswa").trim()}!` : ""}
+            welcomeSubtitle=${`Yang login: ${String(ownStudent?.name || ws.officerName || "Siswa").trim()}${user.email ? ` (${user.email})` : ""} • ${TITLE_LABELS[ws.title] || ws.title} di ${settings.schoolName || "HadirKu"}.`}
             onDismissWelcome=${() => setWelcomeDismissed(true)}
             onOpenPresence=${() => setShowPresence(true)}
           />
@@ -654,8 +654,8 @@ function App() {
             locationState=${locationState}
             presences=${presences}
             currentUid=${user.uid}
-            welcomeTitle=${!welcomeDismissed ? `${timeGreetingId()}, ${(String(ws.officerName || user.displayName || "Pengguna").trim().split(/\s+/)[0])}!` : ""}
-            welcomeSubtitle=${`Anda masuk sebagai ${TITLE_LABELS[ws.title] || ws.title}${ws.assignedClass ? ` (${formatClassList(ws.assignedClass)})` : ""} di ${settings.schoolName || "HadirKu"}.`}
+            welcomeTitle=${!welcomeDismissed ? `${timeGreetingId()}, ${String(ws.officerName || user.displayName || "Pengguna").trim()}!` : ""}
+            welcomeSubtitle=${`Yang login: ${String(ws.officerName || user.displayName || "Pengguna").trim()}${user.email ? ` (${user.email})` : ""} • ${TITLE_LABELS[ws.title] || ws.title}${ws.assignedClass ? ` (${formatClassList(ws.assignedClass)})` : ""} di ${settings.schoolName || "HadirKu"}.`}
             onDismissWelcome=${() => setWelcomeDismissed(true)}
             onOpenPresence=${() => setShowPresence(true)}
             onNavigate=${setTab}

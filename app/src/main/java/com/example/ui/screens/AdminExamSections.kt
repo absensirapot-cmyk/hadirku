@@ -44,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -573,6 +574,52 @@ fun AdminExamSchedulesSection(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxSize()
     ) {
+        if (onSaveSettings != null) {
+            Card(
+                shape = MaterialTheme.shapes.medium,
+                colors = CardDefaults.cardColors(
+                    containerColor = if (settings.examCardPublished) {
+                        MaterialTheme.colorScheme.tertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    }
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text(
+                            text = "Munculkan Kartu Ujian ke Siswa",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (settings.examCardPublished) {
+                                "Aktif: siswa bisa melihat & mengunduh Kartu Ujian."
+                            } else {
+                                "Tersembunyi: kartu & tombol unduh belum tampil di akun siswa."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = settings.examCardPublished,
+                        enabled = !isBusy,
+                        onCheckedChange = { checked ->
+                            onSaveSettings(settings.copy(examCardPublished = checked))
+                        },
+                        modifier = Modifier.testTag("toggle_exam_card_published")
+                    )
+                }
+            }
+        }
         Card(
             shape = MaterialTheme.shapes.medium,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
@@ -667,7 +714,8 @@ fun AdminExamSchedulesSection(
                                         settings.copy(
                                             defaultExamTitle = cfgExamTitle.trim(),
                                             academicYear = cfgAcademicYear.trim(),
-                                            defaultExamRoom = cfgDefaultRoom.trim()
+                                            defaultExamRoom = cfgDefaultRoom.trim(),
+                                            examCardPublished = settings.examCardPublished
                                         )
                                     )
                                 },

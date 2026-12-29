@@ -150,7 +150,8 @@ export const DEFAULT_SETTINGS = {
   loginBannerUrl: "",
   academicYear: "2026/2027",
   defaultExamTitle: "PAS Ganjil",
-  defaultExamRoom: ""
+  defaultExamRoom: "",
+  examCardPublished: false
 };
 
 export function saveLoginBrandingCache(loginBannerUrl, schoolName) {
@@ -515,6 +516,7 @@ export async function saveSchoolSettings(ownerId, data) {
     academicYear: String(data.academicYear ?? "2026/2027").trim().slice(0, 30),
     defaultExamTitle: String(data.defaultExamTitle ?? "PAS Ganjil").trim().slice(0, 80),
     defaultExamRoom: String(data.defaultExamRoom ?? "").trim().slice(0, 40),
+    examCardPublished: Boolean(data.examCardPublished),
     updatedAt: serverTimestamp()
   };
   if (snap.exists()) await updateDoc(ref, payload);

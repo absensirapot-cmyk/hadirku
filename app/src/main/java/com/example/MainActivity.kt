@@ -327,13 +327,14 @@ private fun AuthenticatedShell(
     val effectiveDisplayName = currentStudent?.name?.takeIf { workspace.isStudentPortal && it.isNotBlank() }
         ?: workspace.officerName.ifBlank { userName }
     val welcomeTitle = remember(effectiveDisplayName) {
-        val first = effectiveDisplayName.trim().substringBefore(" ").ifBlank { "Pengguna" }
-        "${QrAndGeoUtils.timeGreetingId()}, $first!"
+        val full = effectiveDisplayName.trim().ifBlank { "Pengguna" }
+        "${QrAndGeoUtils.timeGreetingId()}, $full!"
     }
-    val welcomeSubtitle = remember(workspace, settings.schoolName) {
+    val welcomeSubtitle = remember(workspace, settings.schoolName, effectiveDisplayName, userEmail) {
         val cls = QrAndGeoUtils.formatClassList(workspace.assignedClass)
         val roleText = if (cls.isNotBlank()) "${workspace.title.label} ($cls)" else workspace.title.label
-        "Anda masuk sebagai $roleText di ${settings.schoolName.ifBlank { "HadirKu" }}."
+        val emailPart = userEmail.trim().takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+        "Yang login: $effectiveDisplayName$emailPart • $roleText di ${settings.schoolName.ifBlank { "HadirKu" }}."
     }
 
     LaunchedEffect(
@@ -358,7 +359,8 @@ private fun AuthenticatedShell(
                     name = effectiveDisplayName,
                     roleLabel = workspace.title.label,
                     schoolName = settings.schoolName,
-                    assignedClass = workspace.assignedClass
+                    assignedClass = workspace.assignedClass,
+                    email = userEmail
                 )
             )
         }

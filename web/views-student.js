@@ -180,12 +180,24 @@ export function StudentPortal({
             <p>Cetak atau unduh kartu peserta ujian lengkap dengan identitas, ruang ujian, dan jadwal kelasmu.</p>
           </div>
         </div>
-        <${ExamCardContent}
-          student=${student}
-          settings=${cfg}
-          examSchedules=${examSchedules}
-          onNotify=${onNotify}
-        />
+        ${!cfg.examCardPublished
+          ? html`
+              <div className="card" style=${{ textAlign: "center", padding: "32px 20px" }}>
+                <div style=${{ fontSize: 34, marginBottom: 8 }}>🔒</div>
+                <h3 style=${{ marginBottom: 6 }}>Kartu Ujian Belum Dimunculkan</h3>
+                <p className="muted" style=${{ maxWidth: 420, margin: "0 auto" }}>
+                  Admin sekolah belum memunculkan Kartu Ujian untuk siswa. Kartu dan tombol unduh akan otomatis muncul setelah diterbitkan oleh Admin.
+                </p>
+              </div>
+            `
+          : html`
+              <${ExamCardContent}
+                student=${student}
+                settings=${cfg}
+                examSchedules=${examSchedules}
+                onNotify=${onNotify}
+              />
+            `}
       </div>
     `;
   }
@@ -263,7 +275,7 @@ export function StudentPortal({
 
       <div className="btn-row" style=${{ marginBottom: 14 }}>
         <button className="btn" onClick=${() => onChangeTab("qr")}>Buka & Download Kartu QR</button>
-        <button className="btn soft" onClick=${() => onChangeTab("exam")}>Kartu & Jadwal Ujian</button>
+        ${cfg.examCardPublished && html`<button className="btn soft" onClick=${() => onChangeTab("exam")}>Kartu & Jadwal Ujian</button>`}
         <button className="btn outline" onClick=${() => onChangeTab("profile")}>Ubah Profil Saya</button>
       </div>
 

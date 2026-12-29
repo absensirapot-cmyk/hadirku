@@ -463,6 +463,7 @@ class AttendanceRepository(
                 "academicYear" to settings.academicYear.trim().take(30),
                 "defaultExamTitle" to settings.defaultExamTitle.trim().take(80),
                 "defaultExamRoom" to settings.defaultExamRoom.trim().take(40),
+                "examCardPublished" to settings.examCardPublished,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
 

@@ -95,14 +95,17 @@ object QrAndGeoUtils {
         name: String,
         roleLabel: String,
         schoolName: String,
-        assignedClass: String? = null
+        assignedClass: String? = null,
+        email: String? = null
     ): String {
         val greeting = timeGreetingId()
-        val firstName = name.trim().substringBefore(" ").ifBlank { name.trim().ifBlank { "Pengguna" } }
+        val fullName = name.trim().ifBlank { "Pengguna" }
+        val cleanEmail = email?.trim().orEmpty()
+        val identity = if (cleanEmail.isNotBlank()) "$fullName ($cleanEmail)" else fullName
         val cleanClass = formatClassList(assignedClass)
         val rolePart = if (cleanClass.isNotBlank()) "$roleLabel ($cleanClass)" else roleLabel
         val schoolPart = schoolName.trim().ifBlank { "HadirKu" }
-        return "$greeting, $firstName! Anda masuk sebagai $rolePart di $schoolPart."
+        return "$greeting! Yang login: $identity • $rolePart di $schoolPart."
     }
 
     fun isPresenceOnline(online: Boolean, lastSeenMillis: Long, nowMillis: Long = System.currentTimeMillis()): Boolean {

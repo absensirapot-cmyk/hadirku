@@ -160,7 +160,8 @@ export function AdminView({
       loginBannerUrl,
       academicYear: settings.academicYear ?? "2026/2027",
       defaultExamTitle: settings.defaultExamTitle ?? "PAS Ganjil",
-      defaultExamRoom: settings.defaultExamRoom ?? ""
+      defaultExamRoom: settings.defaultExamRoom ?? "",
+      examCardPublished: Boolean(settings.examCardPublished)
     };
   };
 

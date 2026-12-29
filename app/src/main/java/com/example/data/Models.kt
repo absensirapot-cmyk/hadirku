@@ -104,6 +104,7 @@ data class SchoolSettings(
     val academicYear: String = "2026/2027",
     val defaultExamTitle: String = "PAS Ganjil",
     val defaultExamRoom: String = "",
+    val examCardPublished: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {

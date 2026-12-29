@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MedicalServices
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
@@ -316,18 +317,20 @@ fun StudentHomeTab(
                     Text("Ubah Profil", maxLines = 1, softWrap = false)
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = onOpenExamCard,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("student_open_exam_card_button")
-            ) {
-                Icon(Icons.Rounded.EventNote, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Kartu & Jadwal Ujian", maxLines = 1, softWrap = false)
+            if (settings?.examCardPublished == true) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onOpenExamCard,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("student_open_exam_card_button")
+                ) {
+                    Icon(Icons.Rounded.EventNote, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Kartu & Jadwal Ujian", maxLines = 1, softWrap = false)
+                }
             }
         }
 
@@ -860,12 +863,49 @@ fun StudentExamCardTab(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        ExamCardBody(
-            student = student,
-            settings = settings,
-            examSchedules = examSchedules,
-            onNotify = onNotify
-        )
+        if (!settings.examCardPublished) {
+            Card(
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("exam_card_locked_notice")
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(36.dp)
+                    )
+                    Text(
+                        text = "Kartu Ujian Belum Dimunculkan",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "Admin sekolah belum memunculkan Kartu Ujian untuk siswa. Kartu dan tombol unduh akan otomatis muncul setelah diterbitkan oleh Admin.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        } else {
+            ExamCardBody(
+                student = student,
+                settings = settings,
+                examSchedules = examSchedules,
+                onNotify = onNotify
+            )
+        }
     }
 }
 

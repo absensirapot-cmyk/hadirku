@@ -269,6 +269,34 @@ export function ExamSchedulesManager({
 
   return html`
     <div>
+      ${onSaveSettings && html`
+        <div className="card" style=${{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 12,
+          flexWrap: "wrap",
+          background: settings?.examCardPublished ? "#ecfdf5" : "var(--surface)",
+          borderColor: settings?.examCardPublished ? "#86efac" : "var(--border)"
+        }}>
+          <div style=${{ flex: 1, minWidth: 200 }}>
+            <strong style=${{ display: "block", fontSize: 14 }}>
+              Munculkan Kartu Ujian ke Siswa: ${settings?.examCardPublished ? "AKTIF" : "TERSEMBUNYI"}
+            </strong>
+            <span className="muted" style=${{ fontSize: 12 }}>
+              ${settings?.examCardPublished
+                ? "Siswa saat ini dapat melihat dan mengunduh Kartu Ujian dari akunnya."
+                : "Kartu Ujian dan tombol unduh belum muncul di akun siswa sampai Anda aktifkan."}
+            </span>
+          </div>
+          <button
+            type="button"
+            className=${`btn sm ${settings?.examCardPublished ? "outline" : ""}`}
+            disabled=${busy}
+            onClick=${() => onSaveSettings({ ...settings, examCardPublished: !settings?.examCardPublished })}
+          >${settings?.examCardPublished ? "Sembunyikan dari Siswa" : "Munculkan ke Siswa"}</button>
+        </div>
+      `}
       <div className="card soft-primary">
         <div style=${{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 10 }}>
           <div>
@@ -340,7 +368,8 @@ export function ExamSchedulesManager({
                     ...settings,
                     defaultExamTitle: cfgExamTitle.trim(),
                     academicYear: cfgAcademicYear.trim(),
-                    defaultExamRoom: cfgDefaultRoom.trim()
+                    defaultExamRoom: cfgDefaultRoom.trim(),
+                    examCardPublished: Boolean(settings?.examCardPublished)
                   })}
                 >Simpan Pengaturan Ujian</button>
               `}

@@ -95,14 +95,15 @@ export function timeGreetingId(hour = new Date().getHours()) {
   return "Selamat malam";
 }
 
-export function buildLoginGreeting(name, roleLabel, schoolName, assignedClass = "") {
+export function buildLoginGreeting(name, roleLabel, schoolName, assignedClass = "", email = "") {
   const greeting = timeGreetingId();
-  const cleanName = String(name || "").trim();
-  const firstName = (cleanName.split(/\s+/)[0] || cleanName || "Pengguna").slice(0, 40);
+  const fullName = String(name || "").trim() || "Pengguna";
+  const cleanEmail = String(email || "").trim();
+  const identity = cleanEmail ? `${fullName} (${cleanEmail})` : fullName;
   const formattedClass = formatClassList(assignedClass);
   const rolePart = formattedClass ? `${roleLabel} (${formattedClass})` : roleLabel;
   const schoolPart = String(schoolName || "").trim() || "HadirKu";
-  return `${greeting}, ${firstName}! Anda masuk sebagai ${rolePart} di ${schoolPart}.`;
+  return `${greeting}! Yang login: ${identity} • ${rolePart} di ${schoolPart}.`;
 }
 
 export function toMillisSafe(ts) {

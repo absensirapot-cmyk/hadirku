@@ -175,7 +175,7 @@ fun DashboardScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "$greetingWord, ${userName.substringBefore(" ")}",
+                        text = "$greetingWord, $userName",
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,

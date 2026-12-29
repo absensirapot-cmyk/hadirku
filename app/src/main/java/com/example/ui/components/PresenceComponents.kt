@@ -182,6 +182,37 @@ fun LoginGreetingBanner(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = cs.onSecondaryContainer.copy(alpha = 0.9f)
                                 )
+                                if (holidayGreeting.items.size > 1) {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier.padding(top = 4.dp)
+                                    ) {
+                                        holidayGreeting.items.forEach { item ->
+                                            Surface(
+                                                color = cs.surface.copy(alpha = 0.72f),
+                                                shape = RoundedCornerShape(8.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Column(
+                                                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "${item.badge} • ${item.dateRange}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = cs.onSecondaryContainer
+                                                    )
+                                                    Text(
+                                                        text = item.label,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = cs.onSecondaryContainer.copy(alpha = 0.92f)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

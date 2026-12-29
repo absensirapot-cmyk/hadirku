@@ -41,14 +41,22 @@ data class DayScheduleStatus(
     val isEffectiveOverride: Boolean,
     val title: String,
     val subtitle: String,
-    val category: CalendarDayCategory? = null
+    val category: CalendarDayCategory? = null,
+    val matchingHolidays: List<SchoolCalendarEntry> = emptyList()
+)
+
+data class HolidayGreetingItem(
+    val badge: String,
+    val dateRange: String,
+    val label: String
 )
 
 data class HolidayGreeting(
     val headline: String,
     val message: String,
     val badge: String,
-    val isMajorHoliday: Boolean = false
+    val isMajorHoliday: Boolean = false,
+    val items: List<HolidayGreetingItem> = emptyList()
 )
 
 object SchoolCalendarUtils {
@@ -88,43 +96,89 @@ object SchoolCalendarUtils {
         // Admin override "Hari Efektif Khusus" always cancels holiday greeting.
         if (status.isEffectiveOverride) return null
 
-        // 1. Admin-configured holiday (Hari Besar, Libur Semester, Libur Khusus)
-        if (status.isHoliday && !status.isWeekendDefault) {
-            val label = status.subtitle.trim().ifBlank { status.title }
-            return when (status.category) {
-                CalendarDayCategory.LIBUR_BESAR -> {
-                    val lower = label.lowercase(Locale.ROOT)
-                    val headline = when {
-                        label.length > 60 -> "Selamat Hari Besar & Berlibur!"
-                        lower.startsWith("selamat ") -> if (label.endsWith("!")) label else "$label!"
-                        lower.startsWith("libur ") -> "Selamat $label!"
-                        else -> "Selamat Memperingati $label!"
-                    }
-                    HolidayGreeting(
-                        headline = headline,
-                        message = "Selamat berlibur! $label",
-                        badge = "Hari Besar",
-                        isMajorHoliday = true
+        val monthDay = if (dateKey.length >= 10) dateKey.substring(5, 10) else ""
+        val nationalName = FIXED_NATIONAL_HOLIDAYS[monthDay]
+        val adminHolidays = status.matchingHolidays
+
+        // 1. One or more Admin-configured holidays (optionally alongside a national holiday)
+        if (adminHolidays.isNotEmpty()) {
+            val greetingItems = buildList {
+                if (nationalName != null) {
+                    add(
+                        HolidayGreetingItem(
+                            badge = "Hari Besar Nasional",
+                            dateRange = CsvAndReportUtils.formatShortDateId(dateKey),
+                            label = "Memperingati $nationalName"
+                        )
                     )
                 }
-                CalendarDayCategory.LIBUR_SEMESTER -> HolidayGreeting(
-                    headline = "Selamat Berlibur Semester!",
-                    message = "Selamat menikmati $label. Gunakan waktu liburan untuk beristirahat dan kembali dengan semangat baru.",
-                    badge = "Libur Semester",
-                    isMajorHoliday = true
-                )
-                else -> HolidayGreeting(
-                    headline = "Selamat Berlibur!",
-                    message = "Hari ini adalah $label yang diatur oleh Admin sekolah. Selamat beristirahat dan menikmati waktu luang.",
-                    badge = "Libur Sekolah",
-                    isMajorHoliday = false
-                )
+                adminHolidays.forEach { entry ->
+                    add(
+                        HolidayGreetingItem(
+                            badge = entry.category.label,
+                            dateRange = formatEntryDateRange(entry),
+                            label = entry.label
+                        )
+                    )
+                }
             }
+
+            if (greetingItems.size == 1) {
+                val entry = adminHolidays.first()
+                val label = entry.label.trim().ifBlank { entry.category.label }
+                return when (entry.category) {
+                    CalendarDayCategory.LIBUR_BESAR -> {
+                        val lower = label.lowercase(Locale.ROOT)
+                        val headline = when {
+                            label.length > 60 -> "Selamat Hari Besar & Berlibur!"
+                            lower.startsWith("selamat ") -> if (label.endsWith("!")) label else "$label!"
+                            lower.startsWith("libur ") -> "Selamat $label!"
+                            else -> "Selamat Memperingati $label!"
+                        }
+                        HolidayGreeting(
+                            headline = headline,
+                            message = "Selamat berlibur! $label",
+                            badge = "Hari Besar",
+                            isMajorHoliday = true,
+                            items = greetingItems
+                        )
+                    }
+                    CalendarDayCategory.LIBUR_SEMESTER -> HolidayGreeting(
+                        headline = "Selamat Berlibur Semester!",
+                        message = "Selamat menikmati $label. Gunakan waktu liburan untuk beristirahat dan kembali dengan semangat baru.",
+                        badge = "Libur Semester",
+                        isMajorHoliday = true,
+                        items = greetingItems
+                    )
+                    else -> HolidayGreeting(
+                        headline = "Selamat Berlibur!",
+                        message = "Hari ini adalah $label yang diatur oleh Admin sekolah. Selamat beristirahat dan menikmati waktu luang.",
+                        badge = "Libur Sekolah",
+                        isMajorHoliday = false,
+                        items = greetingItems
+                    )
+                }
+            }
+
+            val allSemester = adminHolidays.all { it.category == CalendarDayCategory.LIBUR_SEMESTER } && nationalName == null
+            val hasMajor = nationalName != null || adminHolidays.any {
+                it.category == CalendarDayCategory.LIBUR_BESAR || it.category == CalendarDayCategory.LIBUR_SEMESTER
+            }
+            val headline = when {
+                nationalName != null -> "Selamat $nationalName & Berlibur!"
+                allSemester -> "Selamat Berlibur Semester!"
+                else -> "Selamat Berlibur!"
+            }
+            return HolidayGreeting(
+                headline = headline,
+                message = "Terdapat ${greetingItems.size} pengumuman libur yang berlaku hari ini:",
+                badge = "${greetingItems.size} Pengumuman Libur",
+                isMajorHoliday = hasMajor,
+                items = greetingItems
+            )
         }
 
         // 2. Fixed-date Indonesian national holiday (even if Admin hasn't added it manually)
-        val monthDay = if (dateKey.length >= 10) dateKey.substring(5, 10) else ""
-        val nationalName = FIXED_NATIONAL_HOLIDAYS[monthDay]
         if (nationalName != null) {
             return HolidayGreeting(
                 headline = "Selamat $nationalName!",
@@ -267,18 +321,24 @@ object SchoolCalendarUtils {
             )
         }
 
-        val holidayMatch = entries.firstOrNull {
+        val holidayMatches = entries.filter {
             it.category.isHoliday && dateKey >= it.startDate && dateKey <= it.endDate
         }
-        if (holidayMatch != null) {
+        if (holidayMatches.isNotEmpty()) {
+            val first = holidayMatches.first()
             return DayScheduleStatus(
                 dateKey = dateKey,
                 isHoliday = true,
                 isWeekendDefault = false,
                 isEffectiveOverride = false,
-                title = "Hari Libur • ${holidayMatch.category.shortLabel}",
-                subtitle = holidayMatch.label,
-                category = holidayMatch.category
+                title = if (holidayMatches.size > 1) {
+                    "Hari Libur (${holidayMatches.size} pengumuman)"
+                } else {
+                    "Hari Libur • ${first.category.shortLabel}"
+                },
+                subtitle = holidayMatches.joinToString(" • ") { it.label },
+                category = first.category,
+                matchingHolidays = holidayMatches
             )
         }
 

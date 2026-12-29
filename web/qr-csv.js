@@ -896,17 +896,19 @@ export function evaluateDayStatus(dateKey, settings) {
       category: "HARI_EFEKTIF"
     };
   }
-  const holiday = entries.find((e) => e.category !== "HARI_EFEKTIF" && dateKey >= e.startDate && dateKey <= e.endDate);
-  if (holiday) {
-    const cat = CALENDAR_CATEGORIES[holiday.category] || CALENDAR_CATEGORIES.LIBUR_KHUSUS;
+  const holidayMatches = entries.filter((e) => e.category !== "HARI_EFEKTIF" && dateKey >= e.startDate && dateKey <= e.endDate);
+  if (holidayMatches.length > 0) {
+    const first = holidayMatches[0];
+    const cat = CALENDAR_CATEGORIES[first.category] || CALENDAR_CATEGORIES.LIBUR_KHUSUS;
     return {
       dateKey,
       isHoliday: true,
       isWeekendDefault: false,
       isEffectiveOverride: false,
-      title: `Hari Libur • ${cat.short}`,
-      subtitle: holiday.label,
-      category: holiday.category
+      title: holidayMatches.length > 1 ? `Hari Libur (${holidayMatches.length} pengumuman)` : `Hari Libur • ${cat.short}`,
+      subtitle: holidayMatches.map((h) => h.label).join(" • "),
+      category: first.category,
+      matchingHolidays: holidayMatches
     };
   }
   const weekendSet = parseWeekendDaysOff(settings?.weekendDaysOff);
@@ -920,7 +922,8 @@ export function evaluateDayStatus(dateKey, settings) {
       isEffectiveOverride: false,
       title: `Hari Libur • ${dayName}`,
       subtitle: `Libur rutin mingguan (${dayName})`,
-      category: null
+      category: null,
+      matchingHolidays: []
     };
   }
   return {
@@ -930,7 +933,8 @@ export function evaluateDayStatus(dateKey, settings) {
     isEffectiveOverride: false,
     title: "Hari Efektif",
     subtitle: "Kegiatan belajar mengajar normal",
-    category: null
+    category: null,
+    matchingHolidays: []
   };
 }
 
@@ -942,52 +946,100 @@ const FIXED_NATIONAL_HOLIDAYS = {
   "12-25": "Hari Raya Natal"
 };
 
+function formatCalendarRange(entry) {
+  const start = formatShortDateId(entry.startDate);
+  return entry.endDate && entry.endDate > entry.startDate
+    ? `${start} – ${formatShortDateId(entry.endDate)}`
+    : start;
+}
+
 export function getHolidayGreeting(dateKey, settings) {
   const status = evaluateDayStatus(dateKey, settings);
   if (status.isEffectiveOverride) return null;
 
-  if (status.isHoliday && !status.isWeekendDefault) {
-    const label = String(status.subtitle || status.title || "").trim();
-    if (status.category === "LIBUR_BESAR") {
-      const lower = label.toLowerCase();
-      const headline = label.length > 60
-        ? "Selamat Hari Besar & Berlibur!"
-        : lower.startsWith("selamat ")
-        ? (label.endsWith("!") ? label : `${label}!`)
-        : lower.startsWith("libur ")
-        ? `Selamat ${label}!`
-        : `Selamat Memperingati ${label}!`;
+  const mmdd = String(dateKey || "").slice(5, 10);
+  const nationalName = FIXED_NATIONAL_HOLIDAYS[mmdd];
+  const adminHolidays = Array.isArray(status.matchingHolidays) ? status.matchingHolidays : [];
+
+  if (adminHolidays.length > 0) {
+    const items = [];
+    if (nationalName) {
+      items.push({
+        badge: "Hari Besar Nasional",
+        dateRange: formatShortDateId(dateKey),
+        label: `Memperingati ${nationalName}`
+      });
+    }
+    adminHolidays.forEach((entry) => {
+      const cat = CALENDAR_CATEGORIES[entry.category] || CALENDAR_CATEGORIES.LIBUR_KHUSUS;
+      items.push({
+        badge: cat.label,
+        dateRange: formatCalendarRange(entry),
+        label: entry.label
+      });
+    });
+
+    if (items.length === 1) {
+      const entry = adminHolidays[0];
+      const label = String(entry.label || "").trim();
+      if (entry.category === "LIBUR_BESAR") {
+        const lower = label.toLowerCase();
+        const headline = label.length > 60
+          ? "Selamat Hari Besar & Berlibur!"
+          : lower.startsWith("selamat ")
+          ? (label.endsWith("!") ? label : `${label}!`)
+          : lower.startsWith("libur ")
+          ? `Selamat ${label}!`
+          : `Selamat Memperingati ${label}!`;
+        return {
+          headline,
+          message: `Selamat berlibur! ${label}`,
+          badge: "Hari Besar",
+          isMajorHoliday: true,
+          items
+        };
+      }
+      if (entry.category === "LIBUR_SEMESTER") {
+        return {
+          headline: "Selamat Berlibur Semester!",
+          message: `Selamat menikmati ${label}. Gunakan waktu liburan untuk beristirahat dan kembali dengan semangat baru.`,
+          badge: "Libur Semester",
+          isMajorHoliday: true,
+          items
+        };
+      }
       return {
-        headline,
-        message: `Selamat berlibur! ${label}`,
-        badge: "Hari Besar",
-        isMajorHoliday: true
+        headline: "Selamat Berlibur!",
+        message: `Hari ini adalah ${label} yang diatur oleh Admin sekolah. Selamat beristirahat dan menikmati waktu luang.`,
+        badge: "Libur Sekolah",
+        isMajorHoliday: false,
+        items
       };
     }
-    if (status.category === "LIBUR_SEMESTER") {
-      return {
-        headline: "Selamat Berlibur Semester!",
-        message: `Selamat menikmati ${label}. Gunakan waktu liburan untuk beristirahat dan kembali dengan semangat baru.`,
-        badge: "Libur Semester",
-        isMajorHoliday: true
-      };
-    }
+
+    const allSemester = adminHolidays.every((e) => e.category === "LIBUR_SEMESTER") && !nationalName;
+    const hasMajor = Boolean(nationalName) || adminHolidays.some((e) => e.category === "LIBUR_BESAR" || e.category === "LIBUR_SEMESTER");
+    const headline = nationalName
+      ? `Selamat ${nationalName} & Berlibur!`
+      : allSemester
+      ? "Selamat Berlibur Semester!"
+      : "Selamat Berlibur!";
     return {
-      headline: "Selamat Berlibur!",
-      message: `Hari ini adalah ${label} yang diatur oleh Admin sekolah. Selamat beristirahat dan menikmati waktu luang.`,
-      badge: "Libur Sekolah",
-      isMajorHoliday: false
+      headline,
+      message: `Terdapat ${items.length} pengumuman libur yang berlaku hari ini:`,
+      badge: `${items.length} Pengumuman Libur`,
+      isMajorHoliday: hasMajor,
+      items
     };
   }
 
-  const mmdd = String(dateKey || "").slice(5, 10);
-  const nationalName = FIXED_NATIONAL_HOLIDAYS[mmdd];
   if (nationalName) {
     return {
       headline: `Selamat ${nationalName}!`,
       message: `Selamat berlibur memperingati ${nationalName}. Semoga hari istimewa ini penuh kebahagiaan untuk Anda dan keluarga.`,
       badge: "Hari Besar Nasional",
-      isMajorHoliday: true
+      isMajorHoliday: true,
+      items: []
     };
   }
 
@@ -998,7 +1050,8 @@ export function getHolidayGreeting(dateKey, settings) {
       headline: "Selamat Berakhir Pekan & Berlibur!",
       message: `Hari ini adalah hari libur rutin (${dayName}). Selamat beristirahat dan menikmati waktu bersama keluarga.`,
       badge: `Libur ${dayName}`,
-      isMajorHoliday: false
+      isMajorHoliday: false,
+      items: []
     };
   }
 

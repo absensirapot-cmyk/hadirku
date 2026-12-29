@@ -69,6 +69,16 @@ export function TodayScheduleBanner({ settings, noteSuffix = "", showNormal = fa
           <span style=${{ fontSize: 12.5, opacity: 0.92, display: "block", marginTop: 2 }}>
             ${holidayGreeting.message}${noteSuffix ? ` • ${noteSuffix}` : ""}
           </span>
+          ${Array.isArray(holidayGreeting.items) && holidayGreeting.items.length > 1 && html`
+            <div className="holiday-item-list">
+              ${holidayGreeting.items.map((item, idx) => html`
+                <div key=${idx} className="holiday-item-card">
+                  <strong>${item.badge} • ${item.dateRange}</strong>
+                  <span>${item.label}</span>
+                </div>
+              `)}
+            </div>
+          `}
         ` : html`
           <strong style=${{ display: "block", fontSize: 14 }}>${status.title}</strong>
           <span style=${{ fontSize: 12.5, opacity: 0.9 }}>

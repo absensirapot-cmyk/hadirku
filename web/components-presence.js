@@ -17,6 +17,16 @@ export function LoginGreetingBanner({ title, subtitle, onDismiss, holidayGreetin
           <div className="welcome-holiday-box">
             <strong>${holidayGreeting.headline}</strong>
             <span>${holidayGreeting.message}</span>
+            ${Array.isArray(holidayGreeting.items) && holidayGreeting.items.length > 1 && html`
+              <div className="holiday-item-list">
+                ${holidayGreeting.items.map((item, idx) => html`
+                  <div key=${idx} className="holiday-item-card">
+                    <strong>${item.badge} • ${item.dateRange}</strong>
+                    <span>${item.label}</span>
+                  </div>
+                `)}
+              </div>
+            `}
           </div>
         `}
       </div>

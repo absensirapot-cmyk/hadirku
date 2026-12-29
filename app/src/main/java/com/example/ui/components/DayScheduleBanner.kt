@@ -128,6 +128,39 @@ fun TodayScheduleBanner(
                         style = MaterialTheme.typography.bodySmall,
                         color = contentColor.copy(alpha = 0.9f)
                     )
+                    if (holidayGreeting.items.size > 1) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp)
+                        ) {
+                            holidayGreeting.items.forEach { item ->
+                                Surface(
+                                    color = cs.surface.copy(alpha = 0.65f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                    ) {
+                                        Text(
+                                            text = "${item.badge} • ${item.dateRange}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = contentColor
+                                        )
+                                        Text(
+                                            text = item.label,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = contentColor.copy(alpha = 0.92f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 } else {
                     Text(
                         text = status.title,

@@ -232,11 +232,18 @@ fun DashboardScreen(
 
         if (!welcomeTitle.isNullOrBlank()) {
             item {
+                val holidayGreeting = remember(settings.weekendDaysOff, settings.holidaysText) {
+                    com.example.util.SchoolCalendarUtils.getHolidayGreeting(
+                        QrAndGeoUtils.todayDateKey(),
+                        settings
+                    )
+                }
                 LoginGreetingBanner(
                     visible = true,
                     greetingTitle = welcomeTitle,
                     greetingSubtitle = welcomeSubtitle.orEmpty(),
-                    onDismiss = onDismissWelcome
+                    onDismiss = onDismissWelcome,
+                    holidayGreeting = holidayGreeting
                 )
             }
         }

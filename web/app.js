@@ -65,11 +65,13 @@ import {
   buildLoginGreeting,
   calculateDistanceMeters,
   formatClassList,
+  getHolidayGreeting,
   matchesAssignedClass,
   parseClassList,
   resolveFontStack,
   safeLogoSrc,
-  timeGreetingId
+  timeGreetingId,
+  todayKey
 } from "./qr-csv.js";
 import { AdminView } from "./views-admin.js";
 import { CheckInView } from "./views-checkin.js";
@@ -330,7 +332,8 @@ function App() {
     if (greetingShownKeyRef.current !== toastKey) {
       greetingShownKeyRef.current = toastKey;
       setWelcomeDismissed(false);
-      notify(buildLoginGreeting(effectiveName, TITLE_LABELS[ws.title] || ws.title, settings.schoolName, ws.assignedClass, user.email || ""));
+      const holidayGreeting = getHolidayGreeting(todayKey(), settings);
+      notify(buildLoginGreeting(effectiveName, TITLE_LABELS[ws.title] || ws.title, settings.schoolName, ws.assignedClass, user.email || "", holidayGreeting));
     }
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") {

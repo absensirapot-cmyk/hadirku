@@ -44,6 +44,13 @@ data class DayScheduleStatus(
     val category: CalendarDayCategory? = null
 )
 
+data class HolidayGreeting(
+    val headline: String,
+    val message: String,
+    val badge: String,
+    val isMajorHoliday: Boolean = false
+)
+
 object SchoolCalendarUtils {
 
     val DEFAULT_WEEKEND_DAYS = setOf(6, 7) // 6 = Sabtu, 7 = Minggu
@@ -67,6 +74,78 @@ object SchoolCalendarUtils {
         6 to "Sabtu",
         7 to "Minggu"
     )
+
+    private val FIXED_NATIONAL_HOLIDAYS = mapOf(
+        "01-01" to "Tahun Baru Masehi",
+        "05-01" to "Hari Buruh Internasional",
+        "06-01" to "Hari Lahir Pancasila",
+        "08-17" to "Hari Kemerdekaan Republik Indonesia",
+        "12-25" to "Hari Raya Natal"
+    )
+
+    fun getHolidayGreeting(dateKey: String, settings: SchoolSettings): HolidayGreeting? {
+        val status = evaluateDayStatus(dateKey, settings)
+        // Admin override "Hari Efektif Khusus" always cancels holiday greeting.
+        if (status.isEffectiveOverride) return null
+
+        // 1. Admin-configured holiday (Hari Besar, Libur Semester, Libur Khusus)
+        if (status.isHoliday && !status.isWeekendDefault) {
+            val label = status.subtitle.trim().ifBlank { status.title }
+            return when (status.category) {
+                CalendarDayCategory.LIBUR_BESAR -> {
+                    val lower = label.lowercase(Locale.ROOT)
+                    val headline = when {
+                        lower.startsWith("selamat ") -> if (label.endsWith("!")) label else "$label!"
+                        lower.startsWith("libur ") -> "Selamat $label!"
+                        else -> "Selamat Memperingati $label!"
+                    }
+                    HolidayGreeting(
+                        headline = headline,
+                        message = "Selamat berlibur memperingati $label. Semoga hari besar ini membawa kebahagiaan dan keberkahan untuk Anda dan keluarga.",
+                        badge = "Hari Besar",
+                        isMajorHoliday = true
+                    )
+                }
+                CalendarDayCategory.LIBUR_SEMESTER -> HolidayGreeting(
+                    headline = "Selamat Berlibur Semester!",
+                    message = "Selamat menikmati $label. Gunakan waktu liburan untuk beristirahat dan kembali dengan semangat baru.",
+                    badge = "Libur Semester",
+                    isMajorHoliday = true
+                )
+                else -> HolidayGreeting(
+                    headline = "Selamat Berlibur!",
+                    message = "Hari ini adalah $label yang diatur oleh Admin sekolah. Selamat beristirahat dan menikmati waktu luang.",
+                    badge = "Libur Sekolah",
+                    isMajorHoliday = false
+                )
+            }
+        }
+
+        // 2. Fixed-date Indonesian national holiday (even if Admin hasn't added it manually)
+        val monthDay = if (dateKey.length >= 10) dateKey.substring(5, 10) else ""
+        val nationalName = FIXED_NATIONAL_HOLIDAYS[monthDay]
+        if (nationalName != null) {
+            return HolidayGreeting(
+                headline = "Selamat $nationalName!",
+                message = "Selamat berlibur memperingati $nationalName. Semoga hari istimewa ini penuh kebahagiaan untuk Anda dan keluarga.",
+                badge = "Hari Besar Nasional",
+                isMajorHoliday = true
+            )
+        }
+
+        // 3. Routine weekend day off (default Sabtu & Minggu or configured days)
+        if (status.isHoliday && status.isWeekendDefault) {
+            val dayName = weekdayName(dateKey).ifBlank { "Akhir Pekan" }
+            return HolidayGreeting(
+                headline = "Selamat Berakhir Pekan & Berlibur!",
+                message = "Hari ini adalah hari libur rutin ($dayName). Selamat beristirahat dan menikmati waktu bersama keluarga.",
+                badge = "Libur $dayName",
+                isMajorHoliday = false
+            )
+        }
+
+        return null
+    }
 
     fun parseWeekendDaysOff(raw: String?): Set<Int> {
         if (raw == null) return DEFAULT_WEEKEND_DAYS

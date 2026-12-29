@@ -7,6 +7,7 @@ import {
   evaluateDayStatus,
   formatShortDateId,
   formatWeekendSummary,
+  getHolidayGreeting,
   isValidDateKey,
   parseCalendarEntries,
   parseWeekendDaysOff,
@@ -21,33 +22,59 @@ export function TodayScheduleBanner({ settings, noteSuffix = "", showNormal = fa
     () => evaluateDayStatus(today, settings),
     [today, settings?.weekendDaysOff, settings?.holidaysText]
   );
+  const holidayGreeting = useMemo(
+    () => getHolidayGreeting(today, settings),
+    [today, settings?.weekendDaysOff, settings?.holidaysText]
+  );
 
-  if (!status.isHoliday && !status.isEffectiveOverride && !showNormal) return null;
+  if (!holidayGreeting && !status.isHoliday && !status.isEffectiveOverride && !showNormal) return null;
 
-  const style = status.isHoliday
-    ? { background: "#fef3c7", color: "#78350f", border: "1px solid #fcd34d" }
+  const isHolidayState = Boolean(holidayGreeting || status.isHoliday);
+  const style = isHolidayState
+    ? { background: "linear-gradient(120deg, #fef3c7, #ffedd5)", color: "#78350f", border: "1px solid #fcd34d" }
     : status.isEffectiveOverride
     ? { background: "#ecfdf5", color: "#065f46", border: "1px solid #6ee7b7" }
     : { background: "var(--surface-soft, #f1f5f9)", color: "var(--text)", border: "1px solid var(--border)" };
+
+  const icon = holidayGreeting?.isMajorHoliday ? "🎉" : isHolidayState ? "🏖️" : "📅";
 
   return html`
     <div
       style=${{
         ...style,
-        borderRadius: 14,
+        borderRadius: 16,
         padding: "12px 16px",
         marginBottom: 14,
         display: "flex",
         alignItems: "center",
-        gap: 10
+        gap: 12
       }}
     >
-      <span style=${{ fontSize: 20, flexShrink: 0 }}>${status.isHoliday ? "🏖️" : "📅"}</span>
-      <div style=${{ minWidth: 0 }}>
-        <strong style=${{ display: "block", fontSize: 14 }}>${status.title}</strong>
-        <span style=${{ fontSize: 12.5, opacity: 0.9 }}>
-          ${status.subtitle}${noteSuffix ? ` • ${noteSuffix}` : ""}
-        </span>
+      <span
+        style=${{
+          width: 40,
+          height: 40,
+          borderRadius: "50%",
+          background: "rgba(120, 53, 15, 0.1)",
+          display: "grid",
+          placeItems: "center",
+          fontSize: 20,
+          flexShrink: 0
+        }}
+      >${icon}</span>
+      <div style=${{ minWidth: 0, flex: 1 }}>
+        ${holidayGreeting ? html`
+          <span className="holiday-badge">${holidayGreeting.badge}</span>
+          <strong style=${{ display: "block", fontSize: 14.5, marginTop: 3 }}>${holidayGreeting.headline}</strong>
+          <span style=${{ fontSize: 12.5, opacity: 0.92, display: "block", marginTop: 2 }}>
+            ${holidayGreeting.message}${noteSuffix ? ` • ${noteSuffix}` : ""}
+          </span>
+        ` : html`
+          <strong style=${{ display: "block", fontSize: 14 }}>${status.title}</strong>
+          <span style=${{ fontSize: 12.5, opacity: 0.9 }}>
+            ${status.subtitle}${noteSuffix ? ` • ${noteSuffix}` : ""}
+          </span>
+        `}
       </div>
     </div>
   `;

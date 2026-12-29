@@ -96,7 +96,8 @@ object QrAndGeoUtils {
         roleLabel: String,
         schoolName: String,
         assignedClass: String? = null,
-        email: String? = null
+        email: String? = null,
+        holidayGreeting: HolidayGreeting? = null
     ): String {
         val greeting = timeGreetingId()
         val fullName = name.trim().ifBlank { "Pengguna" }
@@ -105,7 +106,12 @@ object QrAndGeoUtils {
         val cleanClass = formatClassList(assignedClass)
         val rolePart = if (cleanClass.isNotBlank()) "$roleLabel ($cleanClass)" else roleLabel
         val schoolPart = schoolName.trim().ifBlank { "HadirKu" }
-        return "$greeting! Yang login: $identity • $rolePart di $schoolPart."
+        val base = "$greeting! Yang login: $identity • $rolePart di $schoolPart."
+        return if (holidayGreeting != null) {
+            "$base ${holidayGreeting.headline}"
+        } else {
+            base
+        }
     }
 
     fun isPresenceOnline(online: Boolean, lastSeenMillis: Long, nowMillis: Long = System.currentTimeMillis()): Boolean {

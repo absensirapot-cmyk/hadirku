@@ -1378,6 +1378,47 @@ tr:last-child td { border-bottom: 0; }
   color: #1f4f5c;
   margin-top: 2px;
 }
+.welcome-banner.holiday {
+  background: linear-gradient(110deg, #fef3c7, #ffedd5);
+  border-color: #fcd34d;
+  color: #78350f;
+}
+.welcome-banner.holiday .welcome-icon {
+  background: rgba(180, 83, 9, 0.14);
+}
+.welcome-banner.holiday > div > span {
+  color: #92400e;
+}
+.welcome-banner.holiday .welcome-close {
+  background: rgba(120, 53, 15, 0.1);
+  color: #78350f;
+}
+.welcome-holiday-box {
+  margin-top: 7px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.68);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+}
+.welcome-holiday-box strong {
+  font-size: 13px;
+  color: #78350f;
+}
+.welcome-holiday-box span {
+  font-size: 12px;
+  color: #92400e;
+  margin-top: 2px;
+}
+.holiday-badge {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(120, 53, 15, 0.12);
+  color: #78350f;
+  letter-spacing: 0.2px;
+}
 .welcome-close {
   border: none;
   background: rgba(15, 92, 110, 0.08);

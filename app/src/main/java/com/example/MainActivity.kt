@@ -389,13 +389,18 @@ private fun AuthenticatedShell(
         if (greetingToastShownKey != toastKey) {
             greetingToastShownKey = toastKey
             welcomeDismissed = false
+            val holidayGreeting = com.example.util.SchoolCalendarUtils.getHolidayGreeting(
+                QrAndGeoUtils.todayDateKey(),
+                settings
+            )
             snackbarHostState.showSnackbar(
                 QrAndGeoUtils.buildLoginGreeting(
                     name = effectiveDisplayName,
                     roleLabel = workspace.title.label,
                     schoolName = settings.schoolName,
                     assignedClass = workspace.assignedClass,
-                    email = userEmail
+                    email = userEmail,
+                    holidayGreeting = holidayGreeting
                 )
             )
         }

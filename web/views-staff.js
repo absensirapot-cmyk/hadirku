@@ -17,6 +17,7 @@ import {
   formatClassList,
   formatDistance,
   formatWeekendSummary,
+  getHolidayGreeting,
   initials,
   matchesAssignedClass,
   parseClassList,
@@ -118,12 +119,18 @@ export function HomeView({
   const subtitleText = (settings.homeSubtitle || "").trim();
   const bannerNote = (settings.homeBannerNote || "").trim();
 
+  const holidayGreeting = useMemo(
+    () => getHolidayGreeting(todayKey(), settings),
+    [settings?.weekendDaysOff, settings?.holidaysText]
+  );
+
   return html`
     <div>
       ${welcomeTitle && html`
         <${LoginGreetingBanner}
           title=${welcomeTitle}
           subtitle=${welcomeSubtitle}
+          holidayGreeting=${holidayGreeting}
           onDismiss=${onDismissWelcome}
         />
       `}

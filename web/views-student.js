@@ -7,7 +7,7 @@ import {
   VerificationPills,
   html
 } from "./components.js";
-import { compressLogoFile, downloadPrintableQrCard, effectiveQr, initials, parseDepartments, safeLogoSrc } from "./qr-csv.js";
+import { compressLogoFile, downloadPrintableQrCard, effectiveQr, getHolidayGreeting, initials, parseDepartments, safeLogoSrc, todayKey } from "./qr-csv.js";
 import { LoginGreetingBanner, OnlinePresenceCard } from "./components-presence.js";
 import { TodayScheduleBanner } from "./views-calendar.js";
 import { InboxSummaryCard } from "./views-messages.js";
@@ -263,6 +263,7 @@ export function StudentPortal({
         <${LoginGreetingBanner}
           title=${welcomeTitle}
           subtitle=${welcomeSubtitle}
+          holidayGreeting=${getHolidayGreeting(todayKey(), cfg)}
           onDismiss=${onDismissWelcome}
         />
       `}

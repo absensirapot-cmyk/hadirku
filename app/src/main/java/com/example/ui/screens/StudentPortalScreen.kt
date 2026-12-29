@@ -256,11 +256,20 @@ fun StudentHomeTab(
 
         if (!welcomeTitle.isNullOrBlank()) {
             item {
+                val holidayGreeting = remember(settings?.weekendDaysOff, settings?.holidaysText) {
+                    settings?.let {
+                        com.example.util.SchoolCalendarUtils.getHolidayGreeting(
+                            QrAndGeoUtils.todayDateKey(),
+                            it
+                        )
+                    }
+                }
                 LoginGreetingBanner(
                     visible = true,
                     greetingTitle = welcomeTitle,
                     greetingSubtitle = welcomeSubtitle.orEmpty(),
-                    onDismiss = onDismissWelcome
+                    onDismiss = onDismissWelcome,
+                    holidayGreeting = holidayGreeting
                 )
             }
         }

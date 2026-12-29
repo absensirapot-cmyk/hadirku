@@ -3,14 +3,22 @@ import { TITLE_LABELS } from "./firebase-service.js";
 import { html } from "./components.js";
 import { formatClassList, formatRelativeTimeId, initials, isPresenceOnline, toMillisSafe } from "./qr-csv.js";
 
-export function LoginGreetingBanner({ title, subtitle, onDismiss }) {
+export function LoginGreetingBanner({ title, subtitle, onDismiss, holidayGreeting = null }) {
   if (!title) return null;
+  const isHoliday = Boolean(holidayGreeting);
+  const icon = holidayGreeting?.isMajorHoliday ? "🎉" : isHoliday ? "🏖️" : "👋";
   return html`
-    <div className="welcome-banner no-print" role="status">
-      <div className="welcome-icon" aria-hidden="true">👋</div>
+    <div className=${`welcome-banner no-print ${isHoliday ? "holiday" : ""}`} role="status">
+      <div className="welcome-icon" aria-hidden="true">${icon}</div>
       <div style=${{ flex: 1, minWidth: 0 }}>
         <strong>${title}</strong>
         <span>${subtitle}</span>
+        ${holidayGreeting && html`
+          <div className="welcome-holiday-box">
+            <strong>${holidayGreeting.headline}</strong>
+            <span>${holidayGreeting.message}</span>
+          </div>
+        `}
       </div>
       <button
         type="button"

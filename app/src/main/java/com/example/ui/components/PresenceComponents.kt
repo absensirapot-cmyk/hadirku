@@ -26,6 +26,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.BeachAccess
+import androidx.compose.material.icons.rounded.Celebration
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Devices
@@ -59,6 +61,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.UserPresence
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.util.HolidayGreeting
 import com.example.util.QrAndGeoUtils
 
 private enum class PresenceFilter(val label: String) {
@@ -74,8 +77,18 @@ fun LoginGreetingBanner(
     greetingTitle: String,
     greetingSubtitle: String,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    holidayGreeting: HolidayGreeting? = null
 ) {
+    val cs = MaterialTheme.colorScheme
+    val isHoliday = holidayGreeting != null
+    val icon = when {
+        holidayGreeting?.isMajorHoliday == true -> Icons.Rounded.Celebration
+        isHoliday -> Icons.Rounded.BeachAccess
+        else -> Icons.Rounded.WavingHand
+    }
+    val textColor = if (isHoliday) cs.onSecondaryContainer else cs.onPrimaryContainer
+
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn() + expandVertically(),
@@ -84,7 +97,7 @@ fun LoginGreetingBanner(
     ) {
         Surface(
             shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.secondaryContainer,
+            color = cs.secondaryContainer,
             tonalElevation = 2.dp,
             modifier = Modifier
                 .fillMaxWidth()
@@ -95,10 +108,17 @@ fun LoginGreetingBanner(
                 modifier = Modifier
                     .background(
                         Brush.horizontalGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
-                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
-                            )
+                            if (isHoliday) {
+                                listOf(
+                                    cs.secondaryContainer,
+                                    cs.tertiaryContainer.copy(alpha = 0.72f)
+                                )
+                            } else {
+                                listOf(
+                                    cs.primaryContainer.copy(alpha = 0.85f),
+                                    cs.secondaryContainer.copy(alpha = 0.72f)
+                                )
+                            }
                         )
                     )
                     .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp)
@@ -108,32 +128,65 @@ fun LoginGreetingBanner(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                        .background(
+                            if (isHoliday) cs.onSecondaryContainer.copy(alpha = 0.12f)
+                            else cs.primary.copy(alpha = 0.14f)
+                        )
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.WavingHand,
+                        imageVector = icon,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = if (isHoliday) cs.onSecondaryContainer else cs.primary,
                         modifier = Modifier.size(22.dp)
                     )
                 }
                 Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
                     Text(
                         text = greetingTitle,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = textColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = greetingSubtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.86f),
+                        color = textColor.copy(alpha = 0.86f),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (holidayGreeting != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Surface(
+                            color = cs.surface.copy(alpha = 0.65f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(1.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = holidayGreeting.headline,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = cs.onSecondaryContainer
+                                )
+                                Text(
+                                    text = holidayGreeting.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSecondaryContainer.copy(alpha = 0.9f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
                 IconButton(
                     onClick = onDismiss,
@@ -142,7 +195,7 @@ fun LoginGreetingBanner(
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Tutup sapaan",
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        tint = textColor
                     )
                 }
             }

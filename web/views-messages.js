@@ -7,13 +7,17 @@ function isMessageReadBy(msg, uid) {
   return Array.isArray(msg?.readByUids) && Boolean(uid) && msg.readByUids.includes(uid);
 }
 
-function isInboxItemForUser(msg, uid) {
-  return Boolean(msg) && (msg.recipientUid === "ALL" || (uid && msg.recipientUid === uid));
+function isIncomingItemForUser(msg, uid) {
+  return Boolean(msg) && msg.senderUid !== uid && (msg.recipientUid === "ALL" || (uid && msg.recipientUid === uid));
+}
+
+function isVisibleItemForUser(msg, uid) {
+  return Boolean(msg) && (msg.recipientUid === "ALL" || (uid && (msg.recipientUid === uid || msg.senderUid === uid)));
 }
 
 export function InboxSummaryCard({ messages = [], currentUid = "", onOpen }) {
   const inboxItems = useMemo(
-    () => messages.filter((m) => isInboxItemForUser(m, currentUid)),
+    () => messages.filter((m) => isIncomingItemForUser(m, currentUid)),
     [messages, currentUid]
   );
   const unreadCount = useMemo(
@@ -24,7 +28,7 @@ export function InboxSummaryCard({ messages = [], currentUid = "", onOpen }) {
     () => inboxItems.some((m) => !isMessageReadBy(m, currentUid) && m.priority === "PENTING"),
     [inboxItems, currentUid]
   );
-  const latest = inboxItems[0] || null;
+  const latest = inboxItems[0] || messages.find((m) => m?.senderUid === currentUid) || null;
 
   return html`
     <button
@@ -42,7 +46,7 @@ export function InboxSummaryCard({ messages = [], currentUid = "", onOpen }) {
             <span className=${`msg-badge ${hasImportantUnread ? "important" : ""}`}>${unreadCount > 99 ? "99+" : unreadCount}</span>
           `}
         </div>
-        <span>${latest ? `${latest.title} • ${latest.senderName || "Admin"}` : "Belum ada pesan masuk dari Admin"}</span>
+        <span>${latest ? `${latest.title} • ${latest.senderUid === currentUid ? "Terkirim oleh Anda" : (latest.senderName || "Admin")}` : "Belum ada pesan masuk"}</span>
       </div>
       <span className="presence-arrow" aria-hidden="true">›</span>
     </button>
@@ -56,15 +60,24 @@ export function InboxModal({
   onMarkRead,
   onMarkAllRead,
   onOpenCompose,
+  onReplyMessage,
   onClose
 }) {
   const [filter, setFilter] = useState("ALL");
   const [expandedId, setExpandedId] = useState(null);
   const nowMs = Date.now();
 
-  const inboxItems = useMemo(
-    () => messages.filter((m) => isInboxItemForUser(m, currentUid)),
+  const visibleItems = useMemo(
+    () => messages.filter((m) => isVisibleItemForUser(m, currentUid)),
     [messages, currentUid]
+  );
+  const inboxItems = useMemo(
+    () => visibleItems.filter((m) => isIncomingItemForUser(m, currentUid)),
+    [visibleItems, currentUid]
+  );
+  const sentItems = useMemo(
+    () => visibleItems.filter((m) => m.senderUid === currentUid),
+    [visibleItems, currentUid]
   );
   const unreadCount = useMemo(
     () => inboxItems.filter((m) => !isMessageReadBy(m, currentUid)).length,
@@ -74,21 +87,37 @@ export function InboxModal({
     () => inboxItems.filter((m) => m.priority === "PENTING").length,
     [inboxItems]
   );
+  const repliesByParent = useMemo(() => {
+    const map = new Map();
+    visibleItems.forEach((m) => {
+      if (!m?.replyToMessageId) return;
+      const arr = map.get(m.replyToMessageId) || [];
+      arr.push(m);
+      map.set(m.replyToMessageId, arr);
+    });
+    map.forEach((arr, key) => {
+      arr.sort((a, b) => toMillisSafe(a.createdAt || a.updatedAt) - toMillisSafe(b.createdAt || b.updatedAt));
+      map.set(key, arr);
+    });
+    return map;
+  }, [visibleItems]);
+
   const filtered = useMemo(() => {
     if (filter === "UNREAD") return inboxItems.filter((m) => !isMessageReadBy(m, currentUid));
     if (filter === "IMPORTANT") return inboxItems.filter((m) => m.priority === "PENTING");
-    return inboxItems;
-  }, [inboxItems, filter, currentUid]);
+    if (filter === "SENT") return sentItems;
+    return visibleItems;
+  }, [visibleItems, inboxItems, sentItems, filter, currentUid]);
 
   return html`
     <div className="modal-backdrop" onClick=${onClose}>
-      <div className="modal" style=${{ maxWidth: 640 }} onClick=${(e) => e.stopPropagation()}>
+      <div className="modal" style=${{ maxWidth: 660 }} onClick=${(e) => e.stopPropagation()}>
         <div className="sheet-handle"></div>
         <div style=${{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10, marginBottom: 10 }}>
           <div>
             <h3 style=${{ marginBottom: 2 }}>Kotak Pesan</h3>
             <p className="muted" style=${{ fontSize: 13 }}>
-              ${unreadCount > 0 ? `${unreadCount} belum dibaca • ${inboxItems.length} total pesan` : `${inboxItems.length} total pesan • Semua terbaca`}
+              ${unreadCount > 0 ? `${unreadCount} belum dibaca • ${inboxItems.length} pesan masuk` : `${visibleItems.length} total pesan • Semua terbaca`}
             </p>
           </div>
           <div className="btn-row">
@@ -102,9 +131,10 @@ export function InboxModal({
         <div className="chip-row" style=${{ marginBottom: 10, justifyContent: "space-between" }}>
           <div className="chip-row" style=${{ margin: 0 }}>
             ${[
-              ["ALL", `Semua (${inboxItems.length})`],
+              ["ALL", `Semua (${visibleItems.length})`],
               ["UNREAD", `Belum Dibaca (${unreadCount})`],
-              ["IMPORTANT", `Penting (${importantCount})`]
+              ["IMPORTANT", `Penting (${importantCount})`],
+              ["SENT", `Terkirim (${sentItems.length})`]
             ].map(([id, label]) => html`
               <button key=${id} type="button" className=${`chip ${filter === id ? "active" : ""}`} onClick=${() => setFilter(id)}>${label}</button>
             `)}
@@ -118,19 +148,22 @@ export function InboxModal({
           ${!filtered.length && html`
             <div style=${{ textAlign: "center", padding: "28px 12px" }}>
               <strong style=${{ display: "block", marginBottom: 4 }}>Belum ada pesan di filter ini</strong>
-              <p className="muted" style=${{ fontSize: 13 }}>Pesan dari Admin sekolah akan tampil di sini secara real-time.</p>
+              <p className="muted" style=${{ fontSize: 13 }}>Pesan masuk dan balasan Anda akan tampil di sini secara real-time.</p>
             </div>
           `}
           ${filtered.map((m) => {
-            const read = isMessageReadBy(m, currentUid);
+            const isSentByMe = m.senderUid === currentUid;
+            const read = isSentByMe || isMessageReadBy(m, currentUid);
             const important = m.priority === "PENTING";
             const expanded = expandedId === m.id;
             const timeMs = toMillisSafe(m.createdAt || m.updatedAt);
             const isBroadcast = m.recipientUid === "ALL";
+            const sCls = formatClassList(m.senderClass);
+            const threadReplies = repliesByParent.get(m.id) || [];
             return html`
               <div
                 key=${m.id}
-                className=${`msg-item ${!read ? "unread" : ""} ${important ? "important" : ""}`}
+                className=${`msg-item ${!read ? "unread" : ""} ${important ? "important" : ""} ${isSentByMe ? "sent" : ""}`}
                 role="button"
                 tabIndex=${0}
                 onClick=${() => {
@@ -143,24 +176,132 @@ export function InboxModal({
                     ${!read && html`<span className=${`msg-dot ${important ? "important" : ""}`}></span>`}
                     <strong className="msg-title">${m.title}</strong>
                   </div>
-                  ${important && html`<span className="msg-priority-chip">PENTING</span>`}
+                  <div style=${{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
+                    ${isSentByMe && html`<span className="msg-sent-chip">Terkirim</span>`}
+                    ${important && html`<span className="msg-priority-chip">PENTING</span>`}
+                  </div>
                 </div>
+                ${m.replyToMessageId && m.replyToTitle && html`
+                  <div className="msg-reply-tag">
+                    <${NavIcon} name="reply" size=${12} />
+                    <span>Membalas: ${m.replyToTitle}</span>
+                  </div>
+                `}
                 <div className="msg-meta">
-                  Dari ${m.senderName || "Admin"} (${m.senderRole || "Admin"}) • ${isBroadcast ? "Siaran Semua" : "Pribadi"}${timeMs ? ` • ${formatRelativeTimeId(timeMs, nowMs)}` : ""}
+                  ${isSentByMe
+                    ? `Kepada ${isBroadcast ? "Semua Pengguna" : (m.recipientName || "Pengguna")}`
+                    : `Dari ${m.senderName || "Admin"} (${m.senderRole || "Admin"})${sCls ? ` • ${sCls}` : ""} • ${isBroadcast ? "Siaran Semua" : "Pribadi"}`}${timeMs ? ` • ${formatRelativeTimeId(timeMs, nowMs)}` : ""}
                 </div>
                 <div className=${`msg-body ${expanded ? "expanded" : ""}`}>${m.body}</div>
-                ${expanded && !read && html`
-                  <div style=${{ textAlign: "right", marginTop: 6 }}>
+                ${!expanded && threadReplies.length > 0 && html`
+                  <div className="msg-thread-hint">${threadReplies.length} balasan • Ketuk untuk melihat</div>
+                `}
+                ${expanded && threadReplies.length > 0 && html`
+                  <div className="msg-thread" onClick=${(e) => e.stopPropagation()}>
+                    <div className="msg-thread-title">Balasan (${threadReplies.length})</div>
+                    ${threadReplies.map((r) => {
+                      const rMine = r.senderUid === currentUid;
+                      const rTime = toMillisSafe(r.createdAt || r.updatedAt);
+                      return html`
+                        <div key=${r.id} className=${`msg-thread-item ${rMine ? "mine" : ""}`}>
+                          <div className="msg-thread-meta">
+                            ${rMine ? "Anda" : `${r.senderName || "Pengguna"} (${r.senderRole || "Pengguna"})`}${rTime ? ` • ${formatRelativeTimeId(rTime, nowMs)}` : ""}
+                          </div>
+                          <div className="msg-thread-body">${r.body}</div>
+                        </div>
+                      `;
+                    })}
+                  </div>
+                `}
+                <div className="msg-actions">
+                  ${expanded && !read && html`
                     <button
                       type="button"
                       className="btn outline sm"
                       onClick=${(e) => { e.stopPropagation(); onMarkRead?.(m); }}
                     >Tandai Dibaca</button>
-                  </div>
-                `}
+                  `}
+                  ${!isSentByMe && m.senderUid && html`
+                    <button
+                      type="button"
+                      className="btn soft sm"
+                      onClick=${(e) => {
+                        e.stopPropagation();
+                        if (!read) onMarkRead?.(m);
+                        onReplyMessage?.(m);
+                      }}
+                    >
+                      <${NavIcon} name="reply" size=${14} />
+                      <span>Balas</span>
+                    </button>
+                  `}
+                </div>
               </div>
             `;
           })}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function ReplyMessageModal({
+  parent,
+  busy = false,
+  onSend,
+  onClose
+}) {
+  const [body, setBody] = useState("");
+  const [priority, setPriority] = useState("NORMAL");
+  const [err, setErr] = useState("");
+  const senderCls = formatClassList(parent?.senderClass);
+
+  const submit = () => {
+    if (!body.trim()) return setErr("Isi balasan tidak boleh kosong.");
+    setErr("");
+    onSend?.({ body: body.trim(), priority }, onClose);
+  };
+
+  return html`
+    <div className="modal-backdrop" onClick=${() => !busy && onClose?.()}>
+      <div className="modal" style=${{ maxWidth: 560 }} onClick=${(e) => e.stopPropagation()}>
+        <div className="sheet-handle"></div>
+        <div style=${{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+          <h3 style=${{ margin: 0, display: "flex", alignItems: "center", gap: 6 }}>
+            <${NavIcon} name="reply" size=${18} />
+            <span>Balas Pesan</span>
+          </h3>
+          <button type="button" className="btn outline sm" disabled=${busy} onClick=${onClose}>Tutup</button>
+        </div>
+
+        <div className="card soft-primary" style=${{ padding: "10px 12px", marginBottom: 10 }}>
+          <div style=${{ fontSize: 12, fontWeight: 700, color: "var(--primary-dark)", marginBottom: 3 }}>
+            Balas kepada: ${parent?.senderName || "Pengguna"} (${parent?.senderRole || "Pengguna"})${senderCls ? ` • ${senderCls}` : ""}
+          </div>
+          <strong style=${{ display: "block", fontSize: 13.5, marginBottom: 3 }}>${parent?.title || "Pesan"}</strong>
+          <div className="muted" style=${{ fontSize: 12.5, whiteSpace: "pre-wrap" }}>${parent?.body || ""}</div>
+        </div>
+
+        <div className="chip-row" style=${{ marginBottom: 10 }}>
+          <button type="button" className=${`chip ${priority === "NORMAL" ? "active" : ""}`} onClick=${() => setPriority("NORMAL")}>Normal</button>
+          <button type="button" className=${`chip ${priority === "PENTING" ? "active" : ""}`} onClick=${() => setPriority("PENTING")}>Penting</button>
+        </div>
+
+        <div className="field">
+          <label>Isi Balasan</label>
+          <textarea
+            rows=${4}
+            maxLength=${1500}
+            value=${body}
+            onInput=${(e) => { setBody(e.target.value); setErr(""); }}
+            placeholder="Tulis balasan Anda di sini..."
+          ></textarea>
+        </div>
+        ${err && html`<p style=${{ color: "var(--danger)", fontSize: 13, margin: "0 0 10px" }}>${err}</p>`}
+
+        <div className="btn-row" style=${{ justifyContent: "flex-end" }}>
+          <button type="button" className="btn outline sm" disabled=${busy} onClick=${onClose}>Batal</button>
+          <button type="button" className="btn sm" disabled=${busy} onClick=${submit}>${busy ? "Mengirim..." : "Kirim Balasan"}</button>
         </div>
       </div>
     </div>
@@ -259,10 +400,13 @@ export function MessagesManager({
   currentUid = "",
   busy = false,
   onSendMessage,
+  onReplyMessage,
+  onMarkRead,
   onDeleteMessage,
   onNotify
 }) {
   const [recipientFilter, setRecipientFilter] = useState("ALL");
+  const [historyFilter, setHistoryFilter] = useState("ALL");
   const [selectedUid, setSelectedUid] = useState("ALL");
   const [priority, setPriority] = useState("NORMAL");
   const [title, setTitle] = useState("");
@@ -286,6 +430,24 @@ export function MessagesManager({
     if (recipientFilter === "STUDENT") return enrichedUsers.filter((p) => p.title === "SISWA");
     return enrichedUsers;
   }, [enrichedUsers, recipientFilter]);
+
+  const incomingMessages = useMemo(
+    () => messages.filter((m) => m.senderUid !== currentUid),
+    [messages, currentUid]
+  );
+  const sentMessages = useMemo(
+    () => messages.filter((m) => m.senderUid === currentUid),
+    [messages, currentUid]
+  );
+  const unreadIncomingCount = useMemo(
+    () => incomingMessages.filter((m) => !isMessageReadBy(m, currentUid)).length,
+    [incomingMessages, currentUid]
+  );
+  const displayedMessages = useMemo(() => {
+    if (historyFilter === "INCOMING") return incomingMessages;
+    if (historyFilter === "SENT") return sentMessages;
+    return messages;
+  }, [messages, incomingMessages, sentMessages, historyFilter]);
 
   const onlineCount = enrichedUsers.filter((p) => p.isOnline).length;
   const selected = otherUsers.find((p) => p.uid === selectedUid) || null;
@@ -313,7 +475,7 @@ export function MessagesManager({
       <div className="card">
         <h3>Kirim Pesan ke Pengguna Aktif</h3>
         <p className="muted" style=${{ fontSize: 13, marginTop: 0 }}>
-          ${onlineCount} sedang online • ${otherUsers.length} akun aktif tercatat di sekolah ini. Pesan akan masuk langsung ke Kotak Pesan penerima di Android & Web.
+          ${onlineCount} sedang online • ${otherUsers.length} akun aktif tercatat di sekolah ini. Pesan akan masuk langsung ke Kotak Pesan penerima di Android & Web, dan penerima dapat membalas.
         </p>
 
         <div className="chip-row" style=${{ marginBottom: 10 }}>
@@ -391,21 +553,47 @@ export function MessagesManager({
       </div>
 
       <div className="card">
-        <div style=${{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-          <h3 style=${{ margin: 0 }}>Riwayat Pesan Terkirim</h3>
-          <span className="muted" style=${{ fontSize: 13 }}>${messages.length} pesan</span>
+        <div style=${{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 10 }}>
+          <h3 style=${{ margin: 0 }}>Riwayat & Balasan Pesan</h3>
+          <span className="muted" style=${{ fontSize: 13, fontWeight: unreadIncomingCount > 0 ? 700 : 400, color: unreadIncomingCount > 0 ? "var(--primary)" : undefined }}>
+            ${unreadIncomingCount > 0 ? `${unreadIncomingCount} balasan baru` : `${displayedMessages.length} pesan`}
+          </span>
         </div>
-        ${!messages.length && html`<p className="muted">Belum ada pesan terkirim. Pesan yang dikirim akan tampil di Kotak Pesan penerima secara real-time.</p>`}
+
+        <div className="chip-row" style=${{ marginBottom: 12 }}>
+          ${[
+            ["ALL", `Semua (${messages.length})`],
+            ["INCOMING", unreadIncomingCount > 0 ? `Masuk (Balasan) (${incomingMessages.length} • ${unreadIncomingCount} baru)` : `Masuk (Balasan) (${incomingMessages.length})`],
+            ["SENT", `Terkirim (${sentMessages.length})`]
+          ].map(([id, label]) => html`
+            <button key=${id} type="button" className=${`chip ${historyFilter === id ? "active" : ""}`} onClick=${() => setHistoryFilter(id)}>${label}</button>
+          `)}
+        </div>
+
+        ${!displayedMessages.length && html`
+          <p className="muted">
+            ${historyFilter === "INCOMING"
+              ? "Belum ada balasan masuk dari guru, petugas kelas, atau siswa."
+              : "Belum ada pesan. Pesan yang Anda kirim dan balasan pengguna akan tampil di sini secara real-time."}
+          </p>
+        `}
         <div style=${{ display: "flex", flexDirection: "column", gap: 10 }}>
-          ${messages.map((m) => {
+          ${displayedMessages.map((m) => {
+            const isIncoming = m.senderUid !== currentUid;
+            const isUnreadIncoming = isIncoming && !isMessageReadBy(m, currentUid);
             const readCount = Array.isArray(m.readByUids) ? m.readByUids.length : 0;
             const timeMs = toMillisSafe(m.createdAt || m.updatedAt);
             const isBroadcast = m.recipientUid === "ALL";
+            const sCls = formatClassList(m.senderClass);
             return html`
-              <div key=${m.id} className=${`msg-item ${m.priority === "PENTING" ? "important" : ""}`}>
+              <div key=${m.id} className=${`msg-item ${isUnreadIncoming ? "unread incoming-unread" : ""} ${m.priority === "PENTING" ? "important" : ""}`}>
                 <div className="msg-head">
-                  <strong className="msg-title">${m.title}</strong>
-                  <div style=${{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <div style=${{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flex: 1 }}>
+                    ${isUnreadIncoming && html`<span className=${`msg-dot ${m.priority === "PENTING" ? "important" : ""}`}></span>`}
+                    <strong className="msg-title">${m.title}</strong>
+                  </div>
+                  <div style=${{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                    ${isIncoming && html`<span className="msg-sent-chip">${isUnreadIncoming ? "Masuk Baru" : "Balasan"}</span>`}
                     ${m.priority === "PENTING" && html`<span className="msg-priority-chip">PENTING</span>`}
                     <button
                       type="button"
@@ -416,12 +604,41 @@ export function MessagesManager({
                     >Hapus</button>
                   </div>
                 </div>
+                ${m.replyToMessageId && m.replyToTitle && html`
+                  <div className="msg-reply-tag">
+                    <${NavIcon} name="reply" size=${12} />
+                    <span>Membalas: ${m.replyToTitle}</span>
+                  </div>
+                `}
                 <div className="msg-meta">
-                  Untuk: ${isBroadcast ? "Semua Pengguna" : `${m.recipientName}${m.recipientClass ? ` (${formatClassList(m.recipientClass)})` : ""}`}${timeMs ? ` • ${formatRelativeTimeId(timeMs, nowMs)}` : ""}
+                  ${isIncoming
+                    ? `Dari: ${m.senderName || "Pengguna"} (${m.senderRole || "Pengguna"})${sCls ? ` • ${sCls}` : ""}`
+                    : `Untuk: ${isBroadcast ? "Semua Pengguna" : `${m.recipientName}${m.recipientClass ? ` (${formatClassList(m.recipientClass)})` : ""}`}`}${timeMs ? ` • ${formatRelativeTimeId(timeMs, nowMs)}` : ""}
                 </div>
                 <div className="msg-body expanded">${m.body}</div>
-                <div className=${`msg-read-status ${readCount > 0 ? "read" : ""}`}>
-                  ${readCount === 0 ? "Belum dibaca" : isBroadcast ? `✓✓ Dibaca oleh ${readCount} pengguna` : "✓✓ Sudah dibaca"}
+                <div className="msg-actions-bar">
+                  ${!isIncoming ? html`
+                    <div className=${`msg-read-status ${readCount > 0 ? "read" : ""}`} style=${{ marginTop: 0 }}>
+                      ${readCount === 0 ? "Belum dibaca" : isBroadcast ? `✓✓ Dibaca oleh ${readCount} pengguna` : "✓✓ Sudah dibaca"}
+                    </div>
+                  ` : html`
+                    <div className="btn-row">
+                      ${isUnreadIncoming && html`
+                        <button type="button" className="btn outline sm" onClick=${() => onMarkRead?.(m)}>Tandai Dibaca</button>
+                      `}
+                      <button
+                        type="button"
+                        className="btn soft sm"
+                        onClick=${() => {
+                          if (isUnreadIncoming) onMarkRead?.(m);
+                          onReplyMessage?.(m);
+                        }}
+                      >
+                        <${NavIcon} name="reply" size=${14} />
+                        <span>Balas</span>
+                      </button>
+                    </div>
+                  `}
                 </div>
               </div>
             `;

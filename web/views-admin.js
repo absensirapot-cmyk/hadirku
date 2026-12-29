@@ -68,6 +68,8 @@ export function AdminView({
   messages = [],
   currentUid = "",
   onSendMessage,
+  onReplyMessage,
+  onMarkReadMessage,
   onDeleteMessage
 }) {
   const [tab, setTab] = useState("school");
@@ -802,6 +804,8 @@ export function AdminView({
           currentUid=${currentUid}
           busy=${busy}
           onSendMessage=${onSendMessage}
+          onReplyMessage=${onReplyMessage}
+          onMarkRead=${onMarkReadMessage}
           onDeleteMessage=${onDeleteMessage}
           onNotify=${onNotify}
         />

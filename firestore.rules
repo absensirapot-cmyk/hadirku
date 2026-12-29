@@ -135,17 +135,34 @@ service cloud.firestore {
              data.senderUid is string && isValidId(data.senderUid) &&
              data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
              data.senderRole is string && data.senderRole.size() >= 1 && data.senderRole.size() <= 40 &&
+             (!('senderClass' in data) || (data.senderClass is string && data.senderClass.size() <= 240)) &&
              data.recipientUid is string &&
              (data.recipientUid == 'ALL' || isValidId(data.recipientUid)) &&
              data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 80 &&
              (!('recipientTitle' in data) || (data.recipientTitle is string && data.recipientTitle.size() <= 40)) &&
              (!('recipientClass' in data) || (data.recipientClass is string && data.recipientClass.size() <= 240)) &&
+             (!('replyToMessageId' in data) || (data.replyToMessageId is string && isValidId(data.replyToMessageId))) &&
+             (!('replyToTitle' in data) || (data.replyToTitle is string && data.replyToTitle.size() <= 100)) &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
              data.body is string && data.body.size() >= 1 && data.body.size() <= 1500 &&
              data.priority is string && data.priority in ['NORMAL', 'PENTING'] &&
              data.readByUids is list && data.readByUids.size() <= 300 &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
+    }
+
+    function canReplyToMessage(userId, data) {
+      return (isSchoolStaffOrMember(userId) || isActiveStudentMember(userId)) &&
+             data.recipientUid != 'ALL' &&
+             data.recipientUid != request.auth.uid &&
+             'replyToMessageId' in data &&
+             isValidId(data.replyToMessageId) &&
+             exists(/databases/$(database)/documents/users/$(userId)/messages/$(data.replyToMessageId)) &&
+             (
+               get(/databases/$(database)/documents/users/$(userId)/messages/$(data.replyToMessageId)).data.recipientUid == request.auth.uid ||
+               get(/databases/$(database)/documents/users/$(userId)/messages/$(data.replyToMessageId)).data.recipientUid == 'ALL'
+             ) &&
+             data.recipientUid == get(/databases/$(database)/documents/users/$(userId)/messages/$(data.replyToMessageId)).data.senderUid;
     }
 
     function isValidLogoUrl(url) {
@@ -864,23 +881,31 @@ service cloud.firestore {
       allow delete: if isOwner(memberUid) || isSchoolAdmin(userId);
     }
 
-    // School messages (Admin -> active user accounts / broadcast)
+    // School messages (Admin <-> active user accounts / broadcast & replies)
     match /users/{userId}/messages/{messageId} {
       allow get: if isValidId(messageId) && (
                     isSchoolAdmin(userId) ||
                     (
                       (isSchoolStaffOrMember(userId) || isActiveStudentMember(userId)) &&
-                      (existing().recipientUid == request.auth.uid || existing().recipientUid == 'ALL')
+                      (
+                        existing().recipientUid == request.auth.uid ||
+                        existing().recipientUid == 'ALL' ||
+                        existing().senderUid == request.auth.uid
+                      )
                     )
                   );
       allow list: if isSchoolAdmin(userId) ||
                      (
                        (isSchoolStaffOrMember(userId) || isActiveStudentMember(userId)) &&
-                       (existing().recipientUid == request.auth.uid || existing().recipientUid == 'ALL')
+                       (
+                         existing().recipientUid == request.auth.uid ||
+                         existing().recipientUid == 'ALL' ||
+                         existing().senderUid == request.auth.uid
+                       )
                      );
 
       allow create: if isValidId(messageId) &&
-                       isSchoolAdmin(userId) &&
+                       (isSchoolAdmin(userId) || canReplyToMessage(userId, incoming())) &&
                        isValidSchoolMessage(incoming(), userId) &&
                        incoming().senderUid == request.auth.uid &&
                        incoming().readByUids.size() == 0 &&
@@ -891,8 +916,9 @@ service cloud.firestore {
                          'createdAt', 'updatedAt'
                        ]) &&
                        incoming().keys().hasOnly([
-                         'ownerId', 'senderUid', 'senderName', 'senderRole',
+                         'ownerId', 'senderUid', 'senderName', 'senderRole', 'senderClass',
                          'recipientUid', 'recipientName', 'recipientTitle', 'recipientClass',
+                         'replyToMessageId', 'replyToTitle',
                          'title', 'body', 'priority', 'readByUids',
                          'createdAt', 'updatedAt'
                        ]);

@@ -62,6 +62,8 @@ export function NavIcon({ name, active = false, size = 22 }) {
       return html`<svg ...${props}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>`;
     case "send":
       return html`<svg ...${props}><path d="M22 2 11 13" /><path d="M22 2 15 22l-4-9-9-4Z" /></svg>`;
+    case "reply":
+      return html`<svg ...${props}><polyline points="9 17 4 12 9 7" /><path d="M20 18v-2a4 4 0 0 0-4-4H4" /></svg>`;
     default:
       return html`<svg ...${props}><circle cx="12" cy="12" r="9" /></svg>`;
   }

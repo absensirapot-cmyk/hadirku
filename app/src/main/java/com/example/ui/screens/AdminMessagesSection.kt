@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -65,6 +66,12 @@ private enum class RecipientFilter(val label: String) {
     STUDENT("Siswa")
 }
 
+private enum class HistoryFilter(val label: String) {
+    ALL("Semua"),
+    INCOMING("Masuk (Balasan)"),
+    SENT("Terkirim")
+}
+
 @Composable
 fun AdminMessagesSection(
     presences: List<UserPresence>,
@@ -81,6 +88,8 @@ fun AdminMessagesSection(
         priority: MessagePriority,
         onDone: () -> Unit
     ) -> Unit,
+    onReplyMessage: (SchoolMessage) -> Unit = {},
+    onMarkRead: (SchoolMessage) -> Unit = {},
     onDeleteMessage: (SchoolMessage) -> Unit,
     onNotify: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -88,11 +97,29 @@ fun AdminMessagesSection(
     val cs = MaterialTheme.colorScheme
     val nowMs = System.currentTimeMillis()
     var recipientFilter by remember { mutableStateOf(RecipientFilter.ALL) }
+    var historyFilter by remember { mutableStateOf(HistoryFilter.ALL) }
     var selectedUid by remember { mutableStateOf(SchoolMessage.BROADCAST_UID) }
     var priority by remember { mutableStateOf(MessagePriority.NORMAL) }
     var title by remember { mutableStateOf("") }
     var body by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<SchoolMessage?>(null) }
+
+    val incomingMessages = remember(messages, currentUid) {
+        messages.filter { it.senderUid != currentUid }
+    }
+    val sentMessages = remember(messages, currentUid) {
+        messages.filter { it.senderUid == currentUid }
+    }
+    val unreadIncomingCount = remember(incomingMessages, currentUid) {
+        incomingMessages.count { !it.isReadBy(currentUid) }
+    }
+    val displayedMessages = remember(messages, incomingMessages, sentMessages, historyFilter) {
+        when (historyFilter) {
+            HistoryFilter.ALL -> messages
+            HistoryFilter.INCOMING -> incomingMessages
+            HistoryFilter.SENT -> sentMessages
+        }
+    }
 
     val otherUsers = remember(presences, currentUid) {
         presences.filter { it.uid != currentUid }
@@ -343,27 +370,49 @@ fun AdminMessagesSection(
             }
         }
 
-        // Sent History Header
+        // Message History Header & Filter
         item {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "Riwayat Pesan Terkirim",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "${messages.size} pesan",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = cs.onSurfaceVariant
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Riwayat & Balasan Pesan",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (unreadIncomingCount > 0) "$unreadIncomingCount balasan baru" else "${displayedMessages.size} pesan",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (unreadIncomingCount > 0) cs.primary else cs.onSurfaceVariant,
+                        fontWeight = if (unreadIncomingCount > 0) FontWeight.Bold else FontWeight.Normal
+                    )
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(HistoryFilter.entries) { f ->
+                        val count = when (f) {
+                            HistoryFilter.ALL -> messages.size
+                            HistoryFilter.INCOMING -> incomingMessages.size
+                            HistoryFilter.SENT -> sentMessages.size
+                        }
+                        val labelText = if (f == HistoryFilter.INCOMING && unreadIncomingCount > 0) {
+                            "${f.label} ($count • $unreadIncomingCount baru)"
+                        } else {
+                            "${f.label} ($count)"
+                        }
+                        FilterChip(
+                            selected = historyFilter == f,
+                            onClick = { historyFilter = f },
+                            label = { Text(labelText, maxLines = 1, softWrap = false) }
+                        )
+                    }
+                }
             }
         }
 
-        if (messages.isEmpty()) {
+        if (displayedMessages.isEmpty()) {
             item {
                 Card(
                     shape = MaterialTheme.shapes.large,
@@ -383,9 +432,12 @@ fun AdminMessagesSection(
                             tint = cs.outline,
                             modifier = Modifier.size(34.dp)
                         )
-                        Text("Belum ada pesan terkirim", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            text = "Pesan yang Anda kirim akan langsung masuk ke Kotak Pesan penerima di Android & Web.",
+                            text = if (historyFilter == HistoryFilter.INCOMING) "Belum ada balasan masuk" else "Belum ada pesan",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = "Pesan yang Anda kirim dan balasan dari guru, petugas, atau siswa akan tampil di sini.",
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant
                         )
@@ -393,14 +445,22 @@ fun AdminMessagesSection(
                 }
             }
         } else {
-            items(messages, key = { it.id }) { msg ->
+            items(displayedMessages, key = { it.id }) { msg ->
+                val isIncoming = msg.senderUid != currentUid
+                val isUnreadIncoming = isIncoming && !msg.isReadBy(currentUid)
                 val isImportant = msg.parsedPriority == MessagePriority.PENTING
                 val timeMs = (msg.createdAt ?: msg.updatedAt)?.toDate()?.time ?: 0L
                 val readCount = msg.readByUids.size
 
                 Card(
                     shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = cs.surface),
+                    colors = CardDefaults.cardColors(
+                        containerColor = when {
+                            isUnreadIncoming && isImportant -> cs.errorContainer.copy(alpha = 0.25f)
+                            isUnreadIncoming -> cs.primaryContainer.copy(alpha = 0.28f)
+                            else -> cs.surface
+                        }
+                    ),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -413,6 +473,14 @@ fun AdminMessagesSection(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
+                            if (isUnreadIncoming) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isImportant) cs.error else cs.primary)
+                                )
+                            }
                             Text(
                                 text = msg.title,
                                 style = MaterialTheme.typography.titleSmall,
@@ -421,6 +489,20 @@ fun AdminMessagesSection(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
+                            if (isIncoming) {
+                                Surface(
+                                    color = cs.secondaryContainer,
+                                    shape = RoundedCornerShape(50)
+                                ) {
+                                    Text(
+                                        text = if (isUnreadIncoming) "Masuk Baru" else "Balasan",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = cs.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                             if (isImportant) {
                                 Surface(
                                     color = cs.errorContainer,
@@ -457,12 +539,45 @@ fun AdminMessagesSection(
                             }
                         }
 
+                        if (msg.isReply && !msg.replyToTitle.isNullOrBlank()) {
+                            Surface(
+                                color = cs.surfaceContainerHigh,
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.Reply,
+                                        contentDescription = null,
+                                        tint = cs.primary,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = "Membalas: ${msg.replyToTitle}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = cs.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
                         Text(
                             text = buildString {
-                                append("Untuk: ")
-                                append(if (msg.isBroadcast) "Semua Pengguna" else msg.recipientName)
-                                val cls = QrAndGeoUtils.formatClassList(msg.recipientClass)
-                                if (!msg.isBroadcast && cls.isNotBlank()) append(" ($cls)")
+                                if (isIncoming) {
+                                    append("Dari: ${msg.senderName} (${msg.senderRole})")
+                                    val sCls = QrAndGeoUtils.formatClassList(msg.senderClass)
+                                    if (sCls.isNotBlank()) append(" • $sCls")
+                                } else {
+                                    append("Untuk: ")
+                                    append(if (msg.isBroadcast) "Semua Pengguna" else msg.recipientName)
+                                    val cls = QrAndGeoUtils.formatClassList(msg.recipientClass)
+                                    if (!msg.isBroadcast && cls.isNotBlank()) append(" ($cls)")
+                                }
                                 if (timeMs > 0L) append(" • ${QrAndGeoUtils.formatRelativeTimeId(timeMs, nowMs)}")
                             },
                             style = MaterialTheme.typography.labelSmall,
@@ -479,23 +594,62 @@ fun AdminMessagesSection(
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DoneAll,
-                                contentDescription = null,
-                                tint = if (readCount > 0) Color(0xFF15803D) else cs.outline,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = when {
-                                    readCount == 0 -> "Belum dibaca"
-                                    msg.isBroadcast -> "Dibaca oleh $readCount pengguna"
-                                    else -> "Sudah dibaca"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (readCount > 0) Color(0xFF15803D) else cs.onSurfaceVariant
-                            )
+                            if (!isIncoming) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DoneAll,
+                                        contentDescription = null,
+                                        tint = if (readCount > 0) Color(0xFF15803D) else cs.outline,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = when {
+                                            readCount == 0 -> "Belum dibaca"
+                                            msg.isBroadcast -> "Dibaca oleh $readCount pengguna"
+                                            else -> "Sudah dibaca"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (readCount > 0) Color(0xFF15803D) else cs.onSurfaceVariant
+                                    )
+                                }
+                            } else {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (isUnreadIncoming) {
+                                        TextButton(
+                                            onClick = { onMarkRead(msg) },
+                                            modifier = Modifier.height(48.dp)
+                                        ) {
+                                            Text("Tandai Dibaca")
+                                        }
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            if (isUnreadIncoming) onMarkRead(msg)
+                                            onReplyMessage(msg)
+                                        },
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("admin_msg_reply_${msg.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.Reply,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Balas")
+                                    }
+                                }
+                            }
                         }
                     }
                 }

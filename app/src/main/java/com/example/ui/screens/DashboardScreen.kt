@@ -191,7 +191,11 @@ fun DashboardScreen(
                     )
                 }
                 val unreadInboxCount = remember(messages, currentUid) {
-                    messages.count { (it.isBroadcast || it.recipientUid == currentUid) && !it.isReadBy(currentUid) }
+                    messages.count {
+                        (it.isBroadcast || it.recipientUid == currentUid) &&
+                            it.senderUid != currentUid &&
+                            !it.isReadBy(currentUid)
+                    }
                 }
                 IconButton(
                     onClick = onOpenInbox,

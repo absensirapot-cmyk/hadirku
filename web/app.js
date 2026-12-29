@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "https://esm.sh/reac
 import { createRoot } from "https://esm.sh/react-dom@18.3.1/client";
 import { JoinSchoolModal, NavIcon, QrCardModal, SchoolLogo, html } from "./components.js";
 import { OnlinePresenceModal } from "./components-presence.js";
-import { ComposeMessageModal, InboxModal } from "./views-messages.js";
+import { ComposeMessageModal, InboxModal, ReplyMessageModal } from "./views-messages.js";
 import {
   DEFAULT_META,
   DEFAULT_SETTINGS,
@@ -37,6 +37,7 @@ import {
   markPresenceOffline,
   recordAttendance,
   regenerateSchoolCode,
+  replyToSchoolMessage,
   resetStudentAccountLink,
   saveConfigLocally,
   saveLoginBrandingCache,
@@ -109,6 +110,7 @@ function App() {
   const [showPresence, setShowPresence] = useState(false);
   const [showInbox, setShowInbox] = useState(false);
   const [composeState, setComposeState] = useState({ open: false, target: null });
+  const [replyTarget, setReplyTarget] = useState(null);
   const [welcomeDismissed, setWelcomeDismissed] = useState(false);
   const [qrStudent, setQrStudent] = useState(null);
   const [examCardTarget, setExamCardTarget] = useState(null);
@@ -549,6 +551,7 @@ function App() {
   const activeTab = navItems.some((n) => n.id === tab) ? tab : "home";
   const unreadInboxCount = messages.filter(
     (m) =>
+      m.senderUid !== user.uid &&
       (m?.recipientUid === "ALL" || m?.recipientUid === user.uid) &&
       !(Array.isArray(m.readByUids) && m.readByUids.includes(user.uid))
   ).length;
@@ -825,6 +828,11 @@ function App() {
                     await sendSchoolMessage(ws, user, payload);
                     if (onDone) onDone();
                   }, payload.recipientUid === "ALL" ? "Pesan siaran terkirim ke semua pengguna." : `Pesan terkirim ke ${payload.recipientName}.`)}
+                  onReplyMessage=${(m) => {
+                    markMessageRead(ws, user, m.id);
+                    setReplyTarget(m);
+                  }}
+                  onMarkReadMessage=${(m) => markMessageRead(ws, user, m.id)}
                   onDeleteMessage=${(m) => runBusy(() => deleteSchoolMessage(ws, m.id), "Pesan dihapus.")}
                 />
               `
@@ -1034,7 +1042,23 @@ function App() {
             setShowInbox(false);
             setComposeState({ open: true, target: null });
           }}
+          onReplyMessage=${(m) => {
+            markMessageRead(ws, user, m.id);
+            setReplyTarget(m);
+          }}
           onClose=${() => setShowInbox(false)}
+        />
+      `}
+
+      ${replyTarget && html`
+        <${ReplyMessageModal}
+          parent=${replyTarget}
+          busy=${busy}
+          onSend=${(payload, onDone) => runBusy(async () => {
+            await replyToSchoolMessage(ws, user, replyTarget, payload, ownStudent);
+            if (onDone) onDone();
+          }, `Balasan terkirim ke ${replyTarget.senderName || "pengirim"}.`)}
+          onClose=${() => setReplyTarget(null)}
         />
       `}
 

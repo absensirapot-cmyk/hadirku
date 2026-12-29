@@ -382,20 +382,41 @@ export function subscribeWorkspace(ws, handlers) {
     }
     if (handlers.onMessages && authInstance?.currentUser?.uid) {
       const uid = authInstance.currentUser.uid;
-      const mq = query(
-        collection(dbInstance, "users", ws.ownerId, "messages"),
-        where("recipientUid", "in", [uid, "ALL"])
+      const colRef = collection(dbInstance, "users", ws.ownerId, "messages");
+      let receivedDocs = [];
+      let sentDocs = [];
+      const emitMerged = () => {
+        const byId = new Map();
+        [...receivedDocs, ...sentDocs].forEach((d) => byId.set(d.id, d));
+        const merged = Array.from(byId.values()).sort(
+          (a, b) => (b.createdAt?.toMillis?.() || b.updatedAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || a.updatedAt?.toMillis?.() || 0)
+        );
+        handlers.onMessages(merged);
+      };
+      unsubs.push(
+        onSnapshot(
+          query(colRef, where("recipientUid", "in", [uid, "ALL"])),
+          (snap) => {
+            receivedDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+            emitMerged();
+          },
+          () => {
+            receivedDocs = [];
+            emitMerged();
+          }
+        )
       );
       unsubs.push(
         onSnapshot(
-          mq,
-          (snap) =>
-            handlers.onMessages(
-              snap.docs
-                .map((d) => ({ id: d.id, ...d.data() }))
-                .sort((a, b) => (b.createdAt?.toMillis?.() || b.updatedAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || a.updatedAt?.toMillis?.() || 0))
-            ),
-          () => handlers.onMessages([])
+          query(colRef, where("senderUid", "==", uid)),
+          (snap) => {
+            sentDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+            emitMerged();
+          },
+          () => {
+            sentDocs = [];
+            emitMerged();
+          }
         )
       );
     }
@@ -490,24 +511,58 @@ export function subscribeWorkspace(ws, handlers) {
   }
   if (handlers.onMessages && authInstance?.currentUser?.uid) {
     const uid = authInstance.currentUser.uid;
-    const msgRef = ws.canManageSchool
-      ? collection(dbInstance, "users", ws.ownerId, "messages")
-      : query(
-          collection(dbInstance, "users", ws.ownerId, "messages"),
-          where("recipientUid", "in", [uid, "ALL"])
+    const colRef = collection(dbInstance, "users", ws.ownerId, "messages");
+    if (ws.canManageSchool) {
+      unsubs.push(
+        onSnapshot(
+          colRef,
+          (snap) =>
+            handlers.onMessages(
+              snap.docs
+                .map((d) => ({ id: d.id, ...d.data() }))
+                .sort((a, b) => (b.createdAt?.toMillis?.() || b.updatedAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || a.updatedAt?.toMillis?.() || 0))
+            ),
+          () => handlers.onMessages([])
+        )
+      );
+    } else {
+      let receivedDocs = [];
+      let sentDocs = [];
+      const emitMerged = () => {
+        const byId = new Map();
+        [...receivedDocs, ...sentDocs].forEach((d) => byId.set(d.id, d));
+        const merged = Array.from(byId.values()).sort(
+          (a, b) => (b.createdAt?.toMillis?.() || b.updatedAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || a.updatedAt?.toMillis?.() || 0)
         );
-    unsubs.push(
-      onSnapshot(
-        msgRef,
-        (snap) =>
-          handlers.onMessages(
-            snap.docs
-              .map((d) => ({ id: d.id, ...d.data() }))
-              .sort((a, b) => (b.createdAt?.toMillis?.() || b.updatedAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || a.updatedAt?.toMillis?.() || 0))
-          ),
-        () => handlers.onMessages([])
-      )
-    );
+        handlers.onMessages(merged);
+      };
+      unsubs.push(
+        onSnapshot(
+          query(colRef, where("recipientUid", "in", [uid, "ALL"])),
+          (snap) => {
+            receivedDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+            emitMerged();
+          },
+          () => {
+            receivedDocs = [];
+            emitMerged();
+          }
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          query(colRef, where("senderUid", "==", uid)),
+          (snap) => {
+            sentDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+            emitMerged();
+          },
+          () => {
+            sentDocs = [];
+            emitMerged();
+          }
+        )
+      );
+    }
   }
 
   return () => unsubs.forEach((fn) => { try { fn(); } catch {} });
@@ -1810,8 +1865,10 @@ export async function sendSchoolMessage(ws, user, input) {
   if (!dbInstance || !ws?.ownerId || !user?.uid) {
     throw new Error("Sesi pengguna belum siap.");
   }
-  if (!ws.canManageSchool) {
-    throw new Error("Hanya Admin sekolah yang dapat mengirim pesan.");
+  const replyToMessageId = String(input.replyToMessageId || "").trim().slice(0, 128);
+  const isReply = Boolean(replyToMessageId);
+  if (!ws.canManageSchool && !isReply) {
+    throw new Error("Hanya Admin sekolah yang dapat mengirim pesan baru.");
   }
   const title = String(input.title || "").trim().slice(0, 100);
   const body = String(input.body || "").trim().slice(0, 1500);
@@ -1819,10 +1876,14 @@ export async function sendSchoolMessage(ws, user, input) {
   if (!body) throw new Error("Isi pesan tidak boleh kosong.");
   const recipientUid = String(input.recipientUid || "ALL").trim().slice(0, 128) || "ALL";
   const isBroadcast = recipientUid === "ALL";
+  if (!ws.canManageSchool && (isBroadcast || recipientUid === user.uid)) {
+    throw new Error("Balasan hanya dapat dikirim ke pengirim pesan.");
+  }
   const recipientName = (isBroadcast ? "Semua Pengguna" : String(input.recipientName || "Pengguna").trim()).slice(0, 80);
   const priority = input.priority === "PENTING" ? "PENTING" : "NORMAL";
-  const senderName = (String(ws.officerName || user.displayName || (user.email || "").split("@")[0] || "Admin").trim() || "Admin").slice(0, 80);
-  const senderRole = String(TITLE_LABELS[ws.title] || "Admin").slice(0, 40);
+  const fallbackRole = ws.isStudentPortal ? "Siswa" : (TITLE_LABELS[ws.title] || "Pengguna");
+  const senderName = (String(input.senderName || ws.officerName || user.displayName || (user.email || "").split("@")[0] || "Pengguna").trim() || "Pengguna").slice(0, 80);
+  const senderRole = String(input.senderRole || fallbackRole).trim().slice(0, 40) || "Pengguna";
 
   const payload = {
     ownerId: ws.ownerId,
@@ -1838,14 +1899,55 @@ export async function sendSchoolMessage(ws, user, input) {
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp()
   };
+  const senderClass = normalizeClassList(input.senderClass || "").slice(0, 240);
   const recTitle = isBroadcast ? "ALL" : String(input.recipientTitle || "").trim().slice(0, 40);
-  const recClass = isBroadcast ? "" : normalizeClassList(input.recipientClass || "");
+  const recClass = isBroadcast ? "" : normalizeClassList(input.recipientClass || "").slice(0, 240);
+  const replyToTitle = String(input.replyToTitle || "").trim().slice(0, 100);
+  if (senderClass) payload.senderClass = senderClass;
   if (recTitle) payload.recipientTitle = recTitle;
   if (recClass) payload.recipientClass = recClass;
+  if (replyToMessageId) payload.replyToMessageId = replyToMessageId;
+  if (replyToTitle) payload.replyToTitle = replyToTitle;
 
   const ref = doc(collection(dbInstance, "users", ws.ownerId, "messages"));
   await setDoc(ref, payload);
   return ref.id;
+}
+
+export async function replyToSchoolMessage(ws, user, parent, input, ownStudent = null) {
+  if (!parent?.id || !parent?.senderUid) {
+    throw new Error("Pesan asal tidak valid untuk dibalas.");
+  }
+  if (parent.senderUid === user?.uid) {
+    throw new Error("Tidak dapat membalas pesan sendiri.");
+  }
+  const rawTitle = String(parent.title || "Pesan").trim() || "Pesan";
+  const replyTitle = (/^re:/i.test(rawTitle) ? rawTitle : `Re: ${rawTitle}`).slice(0, 100);
+  const isStudent = Boolean(ws?.isStudentPortal || ws?.role === "STUDENT");
+  const senderName = isStudent
+    ? (ownStudent?.name || user?.displayName || "Siswa")
+    : (ws?.officerName || user?.displayName || "Pengguna");
+  const senderRole = isStudent ? "Siswa" : (TITLE_LABELS[ws?.title] || "Pengguna");
+  const senderClass = isStudent ? (ownStudent?.className || "") : (ws?.assignedClass || "");
+
+  const id = await sendSchoolMessage(ws, user, {
+    senderName,
+    senderRole,
+    senderClass,
+    recipientUid: parent.senderUid,
+    recipientName: parent.senderName || "Pengguna",
+    recipientTitle: parent.senderRole || "",
+    recipientClass: parent.senderClass || "",
+    replyToMessageId: parent.id,
+    replyToTitle: rawTitle.slice(0, 100),
+    title: replyTitle,
+    body: input.body,
+    priority: input.priority || "NORMAL"
+  });
+  if (!(Array.isArray(parent.readByUids) && parent.readByUids.includes(user.uid))) {
+    await markMessageRead(ws, user, parent.id);
+  }
+  return id;
 }
 
 export async function markMessageRead(ws, user, messageId) {
@@ -1863,7 +1965,11 @@ export async function markMessageRead(ws, user, messageId) {
 export async function markAllMessagesRead(ws, user, messages = []) {
   if (!dbInstance || !ws?.ownerId || !user?.uid) return 0;
   const unread = messages.filter(
-    (m) => m?.id && (m.recipientUid === "ALL" || m.recipientUid === user.uid) && !(Array.isArray(m.readByUids) && m.readByUids.includes(user.uid))
+    (m) =>
+      m?.id &&
+      m.senderUid !== user.uid &&
+      (m.recipientUid === "ALL" || m.recipientUid === user.uid) &&
+      !(Array.isArray(m.readByUids) && m.readByUids.includes(user.uid))
   );
   if (!unread.length) return 0;
   let updated = 0;

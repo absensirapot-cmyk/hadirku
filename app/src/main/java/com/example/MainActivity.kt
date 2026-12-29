@@ -92,10 +92,12 @@ import com.example.ui.screens.StudentHomeTab
 import com.example.ui.screens.StudentProfileTab
 import com.example.ui.screens.StudentQrTab
 import com.example.ui.screens.WalasScreen
+import com.example.data.SchoolMessage
 import com.example.data.UserPresence
 import com.example.ui.components.ComposeMessageDialog
 import com.example.ui.components.InboxDialog
 import com.example.ui.components.OnlinePresenceDialog
+import com.example.ui.components.ReplyMessageDialog
 import com.example.ui.theme.HadirKuTheme
 import com.example.util.LocationHelper
 import com.example.util.QrAndGeoUtils
@@ -222,6 +224,7 @@ private fun AuthenticatedShell(
     var showInboxDialog by remember { mutableStateOf(false) }
     var showComposeDialog by remember { mutableStateOf(false) }
     var composeTarget by remember { mutableStateOf<UserPresence?>(null) }
+    var replyTarget by remember { mutableStateOf<SchoolMessage?>(null) }
     var welcomeDismissed by remember { mutableStateOf(false) }
     var greetingToastShownKey by remember { mutableStateOf("") }
     var lastPresenceKey by remember { mutableStateOf("") }
@@ -862,6 +865,11 @@ private fun AuthenticatedShell(
                                                 onDone = onDone
                                             )
                                         },
+                                        onReplyMessage = { msg ->
+                                            viewModel.markMessageRead(msg)
+                                            replyTarget = msg
+                                        },
+                                        onMarkReadMessage = viewModel::markMessageRead,
                                         onDeleteMessage = viewModel::deleteSchoolMessage
                                     )
                                 } else {
@@ -996,7 +1004,27 @@ private fun AuthenticatedShell(
                     composeTarget = null
                     showComposeDialog = true
                 },
+                onReplyMessage = { msg ->
+                    viewModel.markMessageRead(msg)
+                    replyTarget = msg
+                },
                 onDismiss = { showInboxDialog = false }
+            )
+        }
+
+        replyTarget?.let { parentMsg ->
+            ReplyMessageDialog(
+                parent = parentMsg,
+                isBusy = isBusy,
+                onSendReply = { body, priority, onDone ->
+                    viewModel.replyToMessage(
+                        parent = parentMsg,
+                        body = body,
+                        priority = priority,
+                        onDone = onDone
+                    )
+                },
+                onDismiss = { replyTarget = null }
             )
         }
 

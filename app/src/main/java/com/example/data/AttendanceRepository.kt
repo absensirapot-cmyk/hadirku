@@ -15,6 +15,7 @@ import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -2788,23 +2789,23 @@ class AttendanceRepository(
     ): Flow<List<SchoolMessage>> = flow {
         require(ownerId.isNotBlank() && currentUid.isNotBlank()) { "ID pengguna tidak boleh kosong" }
         val col = messagesCollection(ownerId)
-        val query = if (isAdmin) {
-            col
-        } else {
-            col.whereIn("recipientUid", listOf(currentUid, SchoolMessage.BROADCAST_UID))
+        val mapper: (List<DocumentSnapshot>) -> List<SchoolMessage> = { docs ->
+            docs.associateBy { it.id }.values.mapNotNull { doc ->
+                doc.toObject(
+                    SchoolMessage::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )?.copy(id = doc.id)
+            }.sortedByDescending {
+                (it.createdAt ?: it.updatedAt)?.toDate()?.time ?: 0L
+            }
         }
-        emitAll(
-            query.snapshots()
-                .map { snapshot ->
-                    snapshot.documents.mapNotNull { doc ->
-                        doc.toObject(
-                            SchoolMessage::class.java,
-                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                        )?.copy(id = doc.id)
-                    }.sortedByDescending {
-                        (it.createdAt ?: it.updatedAt)?.toDate()?.time ?: 0L
-                    }
-                }
+        val sourceFlow = if (isAdmin) {
+            col.snapshots().map { mapper(it.documents) }
+        } else {
+            val receivedFlow = col
+                .whereIn("recipientUid", listOf(currentUid, SchoolMessage.BROADCAST_UID))
+                .snapshots()
+                .map { it.documents }
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
                         .filterIsInstance<FirebaseFirestoreException>()
@@ -2812,6 +2813,29 @@ class AttendanceRepository(
                     if (firestoreError == null && error is CancellationException) throw error
                     emit(emptyList())
                 }
+            val sentFlow = col
+                .whereEqualTo("senderUid", currentUid)
+                .snapshots()
+                .map { it.documents }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    emit(emptyList())
+                }
+            combine(receivedFlow, sentFlow) { received, sent ->
+                mapper(received + sent)
+            }
+        }
+        emitAll(
+            sourceFlow.catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                emit(emptyList())
+            }
         )
     }
 
@@ -2819,10 +2843,13 @@ class AttendanceRepository(
         ownerId: String,
         senderName: String,
         senderRole: String,
+        senderClass: String? = null,
         recipientUid: String,
         recipientName: String,
         recipientTitle: String? = null,
         recipientClass: String? = null,
+        replyToMessageId: String? = null,
+        replyToTitle: String? = null,
         title: String,
         body: String,
         priority: MessagePriority = MessagePriority.NORMAL
@@ -2836,6 +2863,12 @@ class AttendanceRepository(
                 cleanRecipientUid == SchoolMessage.BROADCAST_UID ||
                     cleanRecipientUid.matches(Regex("^[a-zA-Z0-9_\\-]{1,128}$"))
             ) { "Penerima tidak valid." }
+            val cleanReplyId = replyToMessageId?.trim()?.take(128)?.ifBlank { null }
+            if (cleanReplyId != null) {
+                require(cleanReplyId.matches(Regex("^[a-zA-Z0-9_\\-]{1,128}$"))) {
+                    "Referensi pesan balasan tidak valid."
+                }
+            }
             val cleanTitle = title.trim().take(100)
             val cleanBody = body.trim().take(1500)
             require(cleanTitle.isNotEmpty()) { "Judul pesan wajib diisi." }
@@ -2847,14 +2880,17 @@ class AttendanceRepository(
             val payload = mutableMapOf<String, Any?>(
                 "ownerId" to ownerId,
                 "senderUid" to senderUid,
-                "senderName" to senderName.trim().take(80).ifBlank { "Admin" },
-                "senderRole" to senderRole.trim().take(40).ifBlank { "ADMIN" },
+                "senderName" to senderName.trim().take(80).ifBlank { "Pengguna" },
+                "senderRole" to senderRole.trim().take(40).ifBlank { "USER" },
+                "senderClass" to QrAndGeoUtils.normalizeClassList(senderClass).take(240).ifBlank { null },
                 "recipientUid" to cleanRecipientUid,
                 "recipientName" to recipientName.trim().take(80).ifBlank {
                     if (cleanRecipientUid == SchoolMessage.BROADCAST_UID) "Semua Pengguna" else "Pengguna"
                 },
                 "recipientTitle" to recipientTitle?.trim()?.take(40)?.ifBlank { null },
                 "recipientClass" to QrAndGeoUtils.normalizeClassList(recipientClass).take(240).ifBlank { null },
+                "replyToMessageId" to cleanReplyId,
+                "replyToTitle" to replyToTitle?.trim()?.take(100)?.ifBlank { null },
                 "title" to cleanTitle,
                 "body" to cleanBody,
                 "priority" to priority.name,

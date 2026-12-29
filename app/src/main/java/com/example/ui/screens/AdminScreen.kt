@@ -174,6 +174,8 @@ fun AdminScreen(
         priority: MessagePriority,
         onDone: () -> Unit
     ) -> Unit = { _, _, _, _, _, _, _, onDone -> onDone() },
+    onReplyMessage: (SchoolMessage) -> Unit = {},
+    onMarkReadMessage: (SchoolMessage) -> Unit = {},
     onDeleteMessage: (SchoolMessage) -> Unit = {}
 ) {
     var selectedSection by remember { mutableIntStateOf(0) } // 0=Sekolah, 1=Siswa, 2=Guru, 3=Mapel, 4=Ujian, 5=Petugas, 6=Kalender, 7=Pesan
@@ -385,6 +387,8 @@ fun AdminScreen(
                 currentUid = currentUid,
                 isBusy = isBusy,
                 onSendMessage = onSendMessage,
+                onReplyMessage = onReplyMessage,
+                onMarkRead = onMarkReadMessage,
                 onDeleteMessage = onDeleteMessage,
                 onNotify = onNotify
             )

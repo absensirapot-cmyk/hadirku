@@ -1595,8 +1595,74 @@ class AttendanceViewModel(
         }
     }
 
+    fun replyToMessage(
+        parent: SchoolMessage,
+        body: String,
+        priority: MessagePriority = MessagePriority.NORMAL,
+        onDone: () -> Unit = {}
+    ) {
+        val ws = activeWorkspace.value
+        val myUid = currentUserId
+        if (myUid.isBlank()) {
+            _events.tryEmit("Silakan masuk terlebih dahulu.")
+            return
+        }
+        if (parent.id.isBlank() || parent.senderUid.isBlank()) {
+            _events.tryEmit("Pesan asal tidak valid untuk dibalas.")
+            return
+        }
+        if (parent.senderUid == myUid) {
+            _events.tryEmit("Tidak dapat membalas pesan sendiri.")
+            return
+        }
+        val cleanBody = body.trim()
+        if (cleanBody.isEmpty()) {
+            _events.tryEmit("Isi balasan tidak boleh kosong.")
+            return
+        }
+        val isStudent = ws.isStudentPortal || ws.title.isStudent
+        val senderName = ws.officerName.ifBlank { currentUserDisplayName }
+        val senderRole = if (isStudent) "Siswa" else ws.title.label
+        val senderClass = ws.assignedClass
+        val rawTitle = parent.title.trim().ifBlank { "Pesan" }
+        val replyTitle = (if (rawTitle.startsWith("Re:", ignoreCase = true)) rawTitle else "Re: $rawTitle").take(100)
+        val recipientClass = if (!parent.senderClass.isNullOrBlank()) parent.senderClass else null
+
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.sendSchoolMessage(
+                ownerId = ws.ownerId,
+                senderName = senderName.ifBlank { "Pengguna" },
+                senderRole = senderRole,
+                senderClass = senderClass,
+                recipientUid = parent.senderUid,
+                recipientName = parent.senderName.ifBlank { "Pengguna" },
+                recipientTitle = parent.senderRole,
+                recipientClass = recipientClass,
+                replyToMessageId = parent.id,
+                replyToTitle = rawTitle.take(100),
+                title = replyTitle,
+                body = cleanBody,
+                priority = priority
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = {
+                    if (!parent.isReadBy(myUid)) {
+                        repository.markMessageRead(ws.ownerId, parent.id)
+                    }
+                    _events.tryEmit("Balasan terkirim ke ${parent.senderName.ifBlank { "pengirim" }}.")
+                    onDone()
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal mengirim balasan.")
+                }
+            )
+        }
+    }
+
     fun markMessageRead(message: SchoolMessage) {
-        if (message.id.isBlank() || message.isReadBy(currentUserId)) return
+        if (message.id.isBlank() || message.senderUid == currentUserId || message.isReadBy(currentUserId)) return
         viewModelScope.launch {
             repository.markMessageRead(activeWorkspace.value.ownerId, message.id)
         }
@@ -1605,7 +1671,9 @@ class AttendanceViewModel(
     fun markAllMessagesRead(messages: List<SchoolMessage>) {
         val unreadIds = messages
             .filter {
-                (it.isBroadcast || it.recipientUid == currentUserId) && !it.isReadBy(currentUserId)
+                (it.isBroadcast || it.recipientUid == currentUserId) &&
+                    it.senderUid != currentUserId &&
+                    !it.isReadBy(currentUserId)
             }
             .map { it.id }
         if (unreadIds.isEmpty()) return

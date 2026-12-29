@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -70,7 +71,8 @@ import com.example.util.QrAndGeoUtils
 private enum class InboxFilter(val label: String) {
     ALL("Semua"),
     UNREAD("Belum Dibaca"),
-    IMPORTANT("Penting")
+    IMPORTANT("Penting"),
+    SENT("Terkirim")
 }
 
 @Composable
@@ -81,12 +83,14 @@ fun InboxSummaryCard(
     modifier: Modifier = Modifier
 ) {
     val inboxItems = remember(messages, currentUid) {
-        messages.filter { it.isBroadcast || it.recipientUid == currentUid }
+        messages.filter {
+            (it.isBroadcast || it.recipientUid == currentUid) && it.senderUid != currentUid
+        }
     }
     val unreadCount = remember(inboxItems, currentUid) {
         inboxItems.count { !it.isReadBy(currentUid) }
     }
-    val latest = inboxItems.firstOrNull()
+    val latest = inboxItems.firstOrNull() ?: messages.firstOrNull { it.senderUid == currentUid }
     val hasImportantUnread = remember(inboxItems, currentUid) {
         inboxItems.any { !it.isReadBy(currentUid) && it.parsedPriority == MessagePriority.PENTING }
     }
@@ -192,6 +196,7 @@ fun InboxDialog(
     onMarkRead: (SchoolMessage) -> Unit,
     onMarkAllRead: (List<SchoolMessage>) -> Unit,
     onOpenCompose: () -> Unit,
+    onReplyMessage: (SchoolMessage) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     var filter by remember { mutableStateOf(InboxFilter.ALL) }
@@ -199,8 +204,14 @@ fun InboxDialog(
     val nowMs = System.currentTimeMillis()
     val cs = MaterialTheme.colorScheme
 
-    val inboxItems = remember(messages, currentUid) {
-        messages.filter { it.isBroadcast || it.recipientUid == currentUid }
+    val visibleItems = remember(messages, currentUid) {
+        messages.filter { it.isBroadcast || it.recipientUid == currentUid || it.senderUid == currentUid }
+    }
+    val inboxItems = remember(visibleItems, currentUid) {
+        visibleItems.filter { (it.isBroadcast || it.recipientUid == currentUid) && it.senderUid != currentUid }
+    }
+    val sentItems = remember(visibleItems, currentUid) {
+        visibleItems.filter { it.senderUid == currentUid }
     }
     val unreadCount = remember(inboxItems, currentUid) {
         inboxItems.count { !it.isReadBy(currentUid) }
@@ -208,11 +219,20 @@ fun InboxDialog(
     val importantCount = remember(inboxItems) {
         inboxItems.count { it.parsedPriority == MessagePriority.PENTING }
     }
-    val filtered = remember(inboxItems, filter, currentUid) {
+    val repliesByParent = remember(visibleItems) {
+        visibleItems
+            .filter { !it.replyToMessageId.isNullOrBlank() }
+            .groupBy { it.replyToMessageId.orEmpty() }
+            .mapValues { (_, list) ->
+                list.sortedBy { (it.createdAt ?: it.updatedAt)?.toDate()?.time ?: 0L }
+            }
+    }
+    val filtered = remember(visibleItems, inboxItems, sentItems, filter, currentUid) {
         when (filter) {
-            InboxFilter.ALL -> inboxItems
+            InboxFilter.ALL -> visibleItems
             InboxFilter.UNREAD -> inboxItems.filter { !it.isReadBy(currentUid) }
             InboxFilter.IMPORTANT -> inboxItems.filter { it.parsedPriority == MessagePriority.PENTING }
+            InboxFilter.SENT -> sentItems
         }
     }
 
@@ -286,9 +306,10 @@ fun InboxDialog(
                     ) {
                         items(InboxFilter.entries) { f ->
                             val count = when (f) {
-                                InboxFilter.ALL -> inboxItems.size
+                                InboxFilter.ALL -> visibleItems.size
                                 InboxFilter.UNREAD -> unreadCount
                                 InboxFilter.IMPORTANT -> importantCount
+                                InboxFilter.SENT -> sentItems.size
                             }
                             FilterChip(
                                 selected = filter == f,
@@ -357,16 +378,19 @@ fun InboxDialog(
                             .weight(1f)
                     ) {
                         items(filtered, key = { it.id }) { msg ->
-                            val isRead = msg.isReadBy(currentUid)
+                            val isSentByMe = msg.senderUid == currentUid
+                            val isRead = isSentByMe || msg.isReadBy(currentUid)
                             val isImportant = msg.parsedPriority == MessagePriority.PENTING
                             val isExpanded = expandedId == msg.id
                             val timeMs = (msg.createdAt ?: msg.updatedAt)?.toDate()?.time ?: 0L
+                            val threadReplies = repliesByParent[msg.id].orEmpty()
 
                             Surface(
                                 shape = MaterialTheme.shapes.medium,
                                 color = when {
                                     !isRead && isImportant -> cs.errorContainer.copy(alpha = 0.28f)
                                     !isRead -> cs.primaryContainer.copy(alpha = 0.28f)
+                                    isSentByMe -> cs.secondaryContainer.copy(alpha = 0.25f)
                                     else -> cs.surfaceContainerLow
                                 },
                                 modifier = Modifier
@@ -412,6 +436,20 @@ fun InboxDialog(
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
                                         )
+                                        if (isSentByMe) {
+                                            Surface(
+                                                color = cs.secondaryContainer,
+                                                shape = RoundedCornerShape(50)
+                                            ) {
+                                                Text(
+                                                    text = "Terkirim",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = cs.onSecondaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
                                         if (isImportant) {
                                             Surface(
                                                 color = cs.errorContainer,
@@ -437,20 +475,58 @@ fun InboxDialog(
                                             }
                                         }
                                     }
+
+                                    if (msg.isReply && !msg.replyToTitle.isNullOrBlank()) {
+                                        Surface(
+                                            color = cs.surfaceContainerHigh,
+                                            shape = RoundedCornerShape(8.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Rounded.Reply,
+                                                    contentDescription = null,
+                                                    tint = cs.primary,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                                Text(
+                                                    text = "Membalas: ${msg.replyToTitle}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = cs.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Icon(
-                                            imageVector = if (msg.isBroadcast) Icons.Rounded.Campaign else Icons.Rounded.MarkEmailRead,
+                                            imageVector = when {
+                                                isSentByMe -> Icons.AutoMirrored.Rounded.Send
+                                                msg.isBroadcast -> Icons.Rounded.Campaign
+                                                else -> Icons.Rounded.MarkEmailRead
+                                            },
                                             contentDescription = null,
                                             tint = cs.primary,
                                             modifier = Modifier.size(14.dp)
                                         )
                                         Text(
                                             text = buildString {
-                                                append("Dari ${msg.senderName} (${msg.senderRole})")
-                                                append(if (msg.isBroadcast) " • Semua" else " • Pribadi")
+                                                if (isSentByMe) {
+                                                    append("Kepada ${if (msg.isBroadcast) "Semua Pengguna" else msg.recipientName}")
+                                                } else {
+                                                    append("Dari ${msg.senderName} (${msg.senderRole})")
+                                                    val sCls = QrAndGeoUtils.formatClassList(msg.senderClass)
+                                                    if (sCls.isNotBlank()) append(" • $sCls")
+                                                    append(if (msg.isBroadcast) " • Semua" else " • Pribadi")
+                                                }
                                                 if (timeMs > 0L) append(" • ${QrAndGeoUtils.formatRelativeTimeId(timeMs, nowMs)}")
                                             },
                                             style = MaterialTheme.typography.labelSmall,
@@ -466,13 +542,98 @@ fun InboxDialog(
                                         maxLines = if (isExpanded) Int.MAX_VALUE else 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    AnimatedVisibility(visible = isExpanded && !isRead) {
-                                        Row(
-                                            horizontalArrangement = Arrangement.End,
-                                            modifier = Modifier.fillMaxWidth()
+                                    if (!isExpanded && threadReplies.isNotEmpty()) {
+                                        Text(
+                                            text = "${threadReplies.size} balasan • Ketuk untuk melihat",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = cs.primary
+                                        )
+                                    }
+
+                                    AnimatedVisibility(visible = isExpanded && threadReplies.isNotEmpty()) {
+                                        Column(
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 8.dp, top = 4.dp)
+                                                .border(
+                                                    width = 1.dp,
+                                                    color = cs.outlineVariant,
+                                                    shape = RoundedCornerShape(10.dp)
+                                                )
+                                                .background(cs.surface, RoundedCornerShape(10.dp))
+                                                .padding(10.dp)
                                         ) {
-                                            TextButton(onClick = { onMarkRead(msg) }) {
+                                            Text(
+                                                text = "Balasan (${threadReplies.size})",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = cs.primary
+                                            )
+                                            threadReplies.forEach { reply ->
+                                                val rMine = reply.senderUid == currentUid
+                                                val rTime = (reply.createdAt ?: reply.updatedAt)?.toDate()?.time ?: 0L
+                                                Column(
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .background(
+                                                            if (rMine) cs.secondaryContainer.copy(alpha = 0.35f)
+                                                            else cs.surfaceContainerLow,
+                                                            RoundedCornerShape(8.dp)
+                                                        )
+                                                        .padding(8.dp)
+                                                ) {
+                                                    Text(
+                                                        text = buildString {
+                                                            append(if (rMine) "Anda" else "${reply.senderName} (${reply.senderRole})")
+                                                            if (rTime > 0L) append(" • ${QrAndGeoUtils.formatRelativeTimeId(rTime, nowMs)}")
+                                                        },
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = cs.onSurfaceVariant
+                                                    )
+                                                    Text(
+                                                        text = reply.body,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = cs.onSurface
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Row(
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        if (isExpanded && !isRead) {
+                                            TextButton(
+                                                onClick = { onMarkRead(msg) },
+                                                modifier = Modifier.height(48.dp)
+                                            ) {
                                                 Text("Tandai Dibaca")
+                                            }
+                                        }
+                                        if (!isSentByMe && msg.senderUid.isNotBlank()) {
+                                            TextButton(
+                                                onClick = {
+                                                    if (!isRead) onMarkRead(msg)
+                                                    onReplyMessage(msg)
+                                                },
+                                                modifier = Modifier
+                                                    .height(48.dp)
+                                                    .testTag("inbox_reply_button_${msg.id}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Rounded.Reply,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Balas")
                                             }
                                         }
                                     }
@@ -726,3 +887,169 @@ fun ComposeMessageDialog(
         }
     }
 }
+
+@Composable
+fun ReplyMessageDialog(
+    parent: SchoolMessage,
+    isBusy: Boolean,
+    onSendReply: (body: String, priority: MessagePriority, onDone: () -> Unit) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    var body by remember(parent.id) { mutableStateOf("") }
+    var priority by remember(parent.id) { mutableStateOf(MessagePriority.NORMAL) }
+    var errorMsg by remember(parent.id) { mutableStateOf<String?>(null) }
+    val senderCls = remember(parent.senderClass) { QrAndGeoUtils.formatClassList(parent.senderClass) }
+
+    Dialog(
+        onDismissRequest = { if (!isBusy) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = MaterialTheme.shapes.extraLarge,
+            color = cs.surface,
+            tonalElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 20.dp)
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(18.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Reply,
+                        contentDescription = null,
+                        tint = cs.primary
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Balas Pesan",
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = { if (!isBusy) onDismiss() }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Tutup form balasan")
+                    }
+                }
+
+                Surface(
+                    color = cs.surfaceContainerLow,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(12.dp)
+                    ) {
+                        Text(
+                            text = buildString {
+                                append("Balas kepada: ${parent.senderName} (${parent.senderRole})")
+                                if (senderCls.isNotBlank()) append(" • $senderCls")
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = cs.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = parent.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = parent.body,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MessagePriority.entries.forEach { p ->
+                        FilterChip(
+                            selected = priority == p,
+                            onClick = { priority = p },
+                            label = { Text(if (p == MessagePriority.PENTING) "Penting" else "Normal", maxLines = 1, softWrap = false) }
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = body,
+                    onValueChange = { body = it.take(1500); errorMsg = null },
+                    label = { Text("Isi Balasan") },
+                    placeholder = { Text("Tulis balasan Anda di sini...") },
+                    minLines = 3,
+                    maxLines = 6,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("reply_message_body_input")
+                )
+
+                if (!errorMsg.isNullOrBlank()) {
+                    Text(
+                        text = errorMsg.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.error
+                    )
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                    ) {
+                        Text("Batal")
+                    }
+                    Button(
+                        onClick = {
+                            if (body.trim().isEmpty()) {
+                                errorMsg = "Isi balasan tidak boleh kosong."
+                                return@Button
+                            }
+                            onSendReply(body.trim(), priority, onDismiss)
+                        },
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("reply_message_send_button")
+                    ) {
+                        if (isBusy) {
+                            CircularProgressIndicator(
+                                color = cs.onPrimary,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        } else {
+                            Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Kirim Balasan")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

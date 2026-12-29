@@ -311,10 +311,13 @@ data class SchoolMessage(
     val senderUid: String = "",
     val senderName: String = "",
     val senderRole: String = "ADMIN",
+    val senderClass: String? = null,
     val recipientUid: String = "",
     val recipientName: String = "",
     val recipientTitle: String? = null,
     val recipientClass: String? = null,
+    val replyToMessageId: String? = null,
+    val replyToTitle: String? = null,
     val title: String = "",
     val body: String = "",
     val priority: String = MessagePriority.NORMAL.name,
@@ -324,6 +327,7 @@ data class SchoolMessage(
 ) {
     val parsedPriority: MessagePriority get() = MessagePriority.fromRaw(priority)
     val isBroadcast: Boolean get() = recipientUid == BROADCAST_UID
+    val isReply: Boolean get() = !replyToMessageId.isNullOrBlank()
     fun isReadBy(uid: String): Boolean = uid.isNotBlank() && readByUids.contains(uid)
 
     companion object {

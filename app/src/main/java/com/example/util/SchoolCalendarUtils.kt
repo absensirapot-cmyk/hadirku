@@ -95,13 +95,14 @@ object SchoolCalendarUtils {
                 CalendarDayCategory.LIBUR_BESAR -> {
                     val lower = label.lowercase(Locale.ROOT)
                     val headline = when {
+                        label.length > 60 -> "Selamat Hari Besar & Berlibur!"
                         lower.startsWith("selamat ") -> if (label.endsWith("!")) label else "$label!"
                         lower.startsWith("libur ") -> "Selamat $label!"
                         else -> "Selamat Memperingati $label!"
                     }
                     HolidayGreeting(
                         headline = headline,
-                        message = "Selamat berlibur memperingati $label. Semoga hari besar ini membawa kebahagiaan dan keberkahan untuk Anda dan keluarga.",
+                        message = "Selamat berlibur! $label",
                         badge = "Hari Besar",
                         isMajorHoliday = true
                     )
@@ -193,7 +194,7 @@ object SchoolCalendarUtils {
                 if (!isValidDateKey(start)) return@mapIndexedNotNull null
                 val end = if (isValidDateKey(rawEnd) && rawEnd >= start) rawEnd else start
                 val category = CalendarDayCategory.fromRaw(parts[2])
-                val label = parts.drop(3).joinToString(" ").trim().take(80)
+                val label = parts.drop(3).joinToString(" ").trim().take(500)
                     .ifBlank { category.label }
                 SchoolCalendarEntry(
                     id = "${idx}_${start}_${category.name}_${label.hashCode()}",
@@ -206,12 +207,12 @@ object SchoolCalendarUtils {
             .sortedWith(compareBy({ it.startDate }, { it.endDate }, { it.label.lowercase() }))
     }
 
-    fun serializeCalendarEntries(entries: List<SchoolCalendarEntry>, maxLen: Int = 4000): String {
+    fun serializeCalendarEntries(entries: List<SchoolCalendarEntry>, maxLen: Int = 16000): String {
         val normalized = entries
             .filter { isValidDateKey(it.startDate) }
             .map { e ->
                 val end = if (isValidDateKey(e.endDate) && e.endDate >= e.startDate) e.endDate else e.startDate
-                val safeLabel = e.label.replace("|", " ").replace("\n", " ").replace("\r", " ").trim().take(80)
+                val safeLabel = e.label.replace("|", " ").replace("\n", " ").replace("\r", " ").trim().take(500)
                     .ifBlank { e.category.label }
                 "${e.startDate}|$end|${e.category.name}|$safeLabel"
             }

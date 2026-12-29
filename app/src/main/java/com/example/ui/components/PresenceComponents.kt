@@ -180,9 +180,7 @@ fun LoginGreetingBanner(
                                 Text(
                                     text = holidayGreeting.message,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = cs.onSecondaryContainer.copy(alpha = 0.9f),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    color = cs.onSecondaryContainer.copy(alpha = 0.9f)
                                 )
                             }
                         }

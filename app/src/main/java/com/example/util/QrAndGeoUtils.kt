@@ -106,7 +106,7 @@ object QrAndGeoUtils {
         val cleanClass = formatClassList(assignedClass)
         val rolePart = if (cleanClass.isNotBlank()) "$roleLabel ($cleanClass)" else roleLabel
         val schoolPart = schoolName.trim().ifBlank { "HadirKu" }
-        val base = "$greeting! Yang login: $identity • $rolePart di $schoolPart."
+        val base = "$greeting! Login sebagai: $identity • $rolePart di $schoolPart."
         return if (holidayGreeting != null) {
             "$base ${holidayGreeting.headline}"
         } else {

@@ -506,19 +506,21 @@ private fun CalendarEntryFormDialog(
                 }
                 OutlinedTextField(
                     value = label,
-                    onValueChange = { label = it.take(80); errorText = null },
+                    onValueChange = { label = it.take(500); errorText = null },
                     label = { Text("Keterangan") },
                     placeholder = {
                         Text(
                             when (category) {
-                                CalendarDayCategory.LIBUR_SEMESTER -> "Mis. Libur Semester Ganjil"
-                                CalendarDayCategory.LIBUR_BESAR -> "Mis. Hari Raya / Tahun Baru"
-                                CalendarDayCategory.LIBUR_KHUSUS -> "Mis. Rapat Guru / Libur Khusus"
-                                CalendarDayCategory.HARI_EFEKTIF -> "Mis. Masuk Khusus / Classmeeting"
+                                CalendarDayCategory.LIBUR_SEMESTER -> "Mis. Libur Semester Ganjil, masuk kembali tanggal..."
+                                CalendarDayCategory.LIBUR_BESAR -> "Mis. Hari Raya / Tahun Baru beserta info penting lainnya"
+                                CalendarDayCategory.LIBUR_KHUSUS -> "Mis. Rapat Guru / Libur Khusus beserta keterangan lengkap"
+                                CalendarDayCategory.HARI_EFEKTIF -> "Mis. Masuk Khusus / Classmeeting beserta jadwal"
                             }
                         )
                     },
-                    singleLine = true,
+                    supportingText = { Text("${label.length}/500 karakter") },
+                    minLines = 3,
+                    maxLines = 6,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()

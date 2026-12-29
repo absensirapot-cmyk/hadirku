@@ -616,7 +616,7 @@ export async function saveSchoolSettings(ownerId, data) {
     defaultExamRoom: String(data.defaultExamRoom ?? "").trim().slice(0, 40),
     examCardPublished: Boolean(data.examCardPublished),
     weekendDaysOff: String(data.weekendDaysOff ?? "6,7").trim().slice(0, 30) || "NONE",
-    holidaysText: String(data.holidaysText ?? "").trim().slice(0, 4000),
+    holidaysText: String(data.holidaysText ?? "").trim().slice(0, 16000),
     updatedAt: serverTimestamp()
   };
   if (snap.exists()) await updateDoc(ref, payload);

@@ -103,7 +103,7 @@ export function buildLoginGreeting(name, roleLabel, schoolName, assignedClass = 
   const formattedClass = formatClassList(assignedClass);
   const rolePart = formattedClass ? `${roleLabel} (${formattedClass})` : roleLabel;
   const schoolPart = String(schoolName || "").trim() || "HadirKu";
-  const base = `${greeting}! Yang login: ${identity} • ${rolePart} di ${schoolPart}.`;
+  const base = `${greeting}! Login sebagai: ${identity} • ${rolePart} di ${schoolPart}.`;
   return holidayGreeting?.headline ? `${base} ${holidayGreeting.headline}` : base;
 }
 
@@ -849,20 +849,20 @@ export function parseCalendarEntries(raw) {
       const endDate = isValidDateKey(rawEnd) && rawEnd >= startDate ? rawEnd : startDate;
       const rawCat = String(parts[2] || "").trim().toUpperCase();
       const category = CALENDAR_CATEGORIES[rawCat] ? rawCat : "LIBUR_KHUSUS";
-      const label = parts.slice(3).join(" ").trim().slice(0, 80) || CALENDAR_CATEGORIES[category].label;
+      const label = parts.slice(3).join(" ").trim().slice(0, 500) || CALENDAR_CATEGORIES[category].label;
       return { id: `${idx}_${startDate}_${category}_${label}`, startDate, endDate, category, label };
     })
     .filter(Boolean)
     .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.endDate.localeCompare(b.endDate) || a.label.localeCompare(b.label));
 }
 
-export function serializeCalendarEntries(entries, maxLen = 4000) {
+export function serializeCalendarEntries(entries, maxLen = 16000) {
   const lines = (entries || [])
     .filter((e) => e && isValidDateKey(e.startDate))
     .map((e) => {
       const end = isValidDateKey(e.endDate) && e.endDate >= e.startDate ? e.endDate : e.startDate;
       const cat = CALENDAR_CATEGORIES[e.category] ? e.category : "LIBUR_KHUSUS";
-      const label = String(e.label || CALENDAR_CATEGORIES[cat].label).replace(/[|\r\n]+/g, " ").trim().slice(0, 80) || CALENDAR_CATEGORIES[cat].label;
+      const label = String(e.label || CALENDAR_CATEGORIES[cat].label).replace(/[|\r\n]+/g, " ").trim().slice(0, 500) || CALENDAR_CATEGORIES[cat].label;
       return `${e.startDate}|${end}|${cat}|${label}`;
     })
     .sort();
@@ -950,14 +950,16 @@ export function getHolidayGreeting(dateKey, settings) {
     const label = String(status.subtitle || status.title || "").trim();
     if (status.category === "LIBUR_BESAR") {
       const lower = label.toLowerCase();
-      const headline = lower.startsWith("selamat ")
+      const headline = label.length > 60
+        ? "Selamat Hari Besar & Berlibur!"
+        : lower.startsWith("selamat ")
         ? (label.endsWith("!") ? label : `${label}!`)
         : lower.startsWith("libur ")
         ? `Selamat ${label}!`
         : `Selamat Memperingati ${label}!`;
       return {
         headline,
-        message: `Selamat berlibur memperingati ${label}. Semoga hari besar ini membawa kebahagiaan dan keberkahan untuk Anda dan keluarga.`,
+        message: `Selamat berlibur! ${label}`,
         badge: "Hari Besar",
         isMajorHoliday: true
       };

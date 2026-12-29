@@ -324,12 +324,14 @@ function CalendarFormModal({ existing, defaultCategory, onClose, onSave }) {
           </select>
         </div>
         <div className="field">
-          <label>Keterangan</label>
-          <input
+          <label>Keterangan (${label.length}/500 karakter)</label>
+          <textarea
+            rows=${3}
+            maxLength=${500}
             value=${label}
-            onInput=${(e) => { setLabel(e.target.value.slice(0, 80)); setErr(""); }}
-            placeholder=${category === "HARI_EFEKTIF" ? "Mis. Masuk Khusus / Classmeeting" : category === "LIBUR_SEMESTER" ? "Mis. Libur Semester Ganjil" : "Mis. Hari Raya / Tahun Baru"}
-          />
+            onInput=${(e) => { setLabel(e.target.value.slice(0, 500)); setErr(""); }}
+            placeholder=${category === "HARI_EFEKTIF" ? "Mis. Masuk Khusus / Classmeeting beserta jadwal" : category === "LIBUR_SEMESTER" ? "Mis. Libur Semester Ganjil, masuk kembali tanggal..." : "Mis. Hari Raya / Libur Sekolah beserta info lengkap"}
+          ></textarea>
         </div>
         <div className="two-col">
           <div className="field">

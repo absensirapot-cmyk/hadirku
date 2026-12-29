@@ -711,7 +711,7 @@ function App() {
             presences=${presences}
             currentUid=${user.uid}
             welcomeTitle=${!welcomeDismissed ? `${timeGreetingId()}, ${String(ownStudent?.name || ws.officerName || "Siswa").trim()}!` : ""}
-            welcomeSubtitle=${`Yang login: ${String(ownStudent?.name || ws.officerName || "Siswa").trim()}${user.email ? ` (${user.email})` : ""} • ${TITLE_LABELS[ws.title] || ws.title} di ${settings.schoolName || "HadirKu"}.`}
+            welcomeSubtitle=${`Login sebagai: ${String(ownStudent?.name || ws.officerName || "Siswa").trim()}${user.email ? ` (${user.email})` : ""} • ${TITLE_LABELS[ws.title] || ws.title} di ${settings.schoolName || "HadirKu"}.`}
             onDismissWelcome=${() => setWelcomeDismissed(true)}
             onOpenPresence=${() => setShowPresence(true)}
             messages=${messages}
@@ -729,7 +729,7 @@ function App() {
             presences=${presences}
             currentUid=${user.uid}
             welcomeTitle=${!welcomeDismissed ? `${timeGreetingId()}, ${String(ws.officerName || user.displayName || "Pengguna").trim()}!` : ""}
-            welcomeSubtitle=${`Yang login: ${String(ws.officerName || user.displayName || "Pengguna").trim()}${user.email ? ` (${user.email})` : ""} • ${TITLE_LABELS[ws.title] || ws.title}${ws.assignedClass ? ` (${formatClassList(ws.assignedClass)})` : ""} di ${settings.schoolName || "HadirKu"}.`}
+            welcomeSubtitle=${`Login sebagai: ${String(ws.officerName || user.displayName || "Pengguna").trim()}${user.email ? ` (${user.email})` : ""} • ${TITLE_LABELS[ws.title] || ws.title}${ws.assignedClass ? ` (${formatClassList(ws.assignedClass)})` : ""} di ${settings.schoolName || "HadirKu"}.`}
             onDismissWelcome=${() => setWelcomeDismissed(true)}
             onOpenPresence=${() => setShowPresence(true)}
             messages=${messages}

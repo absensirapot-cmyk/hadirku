@@ -198,7 +198,7 @@ service cloud.firestore {
              (!('defaultExamRoom' in data) || (data.defaultExamRoom is string && data.defaultExamRoom.size() <= 40)) &&
              (!('examCardPublished' in data) || (data.examCardPublished is bool)) &&
              (!('weekendDaysOff' in data) || (data.weekendDaysOff is string && data.weekendDaysOff.size() <= 30)) &&
-             (!('holidaysText' in data) || (data.holidaysText is string && data.holidaysText.size() <= 4000)) &&
+             (!('holidaysText' in data) || (data.holidaysText is string && data.holidaysText.size() <= 16000)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }

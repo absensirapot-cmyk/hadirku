@@ -369,7 +369,7 @@ private fun AuthenticatedShell(
         val cls = QrAndGeoUtils.formatClassList(workspace.assignedClass)
         val roleText = if (cls.isNotBlank()) "${workspace.title.label} ($cls)" else workspace.title.label
         val emailPart = userEmail.trim().takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
-        "Yang login: $effectiveDisplayName$emailPart • $roleText di ${settings.schoolName.ifBlank { "HadirKu" }}."
+        "Login sebagai: $effectiveDisplayName$emailPart • $roleText di ${settings.schoolName.ifBlank { "HadirKu" }}."
     }
 
     LaunchedEffect(

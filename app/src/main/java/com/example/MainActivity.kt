@@ -98,6 +98,8 @@ import com.example.data.UserPresence
 import com.example.ui.components.ComposeMessageDialog
 import com.example.ui.components.InboxDialog
 import com.example.ui.components.OnlinePresenceDialog
+import com.example.ui.components.ShowQrSessionDialog
+import com.example.ui.components.StudentScanQrDialog
 import com.example.ui.components.ReplyMessageDialog
 import com.example.ui.theme.HadirKuTheme
 import com.example.util.LocationHelper
@@ -216,12 +218,16 @@ private fun AuthenticatedShell(
     val needsSchoolAccess by viewModel.needsSchoolAccess.collectAsStateWithLifecycle()
     val presences by viewModel.presenceState.collectAsStateWithLifecycle()
     val messages by viewModel.messagesState.collectAsStateWithLifecycle()
+    val customAvatarUrl by viewModel.customAvatarUrlState.collectAsStateWithLifecycle()
+    val qrSessions by viewModel.qrSessionsState.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by remember { mutableIntStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
     var showJoinDialog by remember { mutableStateOf(false) }
     var showKiosk by remember { mutableStateOf(false) }
+    var showQrSessionDialog by remember { mutableStateOf(false) }
+    var showStudentScanQrDialog by remember { mutableStateOf(false) }
     var showPresenceDialog by remember { mutableStateOf(false) }
     var showInboxDialog by remember { mutableStateOf(false) }
     var showComposeDialog by remember { mutableStateOf(false) }
@@ -374,19 +380,26 @@ private fun AuthenticatedShell(
         "Login sebagai: $effectiveDisplayName$emailPart • $roleText di ${settings.schoolName.ifBlank { "HadirKu" }}."
     }
 
+    val effectiveStaffPhoto = if (workspace.isStudentPortal) {
+        currentStudent?.photoUrl.orEmpty()
+    } else {
+        customAvatarUrl.ifBlank { userPhotoUrl.orEmpty() }
+    }
+
     LaunchedEffect(
         isResolvingRole,
         needsSchoolAccess,
         workspace.ownerId,
         workspace.title,
         workspace.assignedClass,
-        effectiveDisplayName
+        effectiveDisplayName,
+        effectiveStaffPhoto
     ) {
         if (isResolvingRole || needsSchoolAccess) return@LaunchedEffect
-        val key = "${currentUserId}_${workspace.ownerId}_${workspace.title.name}_${workspace.assignedClass.orEmpty()}"
+        val key = "${currentUserId}_${workspace.ownerId}_${workspace.title.name}_${workspace.assignedClass.orEmpty()}_${effectiveStaffPhoto.hashCode()}"
         if (lastPresenceKey != key) {
             lastPresenceKey = key
-            viewModel.recordLoginPresence(userEmail, effectiveDisplayName)
+            viewModel.recordLoginPresence(userEmail, effectiveDisplayName, fallbackPhotoUrl = effectiveStaffPhoto.ifBlank { null })
         }
         val toastKey = "${currentUserId}_${workspace.ownerId}_${workspace.title.name}"
         if (greetingToastShownKey != toastKey) {
@@ -409,11 +422,11 @@ private fun AuthenticatedShell(
         }
     }
 
-    LaunchedEffect(isResolvingRole, needsSchoolAccess, workspace.ownerId, workspace.title, workspace.assignedClass) {
+    LaunchedEffect(isResolvingRole, needsSchoolAccess, workspace.ownerId, workspace.title, workspace.assignedClass, effectiveStaffPhoto) {
         if (isResolvingRole || needsSchoolAccess) return@LaunchedEffect
         while (true) {
             delay(120_000L)
-            viewModel.heartbeatPresence(userEmail, effectiveDisplayName)
+            viewModel.heartbeatPresence(userEmail, effectiveDisplayName, fallbackPhotoUrl = effectiveStaffPhoto.ifBlank { null })
         }
     }
 
@@ -536,7 +549,13 @@ private fun AuthenticatedShell(
                 }
             },
             onSignOut = handleSignOut,
-            canEditSchool = workspace.canManageSchool
+            canEditSchool = workspace.canManageSchool,
+            userName = effectiveDisplayName,
+            userRoleLabel = workspace.title.label,
+            profilePhotoUrl = effectiveStaffPhoto,
+            onSaveProfilePhoto = { photoUrl ->
+                viewModel.saveStaffProfilePhoto(photoUrl)
+            }
         )
         return
     }
@@ -729,6 +748,7 @@ private fun AuthenticatedShell(
                                         onOpenPresence = { showPresenceDialog = true },
                                         messages = messages,
                                         onOpenInbox = { showInboxDialog = true },
+                                        onOpenScanQr = { showStudentScanQrDialog = true },
                                         onLeaveSchool = {
                                             scope.launch {
                                                 try { viewModel.markPresenceOfflineNow() } catch (_: Exception) {}
@@ -741,7 +761,8 @@ private fun AuthenticatedShell(
                                         student = stu,
                                         schoolName = settings.schoolName,
                                         settings = settings,
-                                        onNotify = viewModel::emitMessage
+                                        onNotify = viewModel::emitMessage,
+                                        onOpenScanQr = { showStudentScanQrDialog = true }
                                     )
                                     2 -> StudentExamCardTab(
                                         student = stu,
@@ -775,7 +796,7 @@ private fun AuthenticatedShell(
                             when (selectedTab) {
                                 0 -> DashboardScreen(
                                     userName = userName,
-                                    userPhotoUrl = userPhotoUrl,
+                                    userPhotoUrl = effectiveStaffPhoto.ifBlank { null },
                                     workspace = workspace,
                                     appMode = effectiveAppMode,
                                     onChangeMode = viewModel::setAppMode,
@@ -829,6 +850,7 @@ private fun AuthenticatedShell(
                                     },
                                     onOpenStudents = { selectedTab = if (workspace.canViewReports) 2 else 0 },
                                     onOpenKiosk = { showKiosk = true },
+                                    onOpenShowQr = { showQrSessionDialog = true },
                                     assignedClassFilter = if (workspace.isClassScopedOfficer) workspace.assignedClass else null
                                 )
 
@@ -1129,6 +1151,54 @@ private fun AuthenticatedShell(
                     composeTarget = null
                 }
             )
+        }
+
+        if (showQrSessionDialog && !workspace.isStudentPortal) {
+            val availableClasses = remember(allStudents) {
+                allStudents.map { it.className.trim() }.filter { it.isNotBlank() }.distinct().sorted()
+            }
+            ShowQrSessionDialog(
+                workspace = workspace,
+                availableClasses = availableClasses,
+                qrSessions = qrSessions,
+                records = records,
+                currentUid = currentUserId,
+                isBusy = isBusy,
+                onCreateSession = { targetClass, requireGps, durationMinutes, onDone ->
+                    viewModel.createQrSession(targetClass, requireGps, durationMinutes, onDone)
+                },
+                onRotateSession = { session, durationMinutes, onDone ->
+                    viewModel.rotateQrSession(session, durationMinutes, onDone)
+                },
+                onUpdateOptions = { session, targetClass, requireGps, durationMinutes, onDone ->
+                    viewModel.updateQrSessionOptions(session, targetClass, requireGps, durationMinutes, onDone)
+                },
+                onCloseSession = { session, onDone ->
+                    viewModel.closeQrSession(session, onDone)
+                },
+                onDismiss = { showQrSessionDialog = false }
+            )
+        }
+
+        if (showStudentScanQrDialog && workspace.isStudentPortal) {
+            val stu = currentStudent
+            if (stu != null) {
+                StudentScanQrDialog(
+                    locationState = locationState,
+                    isBusy = isBusy,
+                    onRequestLocation = fetchLocation,
+                    onScanQr = { raw, onDone ->
+                        viewModel.studentScanQrSession(
+                            rawQr = raw,
+                            student = stu,
+                            settings = settings,
+                            locationState = locationState,
+                            onResult = onDone
+                        )
+                    },
+                    onDismiss = { showStudentScanQrDialog = false }
+                )
+            }
         }
     }
     }

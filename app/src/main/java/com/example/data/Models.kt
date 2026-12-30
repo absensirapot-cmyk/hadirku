@@ -217,6 +217,8 @@ data class AttendanceRecord(
     val recordedByUid: String? = null,
     val recordedByName: String? = null,
     val recordedByRole: String? = null,
+    val qrSessionId: String? = null,
+    val qrSessionToken: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -284,6 +286,7 @@ data class UserPresence(
     val email: String = "",
     val title: String = OfficerTitle.ADMIN.name,
     val assignedClass: String? = null,
+    val photoUrl: String? = null,
     val platform: String = "ANDROID",
     val online: Boolean = false,
     @ServerTimestamp val lastLoginAt: Timestamp? = null,
@@ -291,6 +294,29 @@ data class UserPresence(
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val parsedTitle: OfficerTitle get() = OfficerTitle.fromRaw(title)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class QrCheckInSession(
+    @DocumentId val id: String = "",
+    val ownerId: String = "",
+    val sessionId: String = "",
+    val token: String = "",
+    val createdByUid: String = "",
+    val createdByName: String = "",
+    val createdByRole: String = "ADMIN",
+    val targetClass: String = "ALL",
+    val dateKey: String = "",
+    val active: Boolean = true,
+    val requireGps: Boolean = false,
+    val expiresAtMs: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val effectiveId: String get() = sessionId.ifBlank { id }
+    fun buildQrPayload(): String = "HADIRKU_CHECKIN:$ownerId:$effectiveId:$token"
+    fun isExpired(nowMs: Long = System.currentTimeMillis()): Boolean = expiresAtMs > 0L && nowMs > expiresAtMs
 }
 
 enum class MessagePriority(val label: String) {

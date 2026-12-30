@@ -26,12 +26,15 @@ import {
   writeBatch
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import {
+  computeStatus,
   effectiveQr,
   emailInviteId,
+  generateQrSessionToken,
   generateSchoolCode,
   matchesAssignedClass,
   normalizeClassList,
   nowTimeText,
+  safeLogoSrc,
   sanitizeDocId,
   studentRegistryKey,
   todayKey
@@ -1812,11 +1815,12 @@ export async function leaveSchool(user, ws) {
   await deleteDoc(doc(dbInstance, "users", user.uid, "profile", "workspace"));
 }
 
-export async function upsertPresenceLogin(ws, user) {
+export async function upsertPresenceLogin(ws, user, photoUrl = null) {
   if (!dbInstance || !ws?.ownerId || !user?.uid) return;
   const cleanName = (String(ws.officerName || user.displayName || (user.email || "").split("@")[0] || "Pengguna").trim() || "Pengguna").slice(0, 80);
   const cleanEmail = String(user.email || "").trim().toLowerCase().slice(0, 100);
   const cleanClass = normalizeClassList(ws.assignedClass);
+  const safePhoto = photoUrl != null ? safeLogoSrc(String(photoUrl).trim()) : "";
   const payload = {
     ownerId: ws.ownerId,
     uid: user.uid,
@@ -1830,6 +1834,7 @@ export async function upsertPresenceLogin(ws, user) {
   };
   if (cleanEmail) payload.email = cleanEmail;
   if (cleanClass) payload.assignedClass = cleanClass;
+  if (safePhoto) payload.photoUrl = safePhoto;
   try {
     await setDoc(doc(dbInstance, "users", ws.ownerId, "presence", user.uid), payload);
   } catch (err) {
@@ -1837,7 +1842,7 @@ export async function upsertPresenceLogin(ws, user) {
   }
 }
 
-export async function heartbeatPresence(ws, user) {
+export async function heartbeatPresence(ws, user, photoUrl = null) {
   if (!dbInstance || !ws?.ownerId || !user?.uid) return;
   const cleanName = (String(ws.officerName || user.displayName || (user.email || "").split("@")[0] || "Pengguna").trim() || "Pengguna").slice(0, 80);
   const cleanEmail = String(user.email || "").trim().toLowerCase().slice(0, 100);
@@ -1852,10 +1857,13 @@ export async function heartbeatPresence(ws, user) {
   };
   if (cleanEmail) updateData.email = cleanEmail;
   if (cleanClass) updateData.assignedClass = cleanClass;
+  if (photoUrl != null) {
+    updateData.photoUrl = safeLogoSrc(String(photoUrl).trim());
+  }
   try {
     await updateDoc(doc(dbInstance, "users", ws.ownerId, "presence", user.uid), updateData);
   } catch {
-    await upsertPresenceLogin(ws, user);
+    await upsertPresenceLogin(ws, user, photoUrl);
   }
 }
 
@@ -2346,6 +2354,182 @@ export async function restoreSchoolBackup(ownerId, backup, { includeSettings = t
     skippedCount
   };
 }
+
+export function subscribeUserAvatar(uid, cb) {
+  if (!dbInstance || !uid) return () => {};
+  const ref = doc(dbInstance, "users", uid, "profile", "avatar");
+  return onSnapshot(
+    ref,
+    (snap) => {
+      cb(snap.exists() ? String(snap.data()?.photoUrl || "") : "");
+    },
+    () => cb("")
+  );
+}
+
+export async function saveUserAvatar(user, ws, photoUrl) {
+  if (!dbInstance || !user?.uid) throw new Error("Pengguna belum login.");
+  const cleanPhoto = String(photoUrl || "").trim();
+  if (!isValidLogoValue(cleanPhoto)) {
+    throw new Error("Foto profil harus berupa gambar PNG/JPG/WebP (< 110 KB) atau URL https:// yang valid.");
+  }
+  const ref = doc(dbInstance, "users", user.uid, "profile", "avatar");
+  await setDoc(ref, {
+    userId: user.uid,
+    photoUrl: cleanPhoto,
+    updatedAt: serverTimestamp()
+  });
+  if (ws?.ownerId && !ws.isStudentPortal) {
+    try {
+      await updateDoc(doc(dbInstance, "users", ws.ownerId, "presence", user.uid), {
+        photoUrl: cleanPhoto,
+        updatedAt: serverTimestamp()
+      });
+    } catch {}
+  }
+  return cleanPhoto;
+}
+
+export function subscribeQrSessions(ownerId, cb) {
+  if (!dbInstance || !ownerId) return () => {};
+  const col = collection(dbInstance, "users", ownerId, "qrSessions");
+  return onSnapshot(
+    col,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (Number(b.expiresAtMs) || 0) - (Number(a.expiresAtMs) || 0));
+      cb(items);
+    },
+    () => cb([])
+  );
+}
+
+export async function createQrSession(ws, user, opts = {}) {
+  if (!dbInstance || !ws?.ownerId || !user?.uid) {
+    throw new Error("Sesi pengguna belum siap.");
+  }
+  if (ws.isStudentPortal) {
+    throw new Error("Hanya Admin, Walas, atau Petugas yang dapat membuat sesi QR absensi.");
+  }
+  const durationMinutes = Math.min(720, Math.max(5, Math.round(Number(opts.durationMinutes) || 120)));
+  const cleanTarget = String(opts.targetClass || "ALL").trim().slice(0, 80) || "ALL";
+  const effectiveTarget = ws.isClassScoped && ws.assignedClass
+    ? (cleanTarget.toUpperCase() === "ALL" || !matchesAssignedClass(ws.assignedClass, cleanTarget) ? ws.assignedClass : cleanTarget)
+    : cleanTarget;
+  const sessionId = sanitizeDocId("qrs", `${todayKey().replaceAll("-", "")}_${user.uid.slice(0, 8)}_${Date.now().toString(36)}`);
+  const token = generateQrSessionToken(16);
+  const expiresAtMs = Date.now() + durationMinutes * 60 * 1000;
+  const payload = {
+    ownerId: ws.ownerId,
+    sessionId,
+    token,
+    createdByUid: user.uid,
+    createdByName: String(ws.officerName || user.displayName || "Petugas").trim().slice(0, 80),
+    createdByRole: String(TITLE_LABELS[ws.title] || ws.title || "Petugas").trim().slice(0, 40),
+    targetClass: effectiveTarget,
+    dateKey: todayKey(),
+    active: true,
+    requireGps: Boolean(opts.requireGps),
+    expiresAtMs,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  };
+  await setDoc(doc(dbInstance, "users", ws.ownerId, "qrSessions", sessionId), payload);
+  return { id: sessionId, ...payload };
+}
+
+export async function updateQrSession(ws, session, patch = {}) {
+  if (!dbInstance || !ws?.ownerId || !session) throw new Error("Sesi QR tidak valid.");
+  const docId = session.sessionId || session.id;
+  if (!docId) throw new Error("ID sesi QR tidak ditemukan.");
+  const updateData = { updatedAt: serverTimestamp() };
+  if (typeof patch.token === "string" && patch.token.length >= 8) updateData.token = patch.token;
+  if (typeof patch.targetClass === "string" && patch.targetClass.trim()) {
+    updateData.targetClass = patch.targetClass.trim().slice(0, 80);
+  }
+  if (typeof patch.active === "boolean") updateData.active = patch.active;
+  if (typeof patch.requireGps === "boolean") updateData.requireGps = patch.requireGps;
+  if (typeof patch.expiresAtMs === "number" && patch.expiresAtMs > 0) updateData.expiresAtMs = patch.expiresAtMs;
+  await updateDoc(doc(dbInstance, "users", ws.ownerId, "qrSessions", docId), updateData);
+  return { ...session, ...patch };
+}
+
+export async function studentCheckInByQrSession(ws, user, student, parsedQr, settings, locationState) {
+  if (!dbInstance || !ws?.ownerId || !user?.uid) {
+    throw new Error("Sesi siswa belum siap.");
+  }
+  if (parsedQr.ownerId !== ws.ownerId) {
+    throw new Error("QR Absensi ini bukan milik sekolah Anda.");
+  }
+  const sessionRef = doc(dbInstance, "users", ws.ownerId, "qrSessions", parsedQr.sessionId);
+  const sessionSnap = await getDoc(sessionRef);
+  if (!sessionSnap.exists()) {
+    throw new Error("Sesi QR Absensi tidak ditemukan atau sudah dihapus.");
+  }
+  const session = sessionSnap.data() || {};
+  if (!session.active) {
+    throw new Error("Sesi QR Absensi sudah ditutup oleh petugas.");
+  }
+  if (String(session.token || "") !== parsedQr.token) {
+    throw new Error("Kode QR sudah diperbarui oleh petugas. Silakan scan QR terbaru.");
+  }
+  const dKey = todayKey();
+  if (String(session.dateKey || "") !== dKey) {
+    throw new Error("Sesi QR Absensi ini bukan untuk hari ini.");
+  }
+  if (Number(session.expiresAtMs) > 0 && Date.now() > Number(session.expiresAtMs)) {
+    throw new Error("Sesi QR Absensi sudah kedaluwarsa.");
+  }
+  const targetClass = String(session.targetClass || "ALL").trim();
+  if (targetClass.toUpperCase() !== "ALL" && !matchesAssignedClass(targetClass, student.className)) {
+    throw new Error(`QR ini khusus untuk kelas ${targetClass}, bukan kelas ${student.className}.`);
+  }
+  const locOk = Boolean(locationState?.withinRadius);
+  if (session.requireGps && !locOk) {
+    throw new Error("Sesi QR ini mewajibkan Anda berada di dalam radius GPS sekolah. Aktifkan GPS lalu tekan Perbarui.");
+  }
+
+  const attCol = collection(dbInstance, "users", ws.ownerId, "attendance");
+  const existingSnap = await getDocs(query(attCol, where("studentId", "==", student.id)));
+  const existingToday = existingSnap.docs.find((d) => d.data()?.dateKey === dKey);
+  if (existingToday) {
+    const ex = existingToday.data() || {};
+    throw new Error(`Anda sudah absen hari ini (${ex.status || "HADIR"} pukul ${ex.timeText || "-"}).`);
+  }
+
+  const status = computeStatus(settings || {});
+  const timeText = nowTimeText();
+  const detId = sanitizeDocId("qr", `${dKey}_${student.id}`);
+  const payload = stripUndefined({
+    userId: ws.ownerId,
+    studentId: student.id,
+    studentName: String(student.name || "").slice(0, 80),
+    studentNis: String(student.nis || "").slice(0, 30),
+    className: String(student.className || "").slice(0, 40),
+    dateKey: dKey,
+    timeText,
+    status,
+    method: locOk ? "QR_GPS" : "QR",
+    latitude: typeof locationState?.lat === "number" ? locationState.lat : undefined,
+    longitude: typeof locationState?.lon === "number" ? locationState.lon : undefined,
+    distanceMeters: typeof locationState?.distanceMeters === "number" ? Math.round(locationState.distanceMeters) : undefined,
+    locationVerified: locOk,
+    faceVerified: false,
+    qrVerified: true,
+    qrSessionId: parsedQr.sessionId,
+    qrSessionToken: parsedQr.token,
+    notes: `Scan QR petugas (${session.createdByName || "Petugas"})`.slice(0, 200),
+    recordedByUid: user.uid,
+    recordedByName: String(student.name || "Siswa").slice(0, 80),
+    recordedByRole: "SISWA",
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  });
+  await setDoc(doc(attCol, detId), payload);
+  return { id: detId, ...payload };
+}
+
 
 
 

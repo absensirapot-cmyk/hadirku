@@ -28,6 +28,7 @@ export function CheckInView({
   onSaveAttendance,
   onOpenStudents,
   onOpenKiosk,
+  onOpenShowQr,
   onNotify
 }) {
   const [subTab, setSubTab] = useState("qr"); // qr | map | face
@@ -335,6 +336,11 @@ export function CheckInView({
           <p>Verifikasi multi-faktor lewat QR Code NIPD, Peta GPS Geofence, dan Kamera Wajah.</p>
         </div>
         <div className="btn-row">
+          ${onOpenShowQr && html`
+            <button className="btn sm" onClick=${onOpenShowQr}>
+              Tampilkan QR
+            </button>
+          `}
           ${onOpenKiosk && html`
             <button className="btn sm soft" disabled=${!students.length} onClick=${onOpenKiosk}>
               Mode Kios

@@ -3,6 +3,7 @@ import { createRoot } from "https://esm.sh/react-dom@18.3.1/client";
 import { JoinSchoolModal, NavIcon, QrCardModal, SchoolLogo, html } from "./components.js";
 import { OnlinePresenceModal } from "./components-presence.js";
 import { ComposeMessageModal, InboxModal, ReplyMessageModal } from "./views-messages.js";
+import { ShowQrSessionModal, StaffProfilePhotoModal, StudentScanQrModal } from "./views-qr-session.js";
 import {
   DEFAULT_META,
   DEFAULT_SETTINGS,
@@ -15,6 +16,7 @@ import {
   bulkSaveOfficers,
   clearLocalConfig,
   computeWorkspace,
+  createQrSession,
   deleteAttendanceRecordsBatch,
   deleteEntity,
   deleteOfficer,
@@ -45,16 +47,21 @@ import {
   saveLoginBrandingCache,
   saveOfficer,
   saveSchoolSettings,
+  saveUserAvatar,
   sendSchoolMessage,
   setAutoJoinDismissed,
   setStudentAccountEmail,
+  studentCheckInByQrSession,
   subscribeProfile,
+  subscribeQrSessions,
+  subscribeUserAvatar,
   subscribeWorkspace,
   syncStudentEmailInvites,
   syncTeacherEmailInvites,
   toggleOfficerActive,
   updateAttendanceRecord,
   updateOwnStudentProfile,
+  updateQrSession,
   upsertExamSchedule,
   upsertPresenceLogin,
   upsertStudent,
@@ -67,8 +74,10 @@ import {
   buildLoginGreeting,
   calculateDistanceMeters,
   formatClassList,
+  generateQrSessionToken,
   getHolidayGreeting,
   matchesAssignedClass,
+  parseCheckInQrPayload,
   parseClassList,
   resolveFontStack,
   safeLogoSrc,
@@ -103,6 +112,8 @@ function App() {
   const [ownAttendance, setOwnAttendance] = useState([]);
   const [presences, setPresences] = useState([]);
   const [messages, setMessages] = useState([]);
+  const [customAvatarUrl, setCustomAvatarUrl] = useState("");
+  const [qrSessions, setQrSessions] = useState([]);
 
   const [tab, setTab] = useState("home");
   const [appMode, setAppMode] = useState("ADMIN"); // ADMIN | WALAS
@@ -110,6 +121,9 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [showJoin, setShowJoin] = useState(false);
   const [showKiosk, setShowKiosk] = useState(false);
+  const [showQrSession, setShowQrSession] = useState(false);
+  const [showStudentScanQr, setShowStudentScanQr] = useState(false);
+  const [showStaffPhoto, setShowStaffPhoto] = useState(false);
   const [showHomeBulk, setShowHomeBulk] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [showPresence, setShowPresence] = useState(false);
@@ -178,6 +192,11 @@ function App() {
       setOwnAttendance([]);
       setPresences([]);
       setMessages([]);
+      setCustomAvatarUrl("");
+      setQrSessions([]);
+      setShowQrSession(false);
+      setShowStudentScanQr(false);
+      setShowStaffPhoto(false);
       setShowInbox(false);
       setComposeState({ open: false, target: null });
       messagesInitRef.current = false;
@@ -325,6 +344,22 @@ function App() {
   }, [configReady, user?.uid, ws.ownerId, ws.isStudentPortal, ws.studentId, workspaceRefresh, checkingRole, needsSchoolAccess]);
 
   useEffect(() => {
+    if (!configReady || !user?.uid) {
+      setCustomAvatarUrl("");
+      return;
+    }
+    return subscribeUserAvatar(user.uid, setCustomAvatarUrl);
+  }, [configReady, user?.uid]);
+
+  useEffect(() => {
+    if (!configReady || !user?.uid || !ws.ownerId || ws.isStudentPortal || checkingRole || needsSchoolAccess) {
+      setQrSessions([]);
+      return;
+    }
+    return subscribeQrSessions(ws.ownerId, setQrSessions);
+  }, [configReady, user?.uid, ws.ownerId, ws.isStudentPortal, checkingRole, needsSchoolAccess]);
+
+  useEffect(() => {
     messagesInitRef.current = false;
     seenMessageIdsRef.current = new Set();
   }, [ws.ownerId]);
@@ -351,14 +386,18 @@ function App() {
     }
   }, [messages, user?.uid, checkingRole, needsSchoolAccess]);
 
+  const effectiveStaffPhoto = ws.isStudentPortal
+    ? (ownStudent?.photoUrl || "")
+    : (customAvatarUrl || user?.photoURL || "");
+
   useEffect(() => {
     if (!configReady || !user || checkingRole || needsSchoolAccess || !ws.ownerId) return;
     const effectiveName = (ws.isStudentPortal && ownStudent?.name) ? ownStudent.name : (ws.officerName || user.displayName || "Pengguna");
     const wsForPresence = { ...ws, officerName: effectiveName };
-    const presenceKey = `${user.uid}_${ws.ownerId}_${ws.title}_${ws.assignedClass || ""}`;
+    const presenceKey = `${user.uid}_${ws.ownerId}_${ws.title}_${ws.assignedClass || ""}_${effectiveStaffPhoto.length}`;
     if (lastPresenceKeyRef.current !== presenceKey) {
       lastPresenceKeyRef.current = presenceKey;
-      upsertPresenceLogin(wsForPresence, user);
+      upsertPresenceLogin(wsForPresence, user, effectiveStaffPhoto);
     }
     const toastKey = `${user.uid}_${ws.ownerId}_${ws.title}`;
     if (greetingShownKeyRef.current !== toastKey) {
@@ -369,11 +408,11 @@ function App() {
     }
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") {
-        heartbeatPresence(wsForPresence, user);
+        heartbeatPresence(wsForPresence, user, effectiveStaffPhoto);
       }
     }, 120000);
     const onVisChange = () => {
-      if (document.visibilityState === "visible") heartbeatPresence(wsForPresence, user);
+      if (document.visibilityState === "visible") heartbeatPresence(wsForPresence, user, effectiveStaffPhoto);
     };
     const onPageHide = () => {
       markPresenceOffline(wsForPresence, user);
@@ -385,7 +424,7 @@ function App() {
       document.removeEventListener("visibilitychange", onVisChange);
       window.removeEventListener("pagehide", onPageHide);
     };
-  }, [configReady, user?.uid, checkingRole, needsSchoolAccess, ws.ownerId, ws.title, ws.assignedClass, ownStudent?.name]);
+  }, [configReady, user?.uid, checkingRole, needsSchoolAccess, ws.ownerId, ws.title, ws.assignedClass, ownStudent?.name, effectiveStaffPhoto]);
 
   const handleLogout = async () => {
     try {
@@ -760,6 +799,7 @@ function App() {
             <strong>${ws.officerName}</strong>
             <span>${user.email || ""}</span>
           </div>
+          ${!ws.isStudentPortal && html`<button className="btn outline sm" onClick=${() => setShowStaffPhoto(true)}>Foto Profil</button>`}
           ${ws.isOwner
             ? html`<button className="btn soft sm" onClick=${() => setShowJoin(true)}>Gabung Sekolah</button>`
             : html`<button className="btn outline sm" onClick=${handleLeaveSchool}>Keluar dari Sekolah</button>`}
@@ -853,6 +893,7 @@ function App() {
             onOpenPresence=${() => setShowPresence(true)}
             messages=${messages}
             onOpenInbox=${() => setShowInbox(true)}
+            onOpenScanQr=${() => setShowStudentScanQr(true)}
           />
         `}
 
@@ -875,6 +916,8 @@ function App() {
             onOpenJoin=${() => setShowJoin(true)}
             onOpenKiosk=${() => setShowKiosk(true)}
             onOpenBulk=${() => setShowHomeBulk(true)}
+            userPhotoUrl=${effectiveStaffPhoto}
+            onOpenProfilePhoto=${() => setShowStaffPhoto(true)}
           />
         `}
 
@@ -894,6 +937,7 @@ function App() {
             }
             onOpenStudents=${() => setTab(ws.canViewReports ? "panel" : "home")}
             onOpenKiosk=${() => setShowKiosk(true)}
+            onOpenShowQr=${() => setShowQrSession(true)}
             onNotify=${notify}
           />
         `}
@@ -1089,6 +1133,7 @@ function App() {
               </div>
             </div>
             <div style=${{ display: "flex", flexDirection: "column", gap: 8 }}>
+              ${!ws.isStudentPortal && html`<button className="btn outline full" onClick=${() => { setShowMobileMenu(false); setShowStaffPhoto(true); }}>Foto Profil</button>`}
               ${ws.isOwner
                 ? html`<button className="btn soft full" onClick=${() => { setShowMobileMenu(false); setShowJoin(true); }}>Gabung Sekolah Lain</button>`
                 : html`<button className="btn outline full" onClick=${() => { setShowMobileMenu(false); handleLeaveSchool(); }}>Keluar dari Sekolah</button>`}
@@ -1200,6 +1245,77 @@ function App() {
             if (onDone) onDone();
           }, payload.recipientUid === "ALL" ? "Pesan siaran terkirim ke semua pengguna." : `Pesan terkirim ke ${payload.recipientName}.`)}
           onClose=${() => setComposeState({ open: false, target: null })}
+        />
+      `}
+
+      ${showQrSession && !ws.isStudentPortal && html`
+        <${ShowQrSessionModal}
+          ws=${ws}
+          students=${students}
+          qrSessions=${qrSessions}
+          records=${visibleRecords}
+          currentUid=${user.uid}
+          busy=${busy}
+          onCreateSession=${(opts) => runBusy(() => createQrSession(ws, user, opts), "QR Absensi siap ditampilkan untuk di-scan siswa.")}
+          onRotateSession=${(session, durationMinutes) =>
+            runBusy(() => updateQrSession(ws, session, {
+              token: generateQrSessionToken(16),
+              active: true,
+              expiresAtMs: Date.now() + durationMinutes * 60 * 1000
+            }), "Kode QR berhasil diperbarui.")
+          }
+          onUpdateOptions=${(session, opts) =>
+            runBusy(() => updateQrSession(ws, session, {
+              targetClass: opts.targetClass,
+              requireGps: opts.requireGps,
+              active: true,
+              expiresAtMs: Date.now() + (Number(opts.durationMinutes) || 120) * 60 * 1000
+            }))
+          }
+          onCloseSession=${(session) =>
+            runBusy(() => updateQrSession(ws, session, { active: false }), "Sesi QR absensi ditutup.")
+          }
+          onClose=${() => setShowQrSession(false)}
+        />
+      `}
+
+      ${showStudentScanQr && ws.isStudentPortal && ownStudent && html`
+        <${StudentScanQrModal}
+          locationState=${locationState}
+          busy=${busy}
+          onRequestLocation=${() => requestLocation()}
+          onScanQr={async (raw) => {
+            const parsed = parseCheckInQrPayload(raw);
+            if (!parsed) throw new Error("Format QR tidak dikenali. Pastikan scan QR Absensi dari layar petugas.");
+            setBusy(true);
+            try {
+              const rec = await studentCheckInByQrSession(ws, user, ownStudent, parsed, settings, locationState);
+              notify(`Absensi berhasil: ${rec.status} pukul ${rec.timeText}.`);
+              return rec;
+            } finally {
+              setBusy(false);
+            }
+          }}
+          onClose=${() => setShowStudentScanQr(false)}
+        />
+      `}
+
+      ${showStaffPhoto && !ws.isStudentPortal && html`
+        <${StaffProfilePhotoModal}
+          userName=${ws.officerName || user.displayName || ""}
+          userEmail=${user.email || ""}
+          roleLabel=${TITLE_LABELS[ws.title] || ws.title}
+          photoUrl=${effectiveStaffPhoto}
+          busy=${busy}
+          onSave=${(url) =>
+            runBusy(async () => {
+              await saveUserAvatar(user, ws, url);
+              setCustomAvatarUrl(url);
+              setShowStaffPhoto(false);
+            }, url ? "Foto profil berhasil diperbarui." : "Foto profil dihapus.")
+          }
+          onNotify=${notify}
+          onClose=${() => setShowStaffPhoto(false)}
         />
       `}
 

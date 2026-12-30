@@ -42,6 +42,26 @@ export function normalizeQr(raw) {
   return trimmed.toUpperCase().startsWith("HKR:") ? trimmed.slice(4).trim() : trimmed;
 }
 
+export function parseCheckInQrPayload(raw) {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed.startsWith("HADIRKU_CHECKIN:")) return null;
+  const parts = trimmed.split(":");
+  if (parts.length !== 4) return null;
+  const ownerId = parts[1].trim();
+  const sessionId = parts[2].trim();
+  const token = parts[3].trim();
+  if (!ownerId || !sessionId || token.length < 8) return null;
+  return { ownerId, sessionId, token };
+}
+
+export function generateQrSessionToken(length = 16) {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  const safeLen = Math.max(12, Math.min(32, Number(length) || 16));
+  const arr = new Uint8Array(safeLen);
+  crypto.getRandomValues(arr);
+  return Array.from(arr, (b) => chars[b % chars.length]).join("");
+}
+
 export function parseClassList(raw) {
   const seen = new Set();
   const out = [];

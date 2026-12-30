@@ -80,6 +80,7 @@ import com.example.ui.components.MetricCard
 import com.example.ui.components.OnlinePresenceSummaryCard
 import com.example.ui.components.SchoolLogoView
 import com.example.ui.components.StatusBadge
+import com.example.ui.components.StudentAvatarView
 import com.example.ui.components.TodayScheduleBanner
 import com.example.ui.components.VerificationSummaryRow
 import com.example.util.QrAndGeoUtils
@@ -149,30 +150,16 @@ fun DashboardScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                if (!userPhotoUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = userPhotoUrl,
-                        contentDescription = stringResource(R.string.cd_profile_avatar),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                    )
-                } else {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                    ) {
-                        Text(
-                            text = QrAndGeoUtils.initials(userName),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                }
+                StudentAvatarView(
+                    photoUrl = userPhotoUrl,
+                    name = userName,
+                    sizeDp = 48.dp,
+                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable { onOpenSettings() }
+                        .testTag("dashboard_profile_avatar")
+                )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(

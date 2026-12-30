@@ -2714,7 +2714,8 @@ class AttendanceRepository(
         displayName: String,
         email: String,
         title: OfficerTitle,
-        assignedClass: String?
+        assignedClass: String?,
+        photoUrl: String? = null
     ): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.success(Unit)
         if (ownerId.isBlank()) return Result.success(Unit)
@@ -2722,6 +2723,7 @@ class AttendanceRepository(
             val cleanName = displayName.trim().take(80).ifBlank { "Pengguna" }
             val cleanEmail = email.trim().lowercase().take(100)
             val cleanClass = QrAndGeoUtils.normalizeClassList(assignedClass).ifBlank { null }
+            val safePhoto = photoUrl?.trim()?.let { QrAndGeoUtils.safeLogoUrl(it) }?.ifBlank { null }
             @Suppress("UNCHECKED_CAST")
             val payload = mutableMapOf<String, Any?>(
                 "ownerId" to ownerId,
@@ -2730,6 +2732,7 @@ class AttendanceRepository(
                 "email" to cleanEmail.ifBlank { null },
                 "title" to title.name,
                 "assignedClass" to cleanClass,
+                "photoUrl" to safePhoto,
                 "platform" to "ANDROID",
                 "online" to true,
                 "lastLoginAt" to FieldValue.serverTimestamp(),
@@ -2750,7 +2753,8 @@ class AttendanceRepository(
         displayName: String,
         email: String,
         title: OfficerTitle,
-        assignedClass: String?
+        assignedClass: String?,
+        photoUrl: String? = null
     ): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.success(Unit)
         if (ownerId.isBlank()) return Result.success(Unit)
@@ -2768,12 +2772,16 @@ class AttendanceRepository(
             )
             if (cleanEmail.isNotBlank()) updateData["email"] = cleanEmail
             if (cleanClass != null) updateData["assignedClass"] = cleanClass
+            if (photoUrl != null) {
+                val safePhoto = QrAndGeoUtils.safeLogoUrl(photoUrl)
+                updateData["photoUrl"] = safePhoto
+            }
             presenceCollection(ownerId).document(uid).update(updateData).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            upsertPresenceLogin(ownerId, displayName, email, title, assignedClass)
+            upsertPresenceLogin(ownerId, displayName, email, title, assignedClass, photoUrl)
         }
     }
 
@@ -3353,6 +3361,332 @@ class AttendanceRepository(
                 if (isUpdate) batch.update(ref, data) else batch.set(ref, data)
             }
             batch.commit().await()
+        }
+    }
+
+    // ---- Staff Profile Avatar ----
+    private fun avatarDoc(uid: String) =
+        db.collection("users").document(uid).collection("profile").document("avatar")
+
+    fun observeUserAvatar(uid: String): Flow<String> = flow {
+        if (uid.isBlank()) {
+            emit("")
+            return@flow
+        }
+        emitAll(
+            avatarDoc(uid).snapshots().map { snap ->
+                QrAndGeoUtils.safeLogoUrl(snap.getString("photoUrl"))
+            }.catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                emit("")
+            }
+        )
+    }
+
+    suspend fun saveUserAvatar(
+        photoUrl: String,
+        ownerIdForPresenceSync: String?
+    ): Result<Unit> {
+        var docPath = "users/unknown/profile/avatar"
+        return try {
+            val uid = requireUserId()
+            val clean = photoUrl.trim()
+            val safe = if (clean.isEmpty()) "" else QrAndGeoUtils.safeLogoUrl(clean)
+            if (clean.isNotEmpty() && safe.isEmpty()) {
+                return Result.failure(IllegalArgumentException("Foto profil harus berupa gambar PNG/JPG/WebP (< 145 KB) atau URL https:// yang valid."))
+            }
+            val ref = avatarDoc(uid)
+            docPath = ref.path
+            val snap = ref.get().await()
+            val data = mapOf<String, Any>(
+                "userId" to uid,
+                "photoUrl" to safe,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (snap.exists()) {
+                ref.update(mapOf("photoUrl" to safe, "updatedAt" to FieldValue.serverTimestamp())).await()
+            } else {
+                ref.set(data).await()
+            }
+            if (!ownerIdForPresenceSync.isNullOrBlank()) {
+                try {
+                    presenceCollection(ownerIdForPresenceSync).document(uid).update(
+                        mapOf(
+                            "photoUrl" to safe,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                } catch (_: Exception) {
+                }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // ---- Officer QR Check-In Sessions (Scanned by Students) ----
+    private fun qrSessionsCollection(ownerId: String) =
+        db.collection("users").document(ownerId).collection("qrSessions")
+
+    fun observeQrSessions(ownerId: String): Flow<List<QrCheckInSession>> = flow {
+        if (ownerId.isBlank()) {
+            emit(emptyList())
+            return@flow
+        }
+        emitAll(
+            qrSessionsCollection(ownerId).snapshots().map { snap ->
+                snap.documents.mapNotNull { doc ->
+                    doc.toObject(
+                        QrCheckInSession::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )?.copy(id = doc.id)
+                }.sortedByDescending {
+                    (it.updatedAt ?: it.createdAt)?.toDate()?.time ?: 0L
+                }
+            }.catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                emit(emptyList())
+            }
+        )
+    }
+
+    suspend fun createQrSession(
+        ownerId: String,
+        createdByName: String,
+        createdByRole: String,
+        targetClass: String,
+        requireGps: Boolean,
+        durationMinutes: Int = 120
+    ): Result<QrCheckInSession> {
+        var docPath = "users/$ownerId/qrSessions"
+        return try {
+            val uid = requireUserId()
+            require(ownerId.isNotBlank()) { "Sekolah tidak valid." }
+            val cleanTarget = if (targetClass.isBlank() || targetClass.equals("ALL", ignoreCase = true)) {
+                "ALL"
+            } else {
+                QrAndGeoUtils.normalizeClassList(targetClass).take(240).ifBlank { "ALL" }
+            }
+            val dateKey = QrAndGeoUtils.todayDateKey()
+            val token = QrAndGeoUtils.generateQrSessionToken(16)
+            val expiresAtMs = System.currentTimeMillis() + (durationMinutes.coerceIn(5, 720) * 60_000L)
+            val docRef = qrSessionsCollection(ownerId).document()
+            docPath = docRef.path
+            val payload = mapOf<String, Any>(
+                "ownerId" to ownerId,
+                "sessionId" to docRef.id,
+                "token" to token,
+                "createdByUid" to uid,
+                "createdByName" to createdByName.trim().take(80).ifBlank { "Petugas" },
+                "createdByRole" to createdByRole.trim().take(40).ifBlank { "Petugas" },
+                "targetClass" to cleanTarget,
+                "dateKey" to dateKey,
+                "active" to true,
+                "requireGps" to requireGps,
+                "expiresAtMs" to expiresAtMs,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(
+                QrCheckInSession(
+                    id = docRef.id,
+                    ownerId = ownerId,
+                    sessionId = docRef.id,
+                    token = token,
+                    createdByUid = uid,
+                    createdByName = payload["createdByName"] as String,
+                    createdByRole = payload["createdByRole"] as String,
+                    targetClass = cleanTarget,
+                    dateKey = dateKey,
+                    active = true,
+                    requireGps = requireGps,
+                    expiresAtMs = expiresAtMs
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateQrSession(
+        ownerId: String,
+        session: QrCheckInSession,
+        newToken: String = session.token,
+        targetClass: String = session.targetClass,
+        requireGps: Boolean = session.requireGps,
+        active: Boolean = session.active,
+        expiresAtMs: Long = session.expiresAtMs
+    ): Result<QrCheckInSession> {
+        val sid = session.effectiveId
+        var docPath = "users/$ownerId/qrSessions/$sid"
+        return try {
+            requireUserId()
+            val cleanTarget = if (targetClass.isBlank() || targetClass.equals("ALL", ignoreCase = true)) {
+                "ALL"
+            } else {
+                QrAndGeoUtils.normalizeClassList(targetClass).take(240).ifBlank { "ALL" }
+            }
+            val dateKey = QrAndGeoUtils.todayDateKey()
+            qrSessionsCollection(ownerId).document(sid).update(
+                mapOf(
+                    "token" to newToken,
+                    "targetClass" to cleanTarget,
+                    "dateKey" to dateKey,
+                    "active" to active,
+                    "requireGps" to requireGps,
+                    "expiresAtMs" to expiresAtMs,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(
+                session.copy(
+                    id = sid,
+                    sessionId = sid,
+                    token = newToken,
+                    targetClass = cleanTarget,
+                    dateKey = dateKey,
+                    active = active,
+                    requireGps = requireGps,
+                    expiresAtMs = expiresAtMs
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun studentCheckInByQrSession(
+        ownerId: String,
+        student: Student,
+        parsedQr: QrAndGeoUtils.ParsedCheckInQr,
+        settings: SchoolSettings,
+        locationState: DeviceLocationState
+    ): Result<AttendanceRecord> {
+        var docPath = "users/$ownerId/qrSessions/${parsedQr.sessionId}"
+        return try {
+            val uid = requireUserId()
+            if (parsedQr.ownerId != ownerId) {
+                return Result.failure(IllegalArgumentException("QR Code ini berasal dari sekolah yang berbeda."))
+            }
+            val sessionSnap = qrSessionsCollection(ownerId).document(parsedQr.sessionId).get().await()
+            if (!sessionSnap.exists()) {
+                return Result.failure(IllegalArgumentException("Sesi QR absensi tidak ditemukan atau sudah dihapus."))
+            }
+            val session = sessionSnap.toObject(QrCheckInSession::class.java)?.copy(id = sessionSnap.id)
+                ?: return Result.failure(IllegalArgumentException("Data sesi QR tidak valid."))
+            if (!session.active) {
+                return Result.failure(IllegalArgumentException("Sesi QR absensi sudah ditutup oleh petugas."))
+            }
+            if (session.token != parsedQr.token) {
+                return Result.failure(IllegalArgumentException("Kode QR sudah diperbarui oleh petugas. Scan QR terbaru di layar petugas."))
+            }
+            val today = QrAndGeoUtils.todayDateKey()
+            if (session.dateKey != today) {
+                return Result.failure(IllegalArgumentException("QR Code ini untuk tanggal ${session.dateKey}, bukan hari ini."))
+            }
+            if (session.isExpired()) {
+                return Result.failure(IllegalArgumentException("Sesi QR absensi sudah kedaluwarsa. Minta petugas membuat QR baru."))
+            }
+            if (session.targetClass != "ALL" && !QrAndGeoUtils.matchesAssignedClass(session.targetClass, student.className)) {
+                return Result.failure(IllegalArgumentException("QR Code ini khusus kelas ${QrAndGeoUtils.formatClassList(session.targetClass)}."))
+            }
+            if (session.requireGps && !locationState.withinRadius) {
+                return Result.failure(IllegalArgumentException("Sesi ini mewajibkan kamu berada di dalam radius GPS sekolah (${settings.radiusInt()} m). Periksa lokasi GPS lalu coba lagi."))
+            }
+
+            // Duplicate check for today
+            val existingTodaySnap = attendanceCollection(ownerId)
+                .whereEqualTo("studentId", student.id)
+                .get()
+                .await()
+            val already = existingTodaySnap.documents
+                .mapNotNull { it.toObject(AttendanceRecord::class.java)?.copy(id = it.id) }
+                .firstOrNull { it.dateKey == today }
+            if (already != null) {
+                return Result.failure(
+                    IllegalStateException("Kamu sudah absen hari ini (${already.parsedStatus.label} pukul ${already.timeText}).")
+                )
+            }
+
+            val timeText = QrAndGeoUtils.currentTimeText()
+            val status = QrAndGeoUtils.computeAttendanceStatus(settings)
+            val locVerified = locationState.withinRadius
+            val method = if (locVerified) CheckInMethod.QR_MAP_FACE else CheckInMethod.QR
+            val noteText = "Scan QR Petugas: ${session.createdByName} (${session.createdByRole})".take(200)
+            val detId = "qr_${today}_${student.id}".replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(120)
+            val docRef = attendanceCollection(ownerId).document(detId)
+            docPath = docRef.path
+            @Suppress("UNCHECKED_CAST")
+            val payload = mutableMapOf<String, Any?>(
+                "userId" to ownerId,
+                "studentId" to student.id,
+                "studentName" to student.name.trim().take(80),
+                "studentNis" to student.nis.trim().take(30),
+                "className" to student.className.trim().take(40),
+                "dateKey" to today,
+                "timeText" to timeText,
+                "status" to status.name,
+                "method" to method.name,
+                "latitude" to locationState.latitude,
+                "longitude" to locationState.longitude,
+                "distanceMeters" to locationState.distanceToSchoolMeters?.coerceIn(0, 20000000),
+                "locationVerified" to locVerified,
+                "faceVerified" to false,
+                "qrVerified" to true,
+                "notes" to noteText,
+                "recordedByUid" to uid,
+                "recordedByName" to student.name.trim().take(80),
+                "recordedByRole" to "Siswa (Scan QR)",
+                "qrSessionId" to session.effectiveId,
+                "qrSessionToken" to session.token,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null } as Map<String, Any>
+            docRef.set(payload).await()
+            Result.success(
+                AttendanceRecord(
+                    id = docRef.id,
+                    userId = ownerId,
+                    studentId = student.id,
+                    studentName = student.name,
+                    studentNis = student.nis,
+                    className = student.className,
+                    dateKey = today,
+                    timeText = timeText,
+                    status = status.name,
+                    method = method.name,
+                    locationVerified = locVerified,
+                    qrVerified = true,
+                    notes = noteText,
+                    recordedByUid = uid,
+                    recordedByName = student.name,
+                    recordedByRole = "Siswa (Scan QR)",
+                    qrSessionId = session.effectiveId,
+                    qrSessionToken = session.token
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
         }
     }
 }

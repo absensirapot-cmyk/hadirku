@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "https://esm.sh/react@18.3.1";
 import { TITLE_LABELS } from "./firebase-service.js";
 import { html } from "./components.js";
-import { formatClassList, formatRelativeTimeId, initials, isPresenceOnline, toMillisSafe } from "./qr-csv.js";
+import { formatClassList, formatRelativeTimeId, initials, isPresenceOnline, safeLogoSrc, toMillisSafe } from "./qr-csv.js";
 
 export function LoginGreetingBanner({ title, subtitle, onDismiss, holidayGreeting = null }) {
   if (!title) return null;
@@ -66,7 +66,10 @@ export function OnlinePresenceCard({ presences = [], currentUid = "", onOpen }) 
         <div className="presence-avatars" aria-hidden="true">
           ${preview.map((p) => {
             const on = onlineUsers.some((x) => x.uid === p.uid);
-            return html`<span key=${p.uid} className=${`presence-mini-avatar ${on ? "online" : ""}`}>${initials(p.displayName || "?").slice(0, 2)}</span>`;
+            const src = safeLogoSrc(p.photoUrl);
+            return src
+              ? html`<img key=${p.uid} src=${src} alt=${p.displayName || ""} className=${`presence-mini-avatar ${on ? "online" : ""}`} style=${{ objectFit: "cover" }} />`
+              : html`<span key=${p.uid} className=${`presence-mini-avatar ${on ? "online" : ""}`}>${initials(p.displayName || "?").slice(0, 2)}</span>`;
           })}
         </div>
       `}
@@ -138,7 +141,9 @@ export function OnlinePresenceModal({ presences = [], currentUid = "", canSeeEma
             return html`
               <div key=${p.uid} className=${`presence-row ${p.isOnline ? "online" : ""}`}>
                 <div className="presence-row-avatar-wrap">
-                  <div className=${`presence-row-avatar ${p.isOnline ? "online" : ""}`}>${initials(p.displayName || "?")}</div>
+                  ${safeLogoSrc(p.photoUrl)
+                    ? html`<img src=${safeLogoSrc(p.photoUrl)} alt=${p.displayName || ""} className=${`presence-row-avatar ${p.isOnline ? "online" : ""}`} style=${{ objectFit: "cover" }} />`
+                    : html`<div className=${`presence-row-avatar ${p.isOnline ? "online" : ""}`}>${initials(p.displayName || "?")}</div>`}
                   <span className=${`presence-row-dot ${p.isOnline ? "online" : ""}`}></span>
                 </div>
                 <div className="presence-row-info">

@@ -44,6 +44,38 @@ object QrAndGeoUtils {
         }
     }
 
+    data class ParsedCheckInQr(
+        val ownerId: String,
+        val sessionId: String,
+        val token: String
+    )
+
+    fun parseCheckInQrPayload(raw: String?): ParsedCheckInQr? {
+        val clean = raw?.trim().orEmpty()
+        if (!clean.startsWith("HADIRKU_CHECKIN:")) return null
+        val parts = clean.split(":")
+        if (parts.size != 4) return null
+        val ownerId = parts[1].trim()
+        val sessionId = parts[2].trim()
+        val token = parts[3].trim()
+        val idRegex = Regex("^[a-zA-Z0-9_\\-]{1,128}$")
+        val tokenRegex = Regex("^[a-zA-Z0-9]{8,64}$")
+        if (!ownerId.matches(idRegex) || !sessionId.matches(idRegex) || !token.matches(tokenRegex)) {
+            return null
+        }
+        return ParsedCheckInQr(ownerId, sessionId, token)
+    }
+
+    fun generateQrSessionToken(length: Int = 16): String {
+        val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789"
+        val rnd = java.security.SecureRandom()
+        return buildString(length) {
+            repeat(length) {
+                append(alphabet[rnd.nextInt(alphabet.length)])
+            }
+        }
+    }
+
     fun parseClassList(raw: String?): List<String> {
         if (raw.isNullOrBlank()) return emptyList()
         val seen = LinkedHashSet<String>()

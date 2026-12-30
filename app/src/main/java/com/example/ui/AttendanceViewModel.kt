@@ -16,6 +16,7 @@ import com.example.data.MessagePriority
 import com.example.data.Officer
 import com.example.data.OfficerSeedRow
 import com.example.data.OfficerTitle
+import com.example.data.QrCheckInSession
 import com.example.data.SchoolMessage
 import com.example.data.SchoolSettings
 import com.example.data.Student
@@ -342,6 +343,31 @@ class AttendanceViewModel(
                         Log.w(TAG, "Error observing own student attendance", error)
                         emit(emptyList())
                     }
+            } else {
+                flowOf(emptyList())
+            }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
+        )
+
+    val customAvatarUrlState: StateFlow<String> =
+        repository.observeUserAvatar(currentUserId)
+            .catch { error ->
+                Log.w(TAG, "Error observing avatar", error)
+                emit("")
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = ""
+            )
+
+    val qrSessionsState: StateFlow<List<QrCheckInSession>> =
+        workspaceKeyFlow.flatMapLatest { (ownerId, isStudent, _) ->
+            if (ownerId.isNotBlank() && !isStudent) {
+                repository.observeQrSessions(ownerId)
             } else {
                 flowOf(emptyList())
             }
@@ -1578,30 +1604,34 @@ class AttendanceViewModel(
         }
     }
 
-    fun recordLoginPresence(email: String, overrideDisplayName: String? = null) {
+    fun recordLoginPresence(email: String, overrideDisplayName: String? = null, fallbackPhotoUrl: String? = null) {
         val ws = activeWorkspace.value
         val name = overrideDisplayName?.takeIf { it.isNotBlank() } ?: ws.officerName.ifBlank { currentUserDisplayName }
+        val photo = customAvatarUrlState.value.ifBlank { fallbackPhotoUrl.orEmpty() }.ifBlank { null }
         viewModelScope.launch {
             repository.upsertPresenceLogin(
                 ownerId = ws.ownerId,
                 displayName = name,
                 email = email,
                 title = ws.title,
-                assignedClass = ws.assignedClass
+                assignedClass = ws.assignedClass,
+                photoUrl = photo
             )
         }
     }
 
-    fun heartbeatPresence(email: String, overrideDisplayName: String? = null) {
+    fun heartbeatPresence(email: String, overrideDisplayName: String? = null, fallbackPhotoUrl: String? = null) {
         val ws = activeWorkspace.value
         val name = overrideDisplayName?.takeIf { it.isNotBlank() } ?: ws.officerName.ifBlank { currentUserDisplayName }
+        val photo = customAvatarUrlState.value.ifBlank { fallbackPhotoUrl.orEmpty() }.ifBlank { null }
         viewModelScope.launch {
             repository.heartbeatPresence(
                 ownerId = ws.ownerId,
                 displayName = name,
                 email = email,
                 title = ws.title,
-                assignedClass = ws.assignedClass
+                assignedClass = ws.assignedClass,
+                photoUrl = photo
             )
         }
     }
@@ -1813,6 +1843,183 @@ class AttendanceViewModel(
     fun refreshWorkspaceData() {
         workspaceRefreshEpoch.value += 1
         _events.tryEmit("Data sekolah disegarkan dari server.")
+    }
+
+    fun saveStaffProfilePhoto(photoUrl: String, onDone: () -> Unit = {}) {
+        val ws = activeWorkspace.value
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.saveUserAvatar(
+                photoUrl = photoUrl,
+                ownerIdForPresenceSync = if (!ws.isStudentPortal) ws.ownerId else null
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = {
+                    _events.tryEmit(if (photoUrl.isBlank()) "Foto profil dihapus." else "Foto profil berhasil diperbarui.")
+                    onDone()
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal menyimpan foto profil.")
+                }
+            )
+        }
+    }
+
+    fun createQrSession(
+        targetClass: String,
+        requireGps: Boolean,
+        durationMinutes: Int = 120,
+        onDone: (QrCheckInSession) -> Unit = {}
+    ) {
+        val ws = activeWorkspace.value
+        if (ws.isStudentPortal) {
+            _events.tryEmit("Hanya Admin, Walas, atau Petugas yang dapat membuat QR absensi.")
+            return
+        }
+        viewModelScope.launch {
+            _busy.value = true
+            val effectiveTarget = if (ws.isClassScopedOfficer && !ws.assignedClass.isNullOrBlank()) {
+                if (targetClass.equals("ALL", ignoreCase = true) || !QrAndGeoUtils.matchesAssignedClass(ws.assignedClass, targetClass)) {
+                    ws.assignedClass
+                } else {
+                    targetClass
+                }
+            } else {
+                targetClass
+            }
+            val result = repository.createQrSession(
+                ownerId = ws.ownerId,
+                createdByName = ws.officerName.ifBlank { currentUserDisplayName },
+                createdByRole = ws.title.label,
+                targetClass = effectiveTarget,
+                requireGps = requireGps,
+                durationMinutes = durationMinutes
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = { session ->
+                    _events.tryEmit("QR Absensi siap ditampilkan untuk di-scan siswa.")
+                    onDone(session)
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal membuat sesi QR absensi.")
+                }
+            )
+        }
+    }
+
+    fun rotateQrSession(session: QrCheckInSession, durationMinutes: Int = 120, onDone: (QrCheckInSession) -> Unit = {}) {
+        val ws = activeWorkspace.value
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.updateQrSession(
+                ownerId = ws.ownerId,
+                session = session,
+                newToken = QrAndGeoUtils.generateQrSessionToken(16),
+                active = true,
+                expiresAtMs = System.currentTimeMillis() + (durationMinutes.coerceIn(5, 720) * 60_000L)
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = { updated ->
+                    _events.tryEmit("Kode QR berhasil diperbarui.")
+                    onDone(updated)
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal memperbarui kode QR.")
+                }
+            )
+        }
+    }
+
+    fun updateQrSessionOptions(
+        session: QrCheckInSession,
+        targetClass: String,
+        requireGps: Boolean,
+        durationMinutes: Int = 120,
+        onDone: (QrCheckInSession) -> Unit = {}
+    ) {
+        val ws = activeWorkspace.value
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.updateQrSession(
+                ownerId = ws.ownerId,
+                session = session,
+                targetClass = targetClass,
+                requireGps = requireGps,
+                active = true,
+                expiresAtMs = System.currentTimeMillis() + (durationMinutes.coerceIn(5, 720) * 60_000L)
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = { updated ->
+                    onDone(updated)
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal mengubah pengaturan sesi QR.")
+                }
+            )
+        }
+    }
+
+    fun closeQrSession(session: QrCheckInSession, onDone: () -> Unit = {}) {
+        val ws = activeWorkspace.value
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.updateQrSession(
+                ownerId = ws.ownerId,
+                session = session,
+                active = false
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = {
+                    _events.tryEmit("Sesi QR absensi ditutup.")
+                    onDone()
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal menutup sesi QR.")
+                }
+            )
+        }
+    }
+
+    fun studentScanQrSession(
+        rawQr: String,
+        student: Student,
+        settings: SchoolSettings,
+        locationState: DeviceLocationState,
+        onResult: (Result<AttendanceRecord>) -> Unit
+    ) {
+        val ws = activeWorkspace.value
+        val parsed = QrAndGeoUtils.parseCheckInQrPayload(rawQr)
+        if (parsed == null) {
+            onResult(Result.failure(IllegalArgumentException("Format QR tidak dikenali. Pastikan scan QR Absensi dari layar petugas.")))
+            return
+        }
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.studentCheckInByQrSession(
+                ownerId = ws.ownerId,
+                student = student,
+                parsedQr = parsed,
+                settings = settings,
+                locationState = locationState
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = { rec ->
+                    _events.tryEmit("Absensi berhasil: ${rec.parsedStatus.label} pukul ${rec.timeText}.")
+                    onResult(Result.success(rec))
+                },
+                onFailure = { e ->
+                    val msg = e.message ?: "Gagal mencatat absensi dari QR."
+                    _events.tryEmit(msg)
+                    onResult(Result.failure(e))
+                }
+            )
+        }
     }
 
     private companion object {

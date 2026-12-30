@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.MedicalServices
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.School
@@ -122,6 +123,7 @@ fun StudentHomeTab(
     onOpenPresence: () -> Unit = {},
     messages: List<SchoolMessage> = emptyList(),
     onOpenInbox: () -> Unit = {},
+    onOpenScanQr: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val sorted = remember(records) {
@@ -344,6 +346,23 @@ fun StudentHomeTab(
                     Spacer(Modifier.width(6.dp))
                     Text("Ubah Profil", maxLines = 1, softWrap = false)
                 }
+            }
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = onOpenScanQr,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.tertiary,
+                    contentColor = MaterialTheme.colorScheme.onTertiary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("student_scan_officer_qr_button")
+            ) {
+                Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Scan QR Petugas", maxLines = 1, softWrap = false)
             }
             if (settings?.examCardPublished == true) {
                 Spacer(Modifier.height(8.dp))
@@ -595,6 +614,7 @@ fun StudentQrTab(
     schoolName: String,
     settings: SchoolSettings? = null,
     onNotify: (String) -> Unit,
+    onOpenScanQr: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -666,6 +686,22 @@ fun StudentQrTab(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth()
         )
+        Button(
+            onClick = onOpenScanQr,
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.tertiary,
+                contentColor = MaterialTheme.colorScheme.onTertiary
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("student_qr_tab_scan_button")
+        ) {
+            Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Scan QR dari Layar Petugas", maxLines = 1, softWrap = false)
+        }
 
         Card(
             shape = MaterialTheme.shapes.extraLarge,

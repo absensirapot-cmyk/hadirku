@@ -104,7 +104,9 @@ export function HomeView({
   onNavigate,
   onOpenJoin,
   onOpenKiosk,
-  onOpenBulk
+  onOpenBulk,
+  userPhotoUrl = "",
+  onOpenProfilePhoto = null
 }) {
   const today = todayKey();
   const todayRecs = useMemo(() => records.filter((r) => r.dateKey === today), [records, today]);
@@ -146,7 +148,20 @@ export function HomeView({
         </div>
         <div className="hero">
           <div className="hero-left">
-            ${(settings.foundationLogoDataUrl || settings.logoDataUrl) && html`
+            ${onOpenProfilePhoto && html`
+              <button
+                type="button"
+                onClick=${onOpenProfilePhoto}
+                title="Ubah Foto Profil"
+                aria-label="Ubah Foto Profil"
+                style=${{ padding: 0, border: "2px solid rgba(255,255,255,0.75)", borderRadius: "50%", background: "rgba(255,255,255,0.2)", cursor: "pointer", width: 52, height: 52, overflow: "hidden", flexShrink: 0, display: "grid", placeItems: "center", color: "#fff", fontWeight: 700 }}
+              >
+                ${safeLogoSrc(userPhotoUrl)
+                  ? html`<img src=${safeLogoSrc(userPhotoUrl)} alt="Foto profil" style=${{ width: "100%", height: "100%", objectFit: "cover" }} />`
+                  : html`<span>${initials(ws.officerName || "P")}</span>`}
+              </button>
+            `}
+            ${!onOpenProfilePhoto && (settings.foundationLogoDataUrl || settings.logoDataUrl) && html`
               <div className="hero-logos">
                 ${settings.logoDataUrl && html`<${SchoolLogo} logoDataUrl=${settings.logoDataUrl} schoolName=${settings.schoolName} size=${54} rounded=${14} />`}
                 ${settings.foundationLogoDataUrl && html`<${SchoolLogo} logoDataUrl=${settings.foundationLogoDataUrl} schoolName="Yayasan" size=${54} rounded=${14} />`}

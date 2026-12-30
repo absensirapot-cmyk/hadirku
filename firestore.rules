@@ -123,6 +123,7 @@ service cloud.firestore {
              (!('email' in data) || (data.email is string && data.email.size() <= 100)) &&
              data.title is string && isValidOfficerTitle(data.title) &&
              (!('assignedClass' in data) || (data.assignedClass is string && data.assignedClass.size() <= 240)) &&
+             (!('photoUrl' in data) || isValidLogoUrl(data.photoUrl)) &&
              data.platform is string && data.platform in ['ANDROID', 'WEB'] &&
              data.online is bool &&
              isValidTimestamp(data.lastLoginAt) &&
@@ -377,8 +378,54 @@ service cloud.firestore {
              (!('recordedByUid' in data) || (data.recordedByUid is string && data.recordedByUid.size() <= 128)) &&
              (!('recordedByName' in data) || (data.recordedByName is string && data.recordedByName.size() <= 80)) &&
              (!('recordedByRole' in data) || (data.recordedByRole is string && data.recordedByRole.size() <= 40)) &&
+             (!('qrSessionId' in data) || (data.qrSessionId is string && isValidId(data.qrSessionId))) &&
+             (!('qrSessionToken' in data) || (data.qrSessionToken is string && data.qrSessionToken.size() >= 6 && data.qrSessionToken.size() <= 64)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidQrSession(data, ownerId, sessionId) {
+      return data.ownerId is string && data.ownerId == ownerId &&
+             data.sessionId is string && data.sessionId == sessionId &&
+             data.token is string && data.token.size() >= 8 && data.token.size() <= 64 &&
+             data.token.matches('^[a-zA-Z0-9]+$') &&
+             data.createdByUid is string && isValidId(data.createdByUid) &&
+             data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 80 &&
+             data.createdByRole is string && data.createdByRole.size() >= 1 && data.createdByRole.size() <= 40 &&
+             data.targetClass is string && data.targetClass.size() >= 1 && data.targetClass.size() <= 240 &&
+             data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             data.active is bool &&
+             data.requireGps is bool &&
+             data.expiresAtMs is int && data.expiresAtMs > 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function qrSessionPath(ownerId, sessionId) {
+      return /databases/$(database)/documents/users/$(ownerId)/qrSessions/$(sessionId);
+    }
+
+    function isValidStudentQrCheckIn(ownerId, data) {
+      return isActiveStudentMember(ownerId) &&
+             data.studentId == studentMemberData(ownerId).studentId &&
+             data.className == studentMemberData(ownerId).className &&
+             data.qrVerified == true &&
+             data.status in ['HADIR', 'TERLAMBAT'] &&
+             ('recordedByUid' in data) &&
+             data.recordedByUid == request.auth.uid &&
+             ('qrSessionId' in data) && isValidId(data.qrSessionId) &&
+             ('qrSessionToken' in data) && data.qrSessionToken is string &&
+             exists(qrSessionPath(ownerId, data.qrSessionId)) &&
+             get(qrSessionPath(ownerId, data.qrSessionId)).data.active == true &&
+             get(qrSessionPath(ownerId, data.qrSessionId)).data.token == data.qrSessionToken &&
+             get(qrSessionPath(ownerId, data.qrSessionId)).data.dateKey == data.dateKey &&
+             get(qrSessionPath(ownerId, data.qrSessionId)).data.expiresAtMs >= request.time.toMillis() &&
+             (
+               get(qrSessionPath(ownerId, data.qrSessionId)).data.targetClass == 'ALL' ||
+               get(qrSessionPath(ownerId, data.qrSessionId)).data.targetClass == data.className ||
+               get(qrSessionPath(ownerId, data.qrSessionId)).data.targetClass.split(',').hasAny([data.className])
+             ) &&
+             (!get(qrSessionPath(ownerId, data.qrSessionId)).data.requireGps || data.locationVerified == true);
     }
 
     // Lookup map: exact 6-char school code -> ownerId (no list allowed!)
@@ -450,33 +497,52 @@ service cloud.firestore {
       allow delete: if isValidId(inviteId) && isSchoolAdmin(existing().ownerId);
     }
 
-    // Per-user saved workspace pointer (strictly private to each user)
+    // Per-user saved workspace pointer & avatar (strictly private to each user)
     match /users/{userId}/profile/{docId} {
       allow get: if isOwner(userId) && isValidId(docId);
       allow list: if isOwner(userId);
 
-      allow create: if isOwner(userId) &&
-                       docId == 'workspace' &&
-                       isValidWorkspaceProfile(incoming(), userId) &&
-                       incoming().keys().hasAll([
-                         'userId', 'activeOwnerId', 'schoolCode', 'officerId',
-                         'officerName', 'title', 'createdAt', 'updatedAt'
-                       ]) &&
-                       incoming().keys().hasOnly([
-                         'userId', 'activeOwnerId', 'schoolCode', 'officerId',
-                         'officerName', 'title', 'assignedClass', 'studentId', 'studentNis',
-                         'createdAt', 'updatedAt'
-                       ]);
+      allow create: if isOwner(userId) && (
+                       (
+                         docId == 'workspace' &&
+                         isValidWorkspaceProfile(incoming(), userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'activeOwnerId', 'schoolCode', 'officerId',
+                           'officerName', 'title', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'activeOwnerId', 'schoolCode', 'officerId',
+                           'officerName', 'title', 'assignedClass', 'studentId', 'studentNis',
+                           'createdAt', 'updatedAt'
+                         ])
+                       ) || (
+                         docId == 'avatar' &&
+                         incoming().userId == userId &&
+                         isValidLogoUrl(incoming().photoUrl) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().keys().hasAll(['userId', 'photoUrl', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'photoUrl', 'updatedAt'])
+                       )
+                     );
 
-      allow update: if isOwner(userId) &&
-                       docId == 'workspace' &&
-                       isValidWorkspaceProfile(incoming(), userId) &&
-                       incoming().userId == existing().userId &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly([
-                         'activeOwnerId', 'schoolCode', 'officerId', 'officerName',
-                         'title', 'assignedClass', 'studentId', 'studentNis', 'updatedAt'
-                       ]);
+      allow update: if isOwner(userId) && (
+                       (
+                         docId == 'workspace' &&
+                         isValidWorkspaceProfile(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'activeOwnerId', 'schoolCode', 'officerId', 'officerName',
+                           'title', 'assignedClass', 'studentId', 'studentNis', 'updatedAt'
+                         ])
+                       ) || (
+                         docId == 'avatar' &&
+                         incoming().userId == existing().userId &&
+                         isValidLogoUrl(incoming().photoUrl) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['photoUrl', 'updatedAt'])
+                       )
+                     );
 
       allow delete: if isOwner(userId) && isValidId(docId);
     }
@@ -868,7 +934,7 @@ service cloud.firestore {
                        ]) &&
                        incoming().keys().hasOnly([
                          'ownerId', 'uid', 'displayName', 'email', 'title',
-                         'assignedClass', 'platform', 'online',
+                         'assignedClass', 'photoUrl', 'platform', 'online',
                          'lastLoginAt', 'lastSeenAt', 'updatedAt'
                        ]);
 
@@ -879,7 +945,7 @@ service cloud.firestore {
                        incoming().ownerId == existing().ownerId &&
                        incoming().uid == existing().uid &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
-                         'displayName', 'email', 'title', 'assignedClass',
+                         'displayName', 'email', 'title', 'assignedClass', 'photoUrl',
                          'platform', 'online', 'lastLoginAt', 'lastSeenAt', 'updatedAt'
                        ]);
 
@@ -947,6 +1013,42 @@ service cloud.firestore {
       allow delete: if isValidId(messageId) && isSchoolAdmin(userId);
     }
 
+    // Officer-displayed QR check-in sessions scanned by students
+    match /users/{userId}/qrSessions/{sessionId} {
+      allow get: if isValidId(sessionId) && (isSchoolStaffOrMember(userId) || isActiveStudentMember(userId));
+      allow list: if isSchoolStaffOrMember(userId);
+
+      allow create: if isValidId(sessionId) &&
+                       isSchoolStaffOrMember(userId) &&
+                       isValidQrSession(incoming(), userId, sessionId) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'ownerId', 'sessionId', 'token', 'createdByUid', 'createdByName',
+                         'createdByRole', 'targetClass', 'dateKey', 'active', 'requireGps',
+                         'expiresAtMs', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerId', 'sessionId', 'token', 'createdByUid', 'createdByName',
+                         'createdByRole', 'targetClass', 'dateKey', 'active', 'requireGps',
+                         'expiresAtMs', 'createdAt', 'updatedAt'
+                       ]);
+
+      allow update: if isValidId(sessionId) &&
+                       (isSchoolAdmin(userId) || (isActiveMember(userId) && existing().createdByUid == request.auth.uid)) &&
+                       isValidQrSession(incoming(), userId, sessionId) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().sessionId == existing().sessionId &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'token', 'targetClass', 'dateKey', 'active', 'requireGps',
+                         'expiresAtMs', 'updatedAt'
+                       ]);
+
+      allow delete: if isValidId(sessionId) &&
+                       (isSchoolAdmin(userId) || (isActiveMember(userId) && existing().createdByUid == request.auth.uid));
+    }
+
     // Shared real-time attendance records
     match /users/{userId}/attendance/{recordId} {
       allow get: if isValidId(recordId) && (
@@ -970,6 +1072,7 @@ service cloud.firestore {
                          'latitude', 'longitude', 'distanceMeters',
                          'locationVerified', 'faceVerified', 'qrVerified',
                          'notes', 'recordedByUid', 'recordedByName', 'recordedByRole',
+                         'qrSessionId', 'qrSessionToken',
                          'createdAt', 'updatedAt'
                        ]) &&
                        exists(studentPath(userId, incoming().studentId)) &&
@@ -981,7 +1084,8 @@ service cloud.firestore {
                            memberMatchesClass(userId, incoming().className) &&
                            ('recordedByUid' in incoming()) &&
                            incoming().recordedByUid == request.auth.uid
-                         )
+                         ) ||
+                         isValidStudentQrCheckIn(userId, incoming())
                        );
 
       allow update: if isValidId(recordId) &&

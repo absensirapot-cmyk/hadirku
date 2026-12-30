@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Verified
@@ -109,6 +110,7 @@ fun CheckInScreen(
     ) -> Unit,
     onOpenStudents: () -> Unit,
     onOpenKiosk: (() -> Unit)? = null,
+    onOpenShowQr: (() -> Unit)? = null,
     assignedClassFilter: String? = null,
     records: List<AttendanceRecord> = emptyList(),
     modifier: Modifier = Modifier
@@ -243,6 +245,25 @@ fun CheckInScreen(
             settings = settings,
             noteSuffix = "Absensi tetap dapat dicatat bila ada kegiatan khusus"
         )
+
+        if (onOpenShowQr != null) {
+            OutlinedButton(
+                onClick = onOpenShowQr,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("checkin_show_qr_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.QrCode2,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Tampilkan QR untuk Di-scan Siswa", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
 
         // Active Student Selector Card
         Card(

@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.Manifest
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,7 +22,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.Button
@@ -59,8 +62,10 @@ import com.example.R
 import com.example.data.DeviceLocationState
 import com.example.data.SchoolSettings
 import com.example.ui.components.CampusMapView
+import com.example.ui.components.StudentAvatarView
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.util.LocationHelper
+import com.example.util.QrAndGeoUtils
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,7 +84,11 @@ fun SettingsScreen(
         lateMinute: Int
     ) -> Unit,
     onSignOut: () -> Unit,
-    canEditSchool: Boolean = true
+    canEditSchool: Boolean = true,
+    userName: String = "",
+    userRoleLabel: String = "",
+    profilePhotoUrl: String = "",
+    onSaveProfilePhoto: (String) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
 
@@ -90,6 +99,22 @@ fun SettingsScreen(
     var radiusSlider by remember(settings.radiusMeters) { mutableFloatStateOf(settings.radiusInt().toFloat()) }
     var lateHour by remember(settings.lateAfterHour) { mutableIntStateOf(settings.lateHourInt()) }
     var lateMinute by remember(settings.lateAfterMinute) { mutableIntStateOf(settings.lateMinuteInt()) }
+    var photoDraft by remember(profilePhotoUrl) { mutableStateOf(profilePhotoUrl) }
+    var photoUrlInput by remember(profilePhotoUrl) {
+        mutableStateOf(if (profilePhotoUrl.startsWith("https://")) profilePhotoUrl else "")
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val encoded = QrAndGeoUtils.encodeLogoDataUrl(context, uri)
+            if (!encoded.isNullOrBlank()) {
+                photoDraft = encoded
+                photoUrlInput = ""
+            }
+        }
+    }
 
     val locPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -135,6 +160,130 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
+            // Staff profile photo card (available for Admin, Walas, and Petugas)
+            Card(
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(16.dp)
+                ) {
+                    Text(
+                        text = "Profil & Foto Petugas",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        StudentAvatarView(
+                            photoUrl = photoDraft,
+                            name = userName.ifBlank { userEmail.ifBlank { "P" } },
+                            sizeDp = 68.dp,
+                            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                        )
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = userName.ifBlank { userEmail.substringBefore("@").ifBlank { "Pengguna" } },
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            if (userRoleLabel.isNotBlank()) {
+                                Text(
+                                    text = userRoleLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            if (userEmail.isNotBlank()) {
+                                Text(
+                                    text = userEmail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("settings_pick_avatar_button")
+                        ) {
+                            Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Pilih Foto")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                photoDraft = ""
+                                photoUrlInput = ""
+                            },
+                            enabled = photoDraft.isNotBlank(),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("settings_clear_avatar_button")
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Hapus foto", modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Hapus")
+                        }
+                    }
+                    OutlinedTextField(
+                        value = photoUrlInput,
+                        onValueChange = { raw ->
+                            photoUrlInput = raw
+                            val safe = QrAndGeoUtils.safeLogoUrl(raw)
+                            if (safe.startsWith("https://")) {
+                                photoDraft = safe
+                            }
+                        },
+                        label = { Text("Atau tempel URL foto (https://...)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_avatar_url_input")
+                    )
+                    Button(
+                        onClick = {
+                            val finalUrl = if (photoUrlInput.isNotBlank()) {
+                                QrAndGeoUtils.safeLogoUrl(photoUrlInput)
+                            } else {
+                                photoDraft
+                            }
+                            onSaveProfilePhoto(finalUrl)
+                        },
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_save_avatar_button")
+                    ) {
+                        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Simpan Foto Profil")
+                    }
+                }
+            }
+
             OutlinedTextField(
                 value = schoolName,
                 onValueChange = { schoolName = it.take(100) },

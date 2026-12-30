@@ -38,7 +38,8 @@ export function StudentPortal({
   onDismissWelcome,
   onOpenPresence,
   messages = [],
-  onOpenInbox
+  onOpenInbox,
+  onOpenScanQr
 }) {
   const cfg = settings || { schoolName: schoolName || "Sekolah" };
   const sName = cfg.schoolName || schoolName || "Sekolah";
@@ -109,6 +110,9 @@ export function StudentPortal({
             <h2>Kartu QR Saya</h2>
             <p>Download ulang kartu QR PNG ini atau tunjukkan langsung saat presensi di sekolah.</p>
           </div>
+          ${onOpenScanQr && html`
+            <button className="btn sm" onClick=${onOpenScanQr}>Scan QR Petugas</button>
+          `}
         </div>
         <div className="qr-card">
           <div className="qr-card-head">
@@ -289,7 +293,8 @@ export function StudentPortal({
       <${TodayScheduleBanner} settings=${cfg} />
 
       <div className="btn-row" style=${{ marginBottom: 14 }}>
-        <button className="btn" onClick=${() => onChangeTab("qr")}>Buka & Download Kartu QR</button>
+        ${onOpenScanQr && html`<button className="btn" onClick=${onOpenScanQr}>Scan QR Petugas</button>`}
+        <button className="btn soft" onClick=${() => onChangeTab("qr")}>Buka & Download Kartu QR</button>
         ${cfg.examCardPublished && html`<button className="btn soft" onClick=${() => onChangeTab("exam")}>Kartu & Jadwal Ujian</button>`}
         <button className="btn outline" onClick=${() => onChangeTab("profile")}>Ubah Profil Saya</button>
       </div>

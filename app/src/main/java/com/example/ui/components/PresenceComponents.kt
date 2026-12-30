@@ -322,25 +322,16 @@ fun OnlinePresenceSummaryCard(
                 ) {
                     previewUsers.forEach { p ->
                         val isOn = onlineUsers.any { it.uid == p.uid }
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (isOn) MaterialTheme.colorScheme.primaryContainer
-                                    else MaterialTheme.colorScheme.surfaceContainerHighest
-                                )
-                                .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape)
-                        ) {
-                            Text(
-                                text = QrAndGeoUtils.initials(p.displayName).take(2),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isOn) MaterialTheme.colorScheme.onPrimaryContainer
-                                else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        StudentAvatarView(
+                            photoUrl = p.photoUrl,
+                            name = p.displayName,
+                            sizeDp = 28.dp,
+                            containerColor = if (isOn) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = if (isOn) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            borderColor = MaterialTheme.colorScheme.surface
+                        )
                     }
                 }
                 Spacer(Modifier.width(4.dp))
@@ -487,23 +478,15 @@ fun OnlinePresenceDialog(
                                     modifier = Modifier.padding(12.dp)
                                 ) {
                                     Box(modifier = Modifier.size(42.dp)) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .size(42.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (isOnline) MaterialTheme.colorScheme.primaryContainer
-                                                    else MaterialTheme.colorScheme.surfaceContainerHigh
-                                                )
-                                        ) {
-                                            Text(
-                                                text = QrAndGeoUtils.initials(item.displayName),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = if (isOnline) MaterialTheme.colorScheme.onPrimaryContainer
-                                                else MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
+                                        StudentAvatarView(
+                                            photoUrl = item.photoUrl,
+                                            name = item.displayName,
+                                            sizeDp = 42.dp,
+                                            containerColor = if (isOnline) MaterialTheme.colorScheme.primaryContainer
+                                            else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            contentColor = if (isOnline) MaterialTheme.colorScheme.onPrimaryContainer
+                                            else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                         Box(
                                             modifier = Modifier
                                                 .align(Alignment.BottomEnd)

@@ -7,6 +7,8 @@ import {
   html
 } from "./components.js";
 import { TodayScheduleBanner } from "./views-calendar.js";
+import { OfficerPklShiftBar } from "./views-pkl.js";
+import { computePklStatus, parsePklShifts } from "./pkl-utils.js";
 import {
   calculateDistanceMeters,
   computeMethod,
@@ -45,6 +47,7 @@ export function CheckInView({
   const [scanActive, setScanActive] = useState(false);
   const [faceActive, setFaceActive] = useState(false);
   const [lastSaved, setLastSaved] = useState(null); // { name, className, nis, status, time }
+  const [selectedPklShiftId, setSelectedPklShiftId] = useState("");
 
   const qrVideoRef = useRef(null);
   const faceVideoRef = useRef(null);
@@ -62,6 +65,17 @@ export function CheckInView({
   const busyRef = useRef(busy);
   const onSaveRef = useRef(onSaveAttendance);
   const onNotifyRef = useRef(onNotify);
+  const selectedPklShiftRef = useRef(null);
+
+  const availablePklShifts = useMemo(() => {
+    if (!settings?.pklEnabled) return [];
+    return parsePklShifts(settings.pklShiftsJson).filter((s) => s.enabled !== false);
+  }, [settings?.pklEnabled, settings?.pklShiftsJson]);
+
+  const selectedPklShift = useMemo(
+    () => availablePklShifts.find((s) => s.id === selectedPklShiftId) || null,
+    [availablePklShifts, selectedPklShiftId]
+  );
 
   studentsRef.current = students;
   recordsRef.current = records;
@@ -71,6 +85,7 @@ export function CheckInView({
   busyRef.current = busy;
   onSaveRef.current = onSaveAttendance;
   onNotifyRef.current = onNotify;
+  selectedPklShiftRef.current = selectedPklShift;
 
   useEffect(() => {
     if (!busy) {
@@ -102,7 +117,10 @@ export function CheckInView({
   }, [subTab]);
 
   const locOk = !!locationState.withinRadius;
-  const computedStatus = useMemo(() => computeStatus(settings), [settings, selected, qrOk, faceOk]);
+  const computedStatus = useMemo(
+    () => (selectedPklShift ? computePklStatus(selectedPklShift) : computeStatus(settings)),
+    [settings, selectedPklShift, selected, qrOk, faceOk]
+  );
 
   const matchStudent = (raw) => {
     const norm = normalizeQr(raw).toLowerCase();
@@ -164,7 +182,8 @@ export function CheckInView({
     const curLoc = locationStateRef.current;
     const curLocOk = !!curLoc.withinRadius;
     const curFaceOk = !!faceOkRef.current;
-    const status = computeStatus(curSettings);
+    const activeShift = selectedPklShiftRef.current;
+    const status = activeShift ? computePklStatus(activeShift) : computeStatus(curSettings);
     const method = computeMethod(true, curLocOk, curFaceOk);
     const nowTime = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
 
@@ -178,7 +197,11 @@ export function CheckInView({
         faceVerified: curFaceOk,
         latitude: curLoc.lat,
         longitude: curLoc.lon,
-        distanceMeters: curLoc.distanceMeters
+        distanceMeters: curLoc.distanceMeters,
+        notes: activeShift ? `PKL ${activeShift.name} (${activeShift.startTime}–${activeShift.endTime})` : undefined,
+        pklShiftId: activeShift?.id,
+        pklShiftName: activeShift?.name,
+        attendanceType: activeShift ? "PKL" : undefined
       },
       () => {
         autoSaveInFlightRef.current = false;
@@ -277,6 +300,7 @@ export function CheckInView({
       return onNotify(`${selected.name} sudah absen hari ini (${existing.status || "HADIR"} pukul ${existing.timeText || "-"}).`);
     }
     const method = computeMethod(qrOk, locOk, faceOk);
+    const activeShift = selectedPklShift;
     onSaveAttendance(
       selected,
       {
@@ -287,7 +311,11 @@ export function CheckInView({
         faceVerified: faceOk,
         latitude: locationState.lat,
         longitude: locationState.lon,
-        distanceMeters: locationState.distanceMeters
+        distanceMeters: locationState.distanceMeters,
+        notes: activeShift ? `PKL ${activeShift.name} (${activeShift.startTime}–${activeShift.endTime})` : undefined,
+        pklShiftId: activeShift?.id,
+        pklShiftName: activeShift?.name,
+        attendanceType: activeShift ? "PKL" : undefined
       },
       () => {
         setQrOk(false);
@@ -303,6 +331,11 @@ export function CheckInView({
     if (existing) {
       return onNotify(`${selected.name} sudah absen hari ini (${existing.status || "HADIR"} pukul ${existing.timeText || "-"}). Ubah status lewat menu Riwayat jika diperlukan.`);
     }
+    const activeShift = selectedPklShift;
+    const rawNote = izinNotes.trim();
+    const mergedNote = activeShift
+      ? `PKL ${activeShift.name} (${activeShift.startTime}–${activeShift.endTime})${rawNote ? ` • ${rawNote}` : ""}`
+      : rawNote;
     onSaveAttendance(
       selected,
       {
@@ -311,7 +344,10 @@ export function CheckInView({
         qrVerified: false,
         locationVerified: false,
         faceVerified: false,
-        notes: izinNotes.trim()
+        notes: mergedNote,
+        pklShiftId: activeShift?.id,
+        pklShiftName: activeShift?.name,
+        attendanceType: activeShift ? "PKL" : undefined
       },
       () => {
         setIzinOpen(false);
@@ -356,6 +392,14 @@ export function CheckInView({
         settings=${settings}
         noteSuffix="Absensi tetap dapat dicatat bila ada kegiatan khusus"
       />
+
+      ${availablePklShifts.length > 0 && html`
+        <${OfficerPklShiftBar}
+          shifts=${availablePklShifts}
+          selectedShiftId=${selectedPklShiftId}
+          onSelectShiftId=${setSelectedPklShiftId}
+        />
+      `}
 
       <div className="card" style=${{ cursor: "pointer" }} onClick=${() => (students.length ? setPickerOpen(true) : onOpenStudents())}>
         <div style=${{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -478,7 +522,9 @@ export function CheckInView({
           <div>
             <strong>Status Otomatis: <${StatusBadge} status=${computedStatus} /></strong>
             <div className="muted" style=${{ fontSize: 12, marginTop: 4 }}>
-              Batas tepat waktu: ${String(settings.lateAfterHour).padStart(2, "0")}:${String(settings.lateAfterMinute).padStart(2, "0")} •
+              ${selectedPklShift
+                ? `Shift PKL ${selectedPklShift.name} (batas ${selectedPklShift.lateAfterTime})`
+                : `Batas tepat waktu: ${String(settings.lateAfterHour).padStart(2, "0")}:${String(settings.lateAfterMinute).padStart(2, "0")}`} •
               Metode: ${computeMethod(qrOk, locOk, faceOk)}
             </div>
           </div>

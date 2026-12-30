@@ -74,15 +74,18 @@ import com.example.data.AttendanceRecord
 import com.example.data.AttendanceStatus
 import com.example.data.DeviceLocationState
 import com.example.data.FaceTelemetry
+import com.example.data.PklShift
 import com.example.data.SchoolSettings
 import com.example.data.Student
 import com.example.ui.components.CampusMapView
 import com.example.ui.components.FaceDetectorView
+import com.example.ui.components.OfficerPklShiftSelectorRow
 import com.example.ui.components.QrScannerView
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.TodayScheduleBanner
 import com.example.ui.components.VerificationSummaryRow
 import com.example.util.LocationHelper
+import com.example.util.PklScheduleUtils
 import com.example.util.QrAndGeoUtils
 
 private data class ScanBannerState(
@@ -113,6 +116,18 @@ fun CheckInScreen(
     onOpenShowQr: (() -> Unit)? = null,
     assignedClassFilter: String? = null,
     records: List<AttendanceRecord> = emptyList(),
+    onSaveAttendanceWithPkl: ((
+        student: Student,
+        status: AttendanceStatus,
+        qrVerified: Boolean,
+        locationVerified: Boolean,
+        faceVerified: Boolean,
+        notes: String?,
+        pklShiftId: String?,
+        pklShiftName: String?,
+        attendanceType: String?,
+        onDone: () -> Unit
+    ) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -131,6 +146,40 @@ fun CheckInScreen(
     var lastAutoSavedStudentId by remember { mutableStateOf<String?>(null) }
     var lastAutoSavedTime by remember { mutableStateOf(0L) }
     var lastSavedBanner by remember { mutableStateOf<ScanBannerState?>(null) }
+    var selectedPklShift by remember(settings.pklEnabled, settings.pklShiftsJson) { mutableStateOf<PklShift?>(null) }
+
+    val availablePklShifts = remember(settings.pklEnabled, settings.pklShiftsJson) {
+        if (!settings.pklEnabled) emptyList()
+        else PklScheduleUtils.parsePklShifts(settings.pklShiftsJson).filter { it.enabled }
+    }
+
+    val saveAttendanceDispatch: (
+        Student, AttendanceStatus, Boolean, Boolean, Boolean, String?, () -> Unit
+    ) -> Unit = { stu, st, qrOk, locOk, faceOk, nts, done ->
+        val shift = selectedPklShift
+        val mergedNotes = if (shift != null) {
+            buildString {
+                append("PKL ${shift.name} (${shift.startTime}–${shift.endTime})")
+                if (!nts.isNullOrBlank()) append(" • $nts")
+            }.take(200)
+        } else nts
+        if (onSaveAttendanceWithPkl != null) {
+            onSaveAttendanceWithPkl(
+                stu,
+                st,
+                qrOk,
+                locOk,
+                faceOk,
+                mergedNotes,
+                shift?.id,
+                shift?.name,
+                if (shift != null) "PKL" else null,
+                done
+            )
+        } else {
+            onSaveAttendance(stu, st, qrOk, locOk, faceOk, mergedNotes, done)
+        }
+    }
 
     val todayKey = remember(records) { QrAndGeoUtils.todayDateKey() }
     val todayRecordsByStudent = remember(records, todayKey) {
@@ -175,7 +224,11 @@ fun CheckInScreen(
     }
 
     val locationVerified = locationState.withinRadius
-    val computedStatus = remember(settings) { QrAndGeoUtils.computeAttendanceStatus(settings) }
+    val computedStatus = remember(settings, selectedPklShift) {
+        val shift = selectedPklShift
+        if (shift != null) PklScheduleUtils.computePklStatus(shift)
+        else QrAndGeoUtils.computeAttendanceStatus(settings)
+    }
 
     Column(
         modifier = modifier
@@ -245,6 +298,14 @@ fun CheckInScreen(
             settings = settings,
             noteSuffix = "Absensi tetap dapat dicatat bila ada kegiatan khusus"
         )
+
+        if (availablePklShifts.isNotEmpty()) {
+            OfficerPklShiftSelectorRow(
+                shifts = availablePklShifts,
+                selectedShift = selectedPklShift,
+                onSelectShift = { selectedPklShift = it }
+            )
+        }
 
         if (onOpenShowQr != null) {
             OutlinedButton(
@@ -421,8 +482,13 @@ fun CheckInScreen(
                                             selectedStudent = match
                                             qrVerified = true
                                             qrMismatchMsg = null
-                                            val autoStatus = QrAndGeoUtils.computeAttendanceStatus(settings)
-                                            onSaveAttendance(
+                                            val shiftNow = selectedPklShift
+                                            val autoStatus = if (shiftNow != null) {
+                                                PklScheduleUtils.computePklStatus(shiftNow)
+                                            } else {
+                                                QrAndGeoUtils.computeAttendanceStatus(settings)
+                                            }
+                                            saveAttendanceDispatch(
                                                 match,
                                                 autoStatus,
                                                 true,
@@ -741,7 +807,7 @@ fun CheckInScreen(
                             selectedStudent = null
                             return@Button
                         }
-                        onSaveAttendance(
+                        saveAttendanceDispatch(
                             student,
                             computedStatus,
                             qrVerified,
@@ -878,7 +944,7 @@ fun CheckInScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        onSaveAttendance(
+                        saveAttendanceDispatch(
                             manualStudent,
                             manualStatus,
                             false,

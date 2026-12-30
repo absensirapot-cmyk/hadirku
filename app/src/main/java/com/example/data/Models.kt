@@ -107,6 +107,12 @@ data class SchoolSettings(
     val examCardPublished: Boolean = false,
     val weekendDaysOff: String = "6,7",
     val holidaysText: String = "",
+    val pklEnabled: Boolean = false,
+    val pklTargetClasses: String = "",
+    val pklStartDate: String = "",
+    val pklEndDate: String = "",
+    val pklAllowStudentSelfCheckIn: Boolean = false,
+    val pklShiftsJson: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -219,12 +225,27 @@ data class AttendanceRecord(
     val recordedByRole: String? = null,
     val qrSessionId: String? = null,
     val qrSessionToken: String? = null,
+    val pklShiftId: String? = null,
+    val pklShiftName: String? = null,
+    val attendanceType: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val parsedStatus: AttendanceStatus get() = AttendanceStatus.fromRaw(status)
     val parsedMethod: CheckInMethod get() = CheckInMethod.fromRaw(method)
 }
+
+@Keep
+data class PklShift(
+    val id: String = "",
+    val name: String = "",
+    val startTime: String = "07:00",
+    val lateAfterTime: String = "07:15",
+    val endTime: String = "15:00",
+    val activeDays: String = "1,2,3,4,5,6",
+    val classes: String = "",
+    val enabled: Boolean = true
+)
 
 @Keep
 @IgnoreExtraProperties

@@ -12,6 +12,8 @@ import { LoginGreetingBanner, OnlinePresenceCard } from "./components-presence.j
 import { TodayScheduleBanner } from "./views-calendar.js";
 import { InboxSummaryCard } from "./views-messages.js";
 import { ExamCardContent } from "./views-exam.js";
+import { StudentPklCard } from "./views-pkl.js";
+import { isPklActiveForClass } from "./pkl-utils.js";
 
 export function StudentPortal({
   tab,
@@ -39,7 +41,8 @@ export function StudentPortal({
   onOpenPresence,
   messages = [],
   onOpenInbox,
-  onOpenScanQr
+  onOpenScanQr,
+  onOpenPklCheckIn
 }) {
   const cfg = settings || { schoolName: schoolName || "Sekolah" };
   const sName = cfg.schoolName || schoolName || "Sekolah";
@@ -292,6 +295,14 @@ export function StudentPortal({
 
       <${TodayScheduleBanner} settings=${cfg} />
 
+      ${isPklActiveForClass(cfg, student.className) && html`
+        <${StudentPklCard}
+          settings=${cfg}
+          className=${student.className}
+          onOpenPklCheckIn=${onOpenPklCheckIn}
+        />
+      `}
+
       <div className="btn-row" style=${{ marginBottom: 14 }}>
         ${onOpenScanQr && html`<button className="btn" onClick=${onOpenScanQr}>Scan QR Petugas</button>`}
         <button className="btn soft" onClick=${() => onChangeTab("qr")}>Buka & Download Kartu QR</button>
@@ -315,7 +326,9 @@ export function StudentPortal({
             <div style=${{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
               <div>
                 <strong className="mono">${r.dateKey}</strong>
-                <span className="muted" style=${{ fontSize: 12 }}> • ${r.timeText} • ${r.method}</span>
+                <span className="muted" style=${{ fontSize: 12 }}>
+                  • ${r.timeText} • ${r.method}${r.pklShiftName ? ` • PKL ${r.pklShiftName}` : ""}
+                </span>
               </div>
               <${StatusBadge} status=${r.status} />
             </div>

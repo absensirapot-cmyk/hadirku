@@ -1318,6 +1318,9 @@ class AttendanceViewModel(
         locationVerified: Boolean,
         faceVerified: Boolean,
         notes: String? = null,
+        pklShiftId: String? = null,
+        pklShiftName: String? = null,
+        attendanceType: String? = null,
         onDone: () -> Unit = {}
     ) {
         val ws = activeWorkspace.value
@@ -1339,7 +1342,10 @@ class AttendanceViewModel(
                 notes = notes,
                 ownerId = ws.ownerId,
                 recordedByName = ws.officerName,
-                recordedByRole = ws.title.label
+                recordedByRole = ws.title.label,
+                pklShiftId = pklShiftId,
+                pklShiftName = pklShiftName,
+                attendanceType = attendanceType
             )
             if (result.isSuccess && faceVerified && !student.faceEnrolled && ws.canManageSchool) {
                 repository.setFaceEnrolled(student.id, true, ws.ownerId)
@@ -2017,6 +2023,58 @@ class AttendanceViewModel(
                     val msg = e.message ?: "Gagal mencatat absensi dari QR."
                     _events.tryEmit(msg)
                     onResult(Result.failure(e))
+                }
+            )
+        }
+    }
+
+    fun studentSelfCheckInPkl(
+        student: Student,
+        shift: com.example.data.PklShift,
+        locationState: DeviceLocationState,
+        notes: String?,
+        onDone: (Result<AttendanceStatus>) -> Unit = {}
+    ) {
+        val ws = activeWorkspace.value
+        val status = com.example.util.PklScheduleUtils.computePklStatus(shift)
+        val locOk = locationState.withinRadius
+        val noteClean = buildString {
+            append("PKL ${shift.name} (${shift.startTime}–${shift.endTime})")
+            val extra = notes?.trim().orEmpty()
+            if (extra.isNotBlank()) append(" • $extra")
+        }.take(200)
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.recordAttendance(
+                student = student,
+                dateKey = QrAndGeoUtils.todayDateKey(),
+                timeText = QrAndGeoUtils.currentTimeText(),
+                status = status,
+                method = if (locOk) CheckInMethod.MAP else CheckInMethod.MANUAL,
+                latitude = locationState.latitude,
+                longitude = locationState.longitude,
+                distanceMeters = locationState.distanceToSchoolMeters,
+                locationVerified = locOk,
+                faceVerified = false,
+                qrVerified = false,
+                notes = noteClean,
+                ownerId = ws.ownerId,
+                recordedByName = student.name,
+                recordedByRole = "SISWA",
+                pklShiftId = shift.id.ifBlank { com.example.util.PklScheduleUtils.sanitizeShiftId(shift.name) },
+                pklShiftName = shift.name.take(60),
+                attendanceType = "PKL"
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = {
+                    _events.tryEmit("Absensi PKL ${shift.name} tercatat (${status.label}).")
+                    onDone(Result.success(status))
+                },
+                onFailure = { e ->
+                    val msg = e.message ?: "Gagal menyimpan absensi PKL."
+                    _events.tryEmit(msg)
+                    onDone(Result.failure(e))
                 }
             )
         }

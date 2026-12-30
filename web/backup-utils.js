@@ -81,7 +81,13 @@ export function buildBackupJson({ settings = {}, students = [], teachers = [], s
       defaultExamRoom: settings.defaultExamRoom || "",
       examCardPublished: Boolean(settings.examCardPublished),
       weekendDaysOff: settings.weekendDaysOff ?? "6,7",
-      holidaysText: settings.holidaysText || ""
+      holidaysText: settings.holidaysText || "",
+      pklEnabled: Boolean(settings.pklEnabled),
+      pklTargetClasses: settings.pklTargetClasses || "",
+      pklStartDate: settings.pklStartDate || "",
+      pklEndDate: settings.pklEndDate || "",
+      pklAllowStudentSelfCheckIn: Boolean(settings.pklAllowStudentSelfCheckIn),
+      pklShiftsJson: settings.pklShiftsJson || ""
     },
     students: students.map((s) => {
       const o = {
@@ -158,7 +164,7 @@ export function buildBackupJson({ settings = {}, students = [], teachers = [], s
       if (typeof a.latitude === "number" && Number.isFinite(a.latitude)) o.latitude = a.latitude;
       if (typeof a.longitude === "number" && Number.isFinite(a.longitude)) o.longitude = a.longitude;
       if (typeof a.distanceMeters === "number" && Number.isFinite(a.distanceMeters)) o.distanceMeters = Math.round(a.distanceMeters);
-      ["notes", "recordedByUid", "recordedByName", "recordedByRole"].forEach((k) => {
+      ["notes", "recordedByUid", "recordedByName", "recordedByRole", "pklShiftId", "pklShiftName", "attendanceType"].forEach((k) => {
         if (a[k]) o[k] = a[k];
       });
       return o;
@@ -221,7 +227,13 @@ export function parseBackupJson(rawText) {
       defaultExamRoom: String(s.defaultExamRoom || "").slice(0, 40),
       examCardPublished: Boolean(s.examCardPublished),
       weekendDaysOff: String(s.weekendDaysOff ?? "6,7").slice(0, 30),
-      holidaysText: String(s.holidaysText || "").slice(0, 16000)
+      holidaysText: String(s.holidaysText || "").slice(0, 16000),
+      pklEnabled: Boolean(s.pklEnabled),
+      pklTargetClasses: String(s.pklTargetClasses || "").slice(0, 240),
+      pklStartDate: String(s.pklStartDate || "").slice(0, 10),
+      pklEndDate: String(s.pklEndDate || "").slice(0, 10),
+      pklAllowStudentSelfCheckIn: Boolean(s.pklAllowStudentSelfCheckIn),
+      pklShiftsJson: String(s.pklShiftsJson || "").slice(0, 16000)
     };
   }
 
@@ -380,7 +392,10 @@ export function parseBackupJson(rawText) {
         notes: cleanOpt(o.notes, 200),
         recordedByUid: cleanOpt(o.recordedByUid, 128),
         recordedByName: cleanOpt(o.recordedByName, 80),
-        recordedByRole: cleanOpt(o.recordedByRole, 40)
+        recordedByRole: cleanOpt(o.recordedByRole, 40),
+        pklShiftId: cleanOpt(o.pklShiftId, 40),
+        pklShiftName: cleanOpt(o.pklShiftName, 60),
+        attendanceType: o.attendanceType === "PKL" || o.attendanceType === "REGULER" ? o.attendanceType : undefined
       };
       if (typeof o.latitude === "number" && Number.isFinite(o.latitude) && o.latitude >= -90 && o.latitude <= 90) rec.latitude = o.latitude;
       if (typeof o.longitude === "number" && Number.isFinite(o.longitude) && o.longitude >= -180 && o.longitude <= 180) rec.longitude = o.longitude;

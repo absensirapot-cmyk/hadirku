@@ -4,6 +4,8 @@ import { JoinSchoolModal, NavIcon, QrCardModal, SchoolLogo, html } from "./compo
 import { OnlinePresenceModal } from "./components-presence.js";
 import { ComposeMessageModal, InboxModal, ReplyMessageModal } from "./views-messages.js";
 import { ShowQrSessionModal, StaffProfilePhotoModal, StudentScanQrModal } from "./views-qr-session.js";
+import { StudentPklCheckInModal } from "./views-pkl.js";
+import { computePklStatus } from "./pkl-utils.js";
 import {
   DEFAULT_META,
   DEFAULT_SETTINGS,
@@ -52,6 +54,7 @@ import {
   setAutoJoinDismissed,
   setStudentAccountEmail,
   studentCheckInByQrSession,
+  studentSelfCheckInPkl,
   subscribeProfile,
   subscribeQrSessions,
   subscribeUserAvatar,
@@ -123,6 +126,7 @@ function App() {
   const [showKiosk, setShowKiosk] = useState(false);
   const [showQrSession, setShowQrSession] = useState(false);
   const [showStudentScanQr, setShowStudentScanQr] = useState(false);
+  const [showStudentPkl, setShowStudentPkl] = useState(false);
   const [showStaffPhoto, setShowStaffPhoto] = useState(false);
   const [showHomeBulk, setShowHomeBulk] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
@@ -894,6 +898,10 @@ function App() {
             messages=${messages}
             onOpenInbox=${() => setShowInbox(true)}
             onOpenScanQr=${() => setShowStudentScanQr(true)}
+            onOpenPklCheckIn=${() => {
+              if (locationState.lat == null) requestLocation();
+              setShowStudentPkl(true);
+            }}
           />
         `}
 
@@ -1297,6 +1305,25 @@ function App() {
             }
           }}
           onClose=${() => setShowStudentScanQr(false)}
+        />
+      `}
+
+      ${showStudentPkl && ws.isStudentPortal && ownStudent && html`
+        <${StudentPklCheckInModal}
+          settings=${settings}
+          className=${ownStudent.className}
+          locationState=${locationState}
+          busy=${busy}
+          onRequestLocation=${() => requestLocation()}
+          onSubmit=${(shift, notes) =>
+            runBusy(async () => {
+              const status = computePklStatus(shift);
+              const rec = await studentSelfCheckInPkl(ws, user, ownStudent, shift, status, locationState, notes);
+              setShowStudentPkl(false);
+              return rec;
+            }, (rec) => `Absensi PKL ${shift.name} tercatat (${rec.status}).`)
+          }
+          onClose=${() => setShowStudentPkl(false)}
         />
       `}
 

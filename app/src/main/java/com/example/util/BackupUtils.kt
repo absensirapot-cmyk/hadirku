@@ -119,6 +119,12 @@ object BackupUtils {
                 put("examCardPublished", settings.examCardPublished)
                 put("weekendDaysOff", settings.weekendDaysOff)
                 put("holidaysText", settings.holidaysText)
+                put("pklEnabled", settings.pklEnabled)
+                put("pklTargetClasses", settings.pklTargetClasses)
+                put("pklStartDate", settings.pklStartDate)
+                put("pklEndDate", settings.pklEndDate)
+                put("pklAllowStudentSelfCheckIn", settings.pklAllowStudentSelfCheckIn)
+                put("pklShiftsJson", settings.pklShiftsJson)
             })
             put("students", JSONArray().apply {
                 students.forEach { s ->
@@ -273,7 +279,13 @@ object BackupUtils {
                     defaultExamRoom = o.optString("defaultExamRoom", "").take(40),
                     examCardPublished = o.optBoolean("examCardPublished", false),
                     weekendDaysOff = o.optString("weekendDaysOff", "6,7").take(30),
-                    holidaysText = o.optString("holidaysText", "").take(16000)
+                    holidaysText = o.optString("holidaysText", "").take(16000),
+                    pklEnabled = o.optBoolean("pklEnabled", false),
+                    pklTargetClasses = o.optString("pklTargetClasses", "").take(500),
+                    pklStartDate = o.optString("pklStartDate", "").take(10),
+                    pklEndDate = o.optString("pklEndDate", "").take(10),
+                    pklAllowStudentSelfCheckIn = o.optBoolean("pklAllowStudentSelfCheckIn", false),
+                    pklShiftsJson = o.optString("pklShiftsJson", "").take(16000)
                 )
             }
 

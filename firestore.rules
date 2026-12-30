@@ -205,6 +205,12 @@ service cloud.firestore {
              (!('examCardPublished' in data) || (data.examCardPublished is bool)) &&
              (!('weekendDaysOff' in data) || (data.weekendDaysOff is string && data.weekendDaysOff.size() <= 30)) &&
              (!('holidaysText' in data) || (data.holidaysText is string && data.holidaysText.size() <= 16000)) &&
+             (!('pklEnabled' in data) || (data.pklEnabled is bool)) &&
+             (!('pklTargetClasses' in data) || (data.pklTargetClasses is string && data.pklTargetClasses.size() <= 500)) &&
+             (!('pklStartDate' in data) || (data.pklStartDate is string && (data.pklStartDate == '' || data.pklStartDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))) &&
+             (!('pklEndDate' in data) || (data.pklEndDate is string && (data.pklEndDate == '' || data.pklEndDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')))) &&
+             (!('pklAllowStudentSelfCheckIn' in data) || (data.pklAllowStudentSelfCheckIn is bool)) &&
+             (!('pklShiftsJson' in data) || (data.pklShiftsJson is string && data.pklShiftsJson.size() <= 16000)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -380,6 +386,9 @@ service cloud.firestore {
              (!('recordedByRole' in data) || (data.recordedByRole is string && data.recordedByRole.size() <= 40)) &&
              (!('qrSessionId' in data) || (data.qrSessionId is string && isValidId(data.qrSessionId))) &&
              (!('qrSessionToken' in data) || (data.qrSessionToken is string && data.qrSessionToken.size() >= 6 && data.qrSessionToken.size() <= 64)) &&
+             (!('pklShiftId' in data) || (data.pklShiftId is string && isValidId(data.pklShiftId))) &&
+             (!('pklShiftName' in data) || (data.pklShiftName is string && data.pklShiftName.size() >= 1 && data.pklShiftName.size() <= 60)) &&
+             (!('attendanceType' in data) || (data.attendanceType is string && data.attendanceType in ['REGULER', 'PKL'])) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -426,6 +435,33 @@ service cloud.firestore {
                get(qrSessionPath(ownerId, data.qrSessionId)).data.targetClass.split(',').hasAny([data.className])
              ) &&
              (!get(qrSessionPath(ownerId, data.qrSessionId)).data.requireGps || data.locationVerified == true);
+    }
+
+    function schoolSettingsPath(ownerId) {
+      return /databases/$(database)/documents/users/$(ownerId)/settings/school;
+    }
+
+    function isValidStudentPklCheckIn(ownerId, data) {
+      return isActiveStudentMember(ownerId) &&
+             data.studentId == studentMemberData(ownerId).studentId &&
+             data.className == studentMemberData(ownerId).className &&
+             ('attendanceType' in data) && data.attendanceType == 'PKL' &&
+             ('pklShiftId' in data) && isValidId(data.pklShiftId) &&
+             ('pklShiftName' in data) && data.pklShiftName is string && data.pklShiftName.size() >= 1 &&
+             data.status in ['HADIR', 'TERLAMBAT'] &&
+             ('recordedByUid' in data) && data.recordedByUid == request.auth.uid &&
+             exists(schoolSettingsPath(ownerId)) &&
+             ('pklEnabled' in get(schoolSettingsPath(ownerId)).data) &&
+             get(schoolSettingsPath(ownerId)).data.pklEnabled == true &&
+             ('pklAllowStudentSelfCheckIn' in get(schoolSettingsPath(ownerId)).data) &&
+             get(schoolSettingsPath(ownerId)).data.pklAllowStudentSelfCheckIn == true &&
+             (
+               !('pklTargetClasses' in get(schoolSettingsPath(ownerId)).data) ||
+               get(schoolSettingsPath(ownerId)).data.pklTargetClasses == '' ||
+               get(schoolSettingsPath(ownerId)).data.pklTargetClasses == 'ALL' ||
+               get(schoolSettingsPath(ownerId)).data.pklTargetClasses == data.className ||
+               get(schoolSettingsPath(ownerId)).data.pklTargetClasses.split(',').hasAny([data.className])
+             );
     }
 
     // Lookup map: exact 6-char school code -> ownerId (no list allowed!)
@@ -569,6 +605,7 @@ service cloud.firestore {
                          'homeBannerUrl', 'loginBannerUrl',
                          'academicYear', 'defaultExamTitle', 'defaultExamRoom', 'examCardPublished',
                          'weekendDaysOff', 'holidaysText',
+                         'pklEnabled', 'pklTargetClasses', 'pklStartDate', 'pklEndDate', 'pklAllowStudentSelfCheckIn', 'pklShiftsJson',
                          'createdAt', 'updatedAt'
                        ]);
 
@@ -586,6 +623,7 @@ service cloud.firestore {
                          'homeBannerUrl', 'loginBannerUrl',
                          'academicYear', 'defaultExamTitle', 'defaultExamRoom', 'examCardPublished',
                          'weekendDaysOff', 'holidaysText',
+                         'pklEnabled', 'pklTargetClasses', 'pklStartDate', 'pklEndDate', 'pklAllowStudentSelfCheckIn', 'pklShiftsJson',
                          'updatedAt'
                        ]);
 
@@ -1073,6 +1111,7 @@ service cloud.firestore {
                          'locationVerified', 'faceVerified', 'qrVerified',
                          'notes', 'recordedByUid', 'recordedByName', 'recordedByRole',
                          'qrSessionId', 'qrSessionToken',
+                         'pklShiftId', 'pklShiftName', 'attendanceType',
                          'createdAt', 'updatedAt'
                        ]) &&
                        exists(studentPath(userId, incoming().studentId)) &&
@@ -1085,7 +1124,8 @@ service cloud.firestore {
                            ('recordedByUid' in incoming()) &&
                            incoming().recordedByUid == request.auth.uid
                          ) ||
-                         isValidStudentQrCheckIn(userId, incoming())
+                         isValidStudentQrCheckIn(userId, incoming()) ||
+                         isValidStudentPklCheckIn(userId, incoming())
                        );
 
       allow update: if isValidId(recordId) &&
@@ -1098,6 +1138,7 @@ service cloud.firestore {
                          'timeText', 'status', 'method', 'latitude', 'longitude',
                          'distanceMeters', 'locationVerified', 'faceVerified',
                          'qrVerified', 'notes', 'recordedByUid', 'recordedByName', 'recordedByRole',
+                         'pklShiftId', 'pklShiftName', 'attendanceType',
                          'updatedAt'
                        ]) &&
                        (

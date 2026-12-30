@@ -166,7 +166,13 @@ export const DEFAULT_SETTINGS = {
   defaultExamRoom: "",
   examCardPublished: false,
   weekendDaysOff: "6,7",
-  holidaysText: ""
+  holidaysText: "",
+  pklEnabled: false,
+  pklTargetClasses: "",
+  pklStartDate: "",
+  pklEndDate: "",
+  pklAllowStudentSelfCheckIn: false,
+  pklShiftsJson: ""
 };
 
 export function saveLoginBrandingCache(loginBannerUrl, schoolName) {
@@ -629,6 +635,12 @@ export async function saveSchoolSettings(ownerId, data) {
     examCardPublished: Boolean(data.examCardPublished),
     weekendDaysOff: String(data.weekendDaysOff ?? "6,7").trim().slice(0, 30) || "NONE",
     holidaysText: String(data.holidaysText ?? "").trim().slice(0, 16000),
+    pklEnabled: Boolean(data.pklEnabled),
+    pklTargetClasses: String(data.pklTargetClasses ?? "").trim().slice(0, 240),
+    pklStartDate: String(data.pklStartDate ?? "").trim().slice(0, 10),
+    pklEndDate: String(data.pklEndDate ?? "").trim().slice(0, 10),
+    pklAllowStudentSelfCheckIn: Boolean(data.pklAllowStudentSelfCheckIn),
+    pklShiftsJson: String(data.pklShiftsJson ?? "").trim().slice(0, 16000),
     updatedAt: serverTimestamp()
   };
   if (snap.exists()) await updateDoc(ref, payload);
@@ -675,6 +687,9 @@ export async function recordAttendance(ws, user, student, opts) {
   if (Number.isFinite(opts.longitude)) payload.longitude = opts.longitude;
   if (Number.isFinite(opts.distanceMeters)) payload.distanceMeters = Math.max(0, Math.round(opts.distanceMeters));
   if (opts.notes && String(opts.notes).trim()) payload.notes = String(opts.notes).trim().slice(0, 200);
+  if (opts.pklShiftId && String(opts.pklShiftId).trim()) payload.pklShiftId = String(opts.pklShiftId).trim().slice(0, 40);
+  if (opts.pklShiftName && String(opts.pklShiftName).trim()) payload.pklShiftName = String(opts.pklShiftName).trim().slice(0, 60);
+  if (opts.attendanceType === "PKL" || opts.attendanceType === "REGULER") payload.attendanceType = opts.attendanceType;
 
   await runTransaction(dbInstance, async (tx) => {
     const cur = await tx.get(detRef);
@@ -2529,6 +2544,67 @@ export async function studentCheckInByQrSession(ws, user, student, parsedQr, set
   await setDoc(doc(attCol, detId), payload);
   return { id: detId, ...payload };
 }
+
+export async function studentSelfCheckInPkl(ws, user, student, shift, computedStatus, locationState, notes) {
+  if (!ws?.ownerId || !user?.uid || !student?.id || !shift?.name) {
+    throw new Error("Data siswa atau shift PKL tidak lengkap.");
+  }
+  const dKey = todayKey();
+  const timeText = nowTimeText();
+  const attCol = collection(dbInstance, "users", ws.ownerId, "attendance");
+  const detId = sanitizeDocId("att", `${dKey}_${student.id}`);
+  const detRef = doc(attCol, detId);
+
+  const existingSnap = await getDocs(query(attCol, where("studentId", "==", student.id)));
+  const existingToday = existingSnap.docs.find((d) => d.data()?.dateKey === dKey);
+  if (existingToday) {
+    const ex = existingToday.data() || {};
+    throw new Error(`Anda sudah absen hari ini (${ex.status || "HADIR"} pukul ${ex.timeText || "-"}).`);
+  }
+
+  const locOk = Boolean(locationState?.withinRadius);
+  const status = computedStatus === "TERLAMBAT" ? "TERLAMBAT" : "HADIR";
+  const shiftId = String(shift.id || shift.name)
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 40) || "shift";
+  const shiftName = String(shift.name).trim().slice(0, 60);
+  const extra = String(notes || "").trim();
+  const mergedNotes = `PKL ${shiftName} (${shift.startTime}–${shift.endTime})${extra ? ` • ${extra}` : ""}`.slice(0, 200);
+
+  const payload = stripUndefined({
+    userId: ws.ownerId,
+    studentId: student.id,
+    studentName: String(student.name || "").slice(0, 80),
+    studentNis: String(student.nis || "").slice(0, 30),
+    className: String(student.className || "").slice(0, 40),
+    dateKey: dKey,
+    timeText,
+    status,
+    method: locOk ? "MAP" : "MANUAL",
+    latitude: typeof locationState?.lat === "number" ? locationState.lat : undefined,
+    longitude: typeof locationState?.lon === "number" ? locationState.lon : undefined,
+    distanceMeters: typeof locationState?.distanceMeters === "number" ? Math.max(0, Math.round(locationState.distanceMeters)) : undefined,
+    locationVerified: locOk,
+    faceVerified: false,
+    qrVerified: false,
+    notes: mergedNotes,
+    pklShiftId: shiftId,
+    pklShiftName: shiftName,
+    attendanceType: "PKL",
+    recordedByUid: user.uid,
+    recordedByName: String(student.name || "Siswa").slice(0, 80),
+    recordedByRole: "SISWA",
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  });
+
+  await setDoc(detRef, payload);
+  return { id: detId, ...payload };
+}
+
 
 
 

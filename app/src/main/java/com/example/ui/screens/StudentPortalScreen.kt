@@ -98,9 +98,11 @@ import com.example.ui.components.OnlinePresenceSummaryCard
 import com.example.ui.components.SchoolLogoView
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.StudentAvatarView
+import com.example.ui.components.StudentPklCard
 import com.example.ui.components.TodayScheduleBanner
 import com.example.ui.components.VerificationSummaryRow
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.util.PklScheduleUtils
 import com.example.util.QrAndGeoUtils
 import java.util.Locale
 
@@ -124,6 +126,7 @@ fun StudentHomeTab(
     messages: List<SchoolMessage> = emptyList(),
     onOpenInbox: () -> Unit = {},
     onOpenScanQr: () -> Unit = {},
+    onOpenPklCheckIn: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val sorted = remember(records) {
@@ -295,6 +298,15 @@ fun StudentHomeTab(
         if (settings != null) {
             item {
                 TodayScheduleBanner(settings = settings)
+            }
+            if (PklScheduleUtils.isPklActiveForClass(settings, student.className)) {
+                item {
+                    StudentPklCard(
+                        settings = settings,
+                        className = student.className,
+                        onOpenPklCheckIn = onOpenPklCheckIn
+                    )
+                }
             }
         }
 
@@ -520,7 +532,12 @@ fun StudentHomeTab(
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "Pukul ${record.timeText} • ${record.parsedMethod.label}",
+                                    text = buildString {
+                                        append("Pukul ${record.timeText} • ${record.parsedMethod.label}")
+                                        if (!record.pklShiftName.isNullOrBlank()) {
+                                            append(" • PKL ${record.pklShiftName}")
+                                        }
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

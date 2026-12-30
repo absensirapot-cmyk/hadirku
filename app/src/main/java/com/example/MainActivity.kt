@@ -99,6 +99,7 @@ import com.example.ui.components.ComposeMessageDialog
 import com.example.ui.components.InboxDialog
 import com.example.ui.components.OnlinePresenceDialog
 import com.example.ui.components.ShowQrSessionDialog
+import com.example.ui.components.StudentPklCheckInDialog
 import com.example.ui.components.StudentScanQrDialog
 import com.example.ui.components.ReplyMessageDialog
 import com.example.ui.theme.HadirKuTheme
@@ -228,6 +229,7 @@ private fun AuthenticatedShell(
     var showKiosk by remember { mutableStateOf(false) }
     var showQrSessionDialog by remember { mutableStateOf(false) }
     var showStudentScanQrDialog by remember { mutableStateOf(false) }
+    var showStudentPklDialog by remember { mutableStateOf(false) }
     var showPresenceDialog by remember { mutableStateOf(false) }
     var showInboxDialog by remember { mutableStateOf(false) }
     var showComposeDialog by remember { mutableStateOf(false) }
@@ -749,6 +751,12 @@ private fun AuthenticatedShell(
                                         messages = messages,
                                         onOpenInbox = { showInboxDialog = true },
                                         onOpenScanQr = { showStudentScanQrDialog = true },
+                                        onOpenPklCheckIn = {
+                                            if (LocationHelper.hasLocationPermission(context) && locationState.latitude == null) {
+                                                fetchLocation()
+                                            }
+                                            showStudentPklDialog = true
+                                        },
                                         onLeaveSchool = {
                                             scope.launch {
                                                 try { viewModel.markPresenceOfflineNow() } catch (_: Exception) {}
@@ -851,7 +859,23 @@ private fun AuthenticatedShell(
                                     onOpenStudents = { selectedTab = if (workspace.canViewReports) 2 else 0 },
                                     onOpenKiosk = { showKiosk = true },
                                     onOpenShowQr = { showQrSessionDialog = true },
-                                    assignedClassFilter = if (workspace.isClassScopedOfficer) workspace.assignedClass else null
+                                    assignedClassFilter = if (workspace.isClassScopedOfficer) workspace.assignedClass else null,
+                                    onSaveAttendanceWithPkl = { student, status, qrOk, locOk, faceOk, notes, pklShiftId, pklShiftName, attendanceType, onDone ->
+                                        val method = QrAndGeoUtils.computeMethod(qrOk, locOk, faceOk)
+                                        viewModel.recordAttendance(
+                                            student = student,
+                                            status = status,
+                                            method = method,
+                                            qrVerified = qrOk,
+                                            locationVerified = locOk,
+                                            faceVerified = faceOk,
+                                            notes = notes,
+                                            pklShiftId = pklShiftId,
+                                            pklShiftName = pklShiftName,
+                                            attendanceType = attendanceType,
+                                            onDone = onDone
+                                        )
+                                    }
                                 )
 
                                 2 -> if (!workspace.canViewReports) {
@@ -1197,6 +1221,30 @@ private fun AuthenticatedShell(
                         )
                     },
                     onDismiss = { showStudentScanQrDialog = false }
+                )
+            }
+        }
+
+        if (showStudentPklDialog && workspace.isStudentPortal) {
+            val stu = currentStudent
+            if (stu != null) {
+                StudentPklCheckInDialog(
+                    settings = settings,
+                    className = stu.className,
+                    locationState = locationState,
+                    isBusy = isBusy,
+                    onRequestLocation = fetchLocation,
+                    onSubmit = { shift, notes ->
+                        viewModel.studentSelfCheckInPkl(
+                            student = stu,
+                            shift = shift,
+                            locationState = locationState,
+                            notes = notes
+                        ) { res ->
+                            if (res.isSuccess) showStudentPklDialog = false
+                        }
+                    },
+                    onDismiss = { showStudentPklDialog = false }
                 )
             }
         }

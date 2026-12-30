@@ -95,6 +95,7 @@ import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.Mail
+import androidx.compose.material.icons.rounded.WorkHistory
 import com.example.data.ExamSchedule
 import com.example.data.MessagePriority
 import com.example.data.Officer
@@ -183,7 +184,7 @@ fun AdminScreen(
     onRestoreBackup: (com.example.util.SchoolBackupData, Boolean, Boolean, () -> Unit) -> Unit = { _, _, _, onDone -> onDone() },
     onRefreshData: () -> Unit = {}
 ) {
-    var selectedSection by remember { mutableIntStateOf(0) } // 0=Sekolah, 1=Siswa, 2=Guru, 3=Mapel, 4=Ujian, 5=Petugas, 6=Kalender, 7=Pesan
+    var selectedSection by remember { mutableIntStateOf(0) } // 0=Sekolah, 1=Siswa, 2=Guru, 3=Mapel, 4=Ujian, 5=Petugas, 6=Kalender, 7=Pesan, 8=PKL
     val availableClasses = remember(students) {
         (InitialStudentData.distinctClasses + students.map { it.className }).distinct().sorted()
     }
@@ -200,7 +201,7 @@ fun AdminScreen(
             color = MaterialTheme.colorScheme.onBackground
         )
         Text(
-            text = "Kelola sekolah, siswa, guru, mapel, ujian, petugas, hari libur & pesan",
+            text = "Kelola sekolah, siswa, guru, mapel, ujian, petugas, kalender, pesan & PKL",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -296,6 +297,17 @@ fun AdminScreen(
                     modifier = Modifier
                         .width(76.dp)
                         .testTag("admin_tab_messages")
+                )
+            }
+            item {
+                AdminTabPill(
+                    label = "PKL",
+                    icon = Icons.Rounded.WorkHistory,
+                    selected = selectedSection == 8,
+                    onClick = { selectedSection = 8 },
+                    modifier = Modifier
+                        .width(76.dp)
+                        .testTag("admin_tab_pkl")
                 )
             }
         }
@@ -404,6 +416,13 @@ fun AdminScreen(
                 onReplyMessage = onReplyMessage,
                 onMarkRead = onMarkReadMessage,
                 onDeleteMessage = onDeleteMessage,
+                onNotify = onNotify
+            )
+            8 -> AdminPklSection(
+                settings = settings,
+                availableClasses = availableClasses,
+                isBusy = isBusy,
+                onSaveSettings = onSaveSettings,
                 onNotify = onNotify
             )
         }

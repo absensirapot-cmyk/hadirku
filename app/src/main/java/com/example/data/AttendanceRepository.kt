@@ -467,6 +467,12 @@ class AttendanceRepository(
                 "examCardPublished" to settings.examCardPublished,
                 "weekendDaysOff" to settings.weekendDaysOff.trim().take(30).ifBlank { "NONE" },
                 "holidaysText" to settings.holidaysText.trim().take(16000),
+                "pklEnabled" to settings.pklEnabled,
+                "pklTargetClasses" to QrAndGeoUtils.normalizeClassList(settings.pklTargetClasses).take(500),
+                "pklStartDate" to settings.pklStartDate.trim().take(10),
+                "pklEndDate" to settings.pklEndDate.trim().take(10),
+                "pklAllowStudentSelfCheckIn" to settings.pklAllowStudentSelfCheckIn,
+                "pklShiftsJson" to settings.pklShiftsJson.trim().take(16000),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
 
@@ -2365,7 +2371,10 @@ class AttendanceRepository(
         notes: String? = null,
         ownerId: String = requireUserId(),
         recordedByName: String? = null,
-        recordedByRole: String? = null
+        recordedByRole: String? = null,
+        pklShiftId: String? = null,
+        pklShiftName: String? = null,
+        attendanceType: String? = null
     ): Result<String> {
         var docPath = "users/$ownerId/attendance"
         return try {
@@ -2408,6 +2417,9 @@ class AttendanceRepository(
                 "recordedByUid" to actorUid,
                 "recordedByName" to recordedByName?.trim()?.take(80)?.ifBlank { null },
                 "recordedByRole" to recordedByRole?.trim()?.take(40)?.ifBlank { null },
+                "pklShiftId" to pklShiftId?.trim()?.take(40)?.ifBlank { null },
+                "pklShiftName" to pklShiftName?.trim()?.take(60)?.ifBlank { null },
+                "attendanceType" to attendanceType?.trim()?.uppercase()?.takeIf { it == "REGULER" || it == "PKL" },
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )

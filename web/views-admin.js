@@ -24,6 +24,7 @@ import { ExamSchedulesManager, SubjectsManager } from "./views-exam.js";
 import { CalendarManager } from "./views-calendar.js";
 import { MessagesManager } from "./views-messages.js";
 import { BackupManagerCard } from "./views-backup.js";
+import { PklSettingsManager } from "./views-pkl.js";
 
 export function AdminView({
   ws,
@@ -176,7 +177,13 @@ export function AdminView({
       defaultExamRoom: settings.defaultExamRoom ?? "",
       examCardPublished: Boolean(settings.examCardPublished),
       weekendDaysOff: settings.weekendDaysOff ?? "6,7",
-      holidaysText: settings.holidaysText ?? ""
+      holidaysText: settings.holidaysText ?? "",
+      pklEnabled: Boolean(settings.pklEnabled),
+      pklTargetClasses: settings.pklTargetClasses ?? "",
+      pklStartDate: settings.pklStartDate ?? "",
+      pklEndDate: settings.pklEndDate ?? "",
+      pklAllowStudentSelfCheckIn: Boolean(settings.pklAllowStudentSelfCheckIn),
+      pklShiftsJson: settings.pklShiftsJson ?? ""
     };
   };
 
@@ -234,6 +241,7 @@ export function AdminView({
         <button className=${`chip ${tab === "exams" ? "active" : ""}`} onClick=${() => setTab("exams")}>Ujian (${examSchedules.length})</button>
         <button className=${`chip ${tab === "officers" ? "active" : ""}`} onClick=${() => setTab("officers")}>Petugas Kelas (${officers.length})</button>
         <button className=${`chip ${tab === "calendar" ? "active" : ""}`} onClick=${() => setTab("calendar")}>Kalender & Libur</button>
+        <button className=${`chip ${tab === "pkl" ? "active" : ""}`} onClick=${() => setTab("pkl")}>PKL & Shift</button>
         <button className=${`chip ${tab === "messages" ? "active" : ""}`} onClick=${() => setTab("messages")}>Pesan (${messages.length})</button>
       </div>
 
@@ -809,6 +817,16 @@ export function AdminView({
       ${tab === "calendar" && html`
         <${CalendarManager}
           settings=${settings}
+          busy=${busy}
+          onSaveSettings=${onSaveSettings}
+          onNotify=${onNotify}
+        />
+      `}
+
+      ${tab === "pkl" && html`
+        <${PklSettingsManager}
+          settings=${settings}
+          availableClasses=${classes.filter((c) => c !== "Semua")}
           busy=${busy}
           onSaveSettings=${onSaveSettings}
           onNotify=${onNotify}

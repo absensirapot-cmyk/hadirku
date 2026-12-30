@@ -679,34 +679,64 @@ private fun OfficerFormDialog(
     )
 
     if (showStudentPicker) {
+        var pickerQuery by remember { mutableStateOf("") }
+        val filteredStudents = remember(students, pickerQuery) {
+            val q = pickerQuery.trim().lowercase()
+            if (q.isEmpty()) students
+            else students.filter { s ->
+                s.name.lowercase().contains(q) ||
+                    s.nis.lowercase().contains(q) ||
+                    (s.nisn?.lowercase()?.contains(q) == true) ||
+                    s.className.lowercase().contains(q)
+            }
+        }
         AlertDialog(
             onDismissRequest = { showStudentPicker = false },
             title = { Text("Pilih Siswa Pengurus") },
             text = {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.height(320.dp)
-                ) {
-                    items(students, key = { it.id }) { s ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    name = s.name
-                                    assignedClass = s.className
-                                    studentId = s.id
-                                    showStudentPicker = false
-                                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = pickerQuery,
+                        onValueChange = { pickerQuery = it },
+                        placeholder = { Text("Cari nama, NIPD, atau kelas…") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (filteredStudents.isEmpty()) {
+                        Text(
+                            text = "Siswa tidak ditemukan.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 16.dp)
+                        )
+                    } else {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.height(300.dp)
                         ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Text(s.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    "${s.className} • NIPD ${s.nis}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            items(filteredStudents, key = { it.id }) { s ->
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            name = s.name
+                                            assignedClass = s.className
+                                            studentId = s.id
+                                            showStudentPicker = false
+                                        }
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp)) {
+                                        Text(s.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            "${s.className} • NIPD ${s.nis}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

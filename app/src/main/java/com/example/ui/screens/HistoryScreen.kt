@@ -17,11 +17,13 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlaylistAddCheck
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -33,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -75,6 +78,7 @@ fun HistoryScreen(
     var dateFilter by remember { mutableStateOf("Semua") }
     var statusFilter by remember { mutableStateOf<AttendanceStatus?>(null) }
     var classFilter by remember { mutableStateOf("Semua") }
+    var searchQuery by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf<AttendanceRecord?>(null) }
     var confirmDeleteAll by remember { mutableStateOf(false) }
     var editingRecord by remember { mutableStateOf<AttendanceRecord?>(null) }
@@ -100,7 +104,8 @@ fun HistoryScreen(
         }
     }
 
-    val filtered = remember(records, dateFilter, statusFilter, classFilter, todayKey, yesterdayKey) {
+    val filtered = remember(records, dateFilter, statusFilter, classFilter, searchQuery, todayKey, yesterdayKey) {
+        val q = searchQuery.trim().lowercase()
         records.filter { rec ->
             val matchDate = when (dateFilter) {
                 "Hari Ini" -> rec.dateKey == todayKey
@@ -109,7 +114,13 @@ fun HistoryScreen(
             }
             val matchStatus = statusFilter == null || rec.parsedStatus == statusFilter
             val matchClass = classFilter == "Semua" || rec.className == classFilter
-            matchDate && matchStatus && matchClass
+            val matchQuery = q.isEmpty() ||
+                rec.studentName.lowercase().contains(q) ||
+                rec.studentNis.lowercase().contains(q) ||
+                rec.className.lowercase().contains(q) ||
+                (rec.notes?.lowercase()?.contains(q) == true) ||
+                (rec.pklShiftName?.lowercase()?.contains(q) == true)
+            matchDate && matchStatus && matchClass && matchQuery
         }
     }
     val deletableFiltered = remember(filtered, isAdmin, isWalas, assignedClass, currentUid) {
@@ -211,6 +222,26 @@ fun HistoryScreen(
                 }
             }
         }
+
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = { Text("Cari nama siswa, NIPD, kelas, catatan, PKL…") },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { searchQuery = "" }) {
+                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_search_clear))
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("history_search_input")
+        )
 
         Spacer(Modifier.height(8.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

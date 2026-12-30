@@ -23,11 +23,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Html
 import androidx.compose.material.icons.rounded.PlaylistAddCheck
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -36,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -91,6 +95,7 @@ fun WalasScreen(
     var qrStudent by remember { mutableStateOf<Student?>(null) }
     var examCardStudent by remember { mutableStateOf<Student?>(null) }
     var showBulkDialog by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
 
     val classes = remember(students, assignedClasses) {
         if (!assignedClasses.isNullOrEmpty()) {
@@ -102,6 +107,15 @@ fun WalasScreen(
     val activeClass = if (classes.contains(selectedClass)) selectedClass else classes.firstOrNull().orEmpty()
     val classStudents = remember(students, activeClass) {
         students.filter { it.className == activeClass }
+    }
+    val displayedStudents = remember(classStudents, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) classStudents
+        else classStudents.filter { s ->
+            s.name.lowercase().contains(q) ||
+                s.nis.lowercase().contains(q) ||
+                (s.nisn?.lowercase()?.contains(q) == true)
+        }
     }
     val todayClassRecords = remember(records, activeClass, todayKey) {
         records.filter { it.className == activeClass && it.dateKey == todayKey }
@@ -371,7 +385,29 @@ fun WalasScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        if (classStudents.isEmpty()) {
+        if (classStudents.isNotEmpty()) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Cari nama, NIPD, atau NISN siswa…") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_search_clear))
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("walas_search_input")
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+
+        if (displayedStudents.isEmpty()) {
             Card(
                 shape = MaterialTheme.shapes.large,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -385,9 +421,12 @@ fun WalasScreen(
                 ) {
                     Icon(Icons.Rounded.Badge, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(8.dp))
-                    Text("Belum ada siswa di kelas $activeClass", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        text = "Muat data siswa bawaan atau tambahkan siswa lewat Panel Admin.",
+                        text = if (searchQuery.isNotBlank()) "Siswa tidak ditemukan" else "Belum ada siswa di kelas $activeClass",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = if (searchQuery.isNotBlank()) "Coba kata kunci nama atau NIPD lain." else "Muat data siswa bawaan atau tambahkan siswa lewat Panel Admin.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -399,7 +438,7 @@ fun WalasScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                items(classStudents, key = { it.id }) { s ->
+                items(displayedStudents, key = { it.id }) { s ->
                     val existingRec = statusByStudent[s.id]
                     Card(
                         shape = MaterialTheme.shapes.large,

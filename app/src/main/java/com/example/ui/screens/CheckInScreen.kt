@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Face
 import androidx.compose.material.icons.rounded.LocationOn
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -857,41 +859,87 @@ fun CheckInScreen(
     }
 
     if (showStudentPicker) {
+        var pickerQuery by remember { mutableStateOf("") }
+        val filteredPicker = remember(students, pickerQuery) {
+            val q = pickerQuery.trim().lowercase()
+            if (q.isEmpty()) students
+            else students.filter { s ->
+                s.name.lowercase().contains(q) ||
+                    s.nis.lowercase().contains(q) ||
+                    (s.nisn?.lowercase()?.contains(q) == true) ||
+                    s.className.lowercase().contains(q)
+            }
+        }
         AlertDialog(
             onDismissRequest = { showStudentPicker = false },
             title = { Text("Pilih Siswa") },
             text = {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.height(320.dp)
-                ) {
-                    items(students, key = { it.id }) { s ->
-                        Surface(
-                            color = if (selectedStudent?.id == s.id) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerLow
-                            },
-                            shape = RoundedCornerShape(14.dp),
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = pickerQuery,
+                        onValueChange = { pickerQuery = it },
+                        placeholder = { Text("Cari nama, NIPD, NISN, atau kelas…") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (pickerQuery.isNotEmpty()) {
+                                IconButton(onClick = { pickerQuery = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Hapus pencarian")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("checkin_picker_search_input")
+                    )
+                    if (filteredPicker.isEmpty()) {
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    selectedStudent = s
-                                    showStudentPicker = false
-                                }
+                                .height(160.dp)
                         ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Text(
-                                    text = s.name,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${s.className} • NIS ${s.nis}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            Text(
+                                text = "Siswa tidak ditemukan.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.height(300.dp)
+                        ) {
+                            items(filteredPicker, key = { it.id }) { s ->
+                                Surface(
+                                    color = if (selectedStudent?.id == s.id) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerLow
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            selectedStudent = s
+                                            showStudentPicker = false
+                                        }
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp)) {
+                                        Text(
+                                            text = s.name,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${s.className} • NIPD ${s.nis}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -907,18 +955,96 @@ fun CheckInScreen(
 
     if (showManualDialog && students.isNotEmpty()) {
         var manualStudent by remember { mutableStateOf(selectedStudent ?: students.first()) }
+        var manualQuery by remember { mutableStateOf("") }
         var manualStatus by remember { mutableStateOf(AttendanceStatus.IZIN) }
         var notes by remember { mutableStateOf("") }
+        val filteredManualStudents = remember(students, manualQuery) {
+            val q = manualQuery.trim().lowercase()
+            if (q.isEmpty()) students
+            else students.filter { s ->
+                s.name.lowercase().contains(q) ||
+                    s.nis.lowercase().contains(q) ||
+                    (s.nisn?.lowercase()?.contains(q) == true) ||
+                    s.className.lowercase().contains(q)
+            }
+        }
 
         AlertDialog(
             onDismissRequest = { showManualDialog = false },
             title = { Text("Catat Status Manual") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = "Siswa: ${manualStudent.name} (${manualStudent.className})",
-                        style = MaterialTheme.typography.titleSmall
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary
                     )
+                    OutlinedTextField(
+                        value = manualQuery,
+                        onValueChange = { manualQuery = it },
+                        placeholder = { Text("Cari nama, NIPD, atau kelas…") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (manualQuery.isNotEmpty()) {
+                                IconButton(onClick = { manualQuery = "" }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Hapus pencarian")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("manual_dialog_search_input")
+                    )
+                    if (manualQuery.isNotBlank()) {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.height(140.dp)
+                        ) {
+                            if (filteredManualStudents.isEmpty()) {
+                                item {
+                                    Text(
+                                        text = "Siswa tidak ditemukan.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(8.dp)
+                                    )
+                                }
+                            } else {
+                                items(filteredManualStudents.take(20), key = { it.id }) { s ->
+                                    Surface(
+                                        color = if (manualStudent.id == s.id) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerLow
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                manualStudent = s
+                                                manualQuery = ""
+                                            }
+                                    ) {
+                                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                            Text(
+                                                text = s.name,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${s.className} • NIPD ${s.nis}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(
                             AttendanceStatus.IZIN,

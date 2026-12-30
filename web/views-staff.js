@@ -243,6 +243,7 @@ export function WalasView({ settings, students, teachers, records, selectedClass
   const [customStart, setCustomStart] = useState(today.slice(0, 7) + "-01");
   const [customEnd, setCustomEnd] = useState(today);
   const [statusFilter, setStatusFilter] = useState("Semua");
+  const [walasSearch, setWalasSearch] = useState("");
   const [showBulkModal, setShowBulkModal] = useState(false);
 
   const classes = useMemo(() => {
@@ -251,6 +252,16 @@ export function WalasView({ settings, students, teachers, records, selectedClass
   }, [students, assignedClasses]);
   const activeClass = classes.includes(selectedClass) ? selectedClass : classes[0];
   const classStudents = useMemo(() => students.filter((s) => s.className === activeClass), [students, activeClass]);
+  const displayedClassStudents = useMemo(() => {
+    const q = walasSearch.trim().toLowerCase();
+    if (!q) return classStudents;
+    return classStudents.filter(
+      (s) =>
+        (s.name || "").toLowerCase().includes(q) ||
+        (s.nis || "").toLowerCase().includes(q) ||
+        (s.nisn || "").toLowerCase().includes(q)
+    );
+  }, [classStudents, walasSearch]);
   const todayClassRecs = useMemo(() => records.filter((r) => r.className === activeClass && r.dateKey === today), [records, activeClass, today]);
   const byStudent = useMemo(() => Object.fromEntries(todayClassRecs.map((r) => [r.studentId, r])), [todayClassRecs]);
   const walas = useMemo(
@@ -345,8 +356,24 @@ export function WalasView({ settings, students, teachers, records, selectedClass
 
       <div className="card">
         <h3>Presensi Cepat Hari Ini (${today})</h3>
+        ${classStudents.length > 0 && html`
+          <div className="field" style=${{ marginBottom: 10 }}>
+            <div style=${{ display: "flex", gap: 6 }}>
+              <input
+                style=${{ flex: 1 }}
+                value=${walasSearch}
+                onInput=${(e) => setWalasSearch(e.target.value)}
+                placeholder="Cari nama, NIPD, atau NISN siswa..."
+              />
+              ${walasSearch && html`
+                <button type="button" className="btn outline sm" onClick=${() => setWalasSearch("")}>Hapus</button>
+              `}
+            </div>
+          </div>
+        `}
         ${!classStudents.length && html`<p className="muted">Belum ada siswa di kelas ini.</p>`}
-        ${classStudents.map((s) => {
+        ${classStudents.length > 0 && !displayedClassStudents.length && html`<p className="muted">Siswa tidak ditemukan.</p>`}
+        ${displayedClassStudents.map((s) => {
           const rec = byStudent[s.id];
           return html`
             <div key=${s.id} style=${{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, padding: "10px 0", borderBottom: "1px solid var(--border)" }}>
@@ -625,7 +652,13 @@ export function HistoryView({
       const okD = dateFilter === "Semua" || (dateFilter === "Hari Ini" ? r.dateKey === today : r.dateKey === yesterday);
       const okS = statusFilter === "Semua" || r.status === statusFilter;
       const okC = classFilter === "Semua" || r.className === classFilter;
-      const okQ = !q || (r.studentName || "").toLowerCase().includes(q) || (r.studentNis || "").toLowerCase().includes(q) || (r.className || "").toLowerCase().includes(q);
+      const okQ =
+        !q ||
+        (r.studentName || "").toLowerCase().includes(q) ||
+        (r.studentNis || "").toLowerCase().includes(q) ||
+        (r.className || "").toLowerCase().includes(q) ||
+        (r.notes || "").toLowerCase().includes(q) ||
+        (r.pklShiftName || "").toLowerCase().includes(q);
       return okD && okS && okC && okQ;
     });
   }, [records, search, dateFilter, statusFilter, classFilter, today, yesterday]);
@@ -662,8 +695,8 @@ export function HistoryView({
       <div className="card">
         <div className="filter-grid" style=${{ marginBottom: 10 }}>
           <div className="field" style=${{ marginBottom: 0 }}>
-            <label>Cari Siswa / Kelas</label>
-            <input value=${search} onInput=${(e) => setSearch(e.target.value)} placeholder="Cari nama, NIPD, atau kelas..." />
+            <label>Cari Siswa / Kelas / Catatan</label>
+            <input value=${search} onInput=${(e) => setSearch(e.target.value)} placeholder="Cari nama, NIPD, kelas, catatan, PKL..." />
           </div>
           ${classes.length > 1 && html`
             <div className="field" style=${{ marginBottom: 0 }}>

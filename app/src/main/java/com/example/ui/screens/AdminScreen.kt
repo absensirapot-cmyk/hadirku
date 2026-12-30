@@ -1319,6 +1319,7 @@ private fun AdminStudentsSection(
                 s.name.lowercase().contains(q) ||
                 s.nis.lowercase().contains(q) ||
                 (s.nisn?.lowercase()?.contains(q) == true) ||
+                s.className.lowercase().contains(q) ||
                 (s.linkedEmail?.lowercase()?.contains(q) == true) ||
                 (s.examNumber?.lowercase()?.contains(q) == true) ||
                 (s.examRoom?.lowercase()?.contains(q) == true)
@@ -1475,7 +1476,7 @@ private fun AdminStudentsSection(
         OutlinedTextField(
             value = search,
             onValueChange = { search = it },
-            placeholder = { Text("Cari nama, NIPD, email, ruang…") },
+            placeholder = { Text("Cari nama, NIPD, NISN, kelas, email…") },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             trailingIcon = {
                 if (search.isNotEmpty()) {

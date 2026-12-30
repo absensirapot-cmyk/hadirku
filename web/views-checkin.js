@@ -41,6 +41,7 @@ export function CheckInView({
   const [manualInput, setManualInput] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState("");
+  const [izinQuery, setIzinQuery] = useState("");
   const [izinOpen, setIzinOpen] = useState(false);
   const [izinStatus, setIzinStatus] = useState("IZIN");
   const [izinNotes, setIzinNotes] = useState("");
@@ -360,9 +361,26 @@ export function CheckInView({
   const filteredPicker = useMemo(() => {
     const q = pickerQuery.trim().toLowerCase();
     return students.filter(
-      (s) => !q || (s.name || "").toLowerCase().includes(q) || (s.nis || "").toLowerCase().includes(q) || (s.className || "").toLowerCase().includes(q)
+      (s) =>
+        !q ||
+        (s.name || "").toLowerCase().includes(q) ||
+        (s.nis || "").toLowerCase().includes(q) ||
+        (s.nisn || "").toLowerCase().includes(q) ||
+        (s.className || "").toLowerCase().includes(q)
     );
   }, [students, pickerQuery]);
+
+  const filteredIzinStudents = useMemo(() => {
+    const q = izinQuery.trim().toLowerCase();
+    return students.filter(
+      (s) =>
+        !q ||
+        (s.name || "").toLowerCase().includes(q) ||
+        (s.nis || "").toLowerCase().includes(q) ||
+        (s.nisn || "").toLowerCase().includes(q) ||
+        (s.className || "").toLowerCase().includes(q)
+    );
+  }, [students, izinQuery]);
 
   return html`
     <div>
@@ -539,9 +557,22 @@ export function CheckInView({
           <div className="modal" onClick=${(e) => e.stopPropagation()}>
             <h3>Pilih Siswa</h3>
             <div className="field">
-              <input value=${pickerQuery} onInput=${(e) => setPickerQuery(e.target.value)} placeholder="Cari nama, NIPD, atau kelas..." />
+              <div style=${{ display: "flex", gap: 6 }}>
+                <input
+                  style=${{ flex: 1 }}
+                  value=${pickerQuery}
+                  onInput=${(e) => setPickerQuery(e.target.value)}
+                  placeholder="Cari nama, NIPD, NISN, atau kelas..."
+                />
+                ${pickerQuery && html`
+                  <button type="button" className="btn outline sm" onClick=${() => setPickerQuery("")}>Hapus</button>
+                `}
+              </div>
             </div>
             <div style=${{ maxHeight: 340, overflowY: "auto" }}>
+              ${filteredPicker.length === 0 && html`
+                <p className="muted" style=${{ textAlign: "center", padding: "18px 0" }}>Siswa tidak ditemukan.</p>
+              `}
               ${filteredPicker.map((s) => html`
                 <div
                   key=${s.id}
@@ -568,10 +599,24 @@ export function CheckInView({
           <div className="modal" onClick=${(e) => e.stopPropagation()}>
             <h3>Catat Izin / Sakit / Alpa</h3>
             <div className="field">
-              <label>Siswa</label>
+              <label>Cari Siswa</label>
+              <div style=${{ display: "flex", gap: 6 }}>
+                <input
+                  style=${{ flex: 1 }}
+                  value=${izinQuery}
+                  onInput=${(e) => setIzinQuery(e.target.value)}
+                  placeholder="Cari nama, NIPD, NISN, atau kelas..."
+                />
+                ${izinQuery && html`
+                  <button type="button" className="btn outline sm" onClick=${() => setIzinQuery("")}>Hapus</button>
+                `}
+              </div>
+            </div>
+            <div className="field">
+              <label>Siswa (${filteredIzinStudents.length})</label>
               <select value=${selected?.id || ""} onChange=${(e) => setSelected(students.find((x) => x.id === e.target.value) || null)}>
                 <option value="">-- Pilih Siswa --</option>
-                ${students.map((s) => html`<option key=${s.id} value=${s.id}>${s.name} (${s.className})</option>`)}
+                ${filteredIzinStudents.map((s) => html`<option key=${s.id} value=${s.id}>${s.name} (${s.className} • ${s.nis})</option>`)}
               </select>
             </div>
             <div className="chip-row">

@@ -217,6 +217,7 @@ export function AdminView({
         (s.name || "").toLowerCase().includes(q) ||
         (s.nis || "").toLowerCase().includes(q) ||
         (s.nisn || "").toLowerCase().includes(q) ||
+        (s.className || "").toLowerCase().includes(q) ||
         (s.linkedEmail || "").toLowerCase().includes(q) ||
         (s.examNumber || "").toLowerCase().includes(q) ||
         (s.examRoom || "").toLowerCase().includes(q);
@@ -659,7 +660,7 @@ export function AdminView({
                 style=${{ flex: 1, minWidth: 180, border: "1px solid var(--border)", borderRadius: 10, padding: "8px 12px" }}
                 value=${search}
                 onInput=${(e) => setSearch(e.target.value)}
-                placeholder="Cari nama, NIPD, NISN, atau email..."
+                placeholder="Cari nama, NIPD, NISN, kelas, atau email..."
               />
             </div>
 
@@ -1254,7 +1255,20 @@ function OfficerFormModal({ students, classes, onClose, onSave }) {
   const [assignedClass, setAssignedClass] = useState(classes[0] || "");
   const [walasClasses, setWalasClasses] = useState(classes[0] ? [classes[0]] : []);
   const [studentId, setStudentId] = useState("");
+  const [studentSearch, setStudentSearch] = useState("");
   const [err, setErr] = useState("");
+
+  const filteredOfficerStudents = useMemo(() => {
+    const q = studentSearch.trim().toLowerCase();
+    if (!q) return students;
+    return students.filter(
+      (s) =>
+        (s.name || "").toLowerCase().includes(q) ||
+        (s.nis || "").toLowerCase().includes(q) ||
+        (s.nisn || "").toLowerCase().includes(q) ||
+        (s.className || "").toLowerCase().includes(q)
+    );
+  }, [students, studentSearch]);
 
   const isStudentRole = ["KETUA_KELAS", "WAKIL_KETUA", "SEKRETARIS", "PENGURUS"].includes(title);
   const toggleWalasClass = (cls) => {
@@ -1280,14 +1294,20 @@ function OfficerFormModal({ students, classes, onClose, onSave }) {
         </div>
         ${isStudentRole && students.length > 0 && html`
           <div className="field">
-            <label>Pilih dari Daftar Siswa (opsional)</label>
+            <label>Cari & Pilih dari Daftar Siswa (opsional)</label>
+            <input
+              style=${{ marginBottom: 6 }}
+              value=${studentSearch}
+              onInput=${(e) => setStudentSearch(e.target.value)}
+              placeholder="Cari nama, NIPD, atau kelas..."
+            />
             <select value=${studentId} onChange=${(e) => {
               const s = students.find((x) => x.id === e.target.value);
               setStudentId(e.target.value);
               if (s) { setName(s.name); setAssignedClass(s.className); }
             }}>
-              <option value="">-- Pilih Siswa Pengurus --</option>
-              ${students.map((s) => html`<option key=${s.id} value=${s.id}>${s.name} (${s.className})</option>`)}
+              <option value="">-- Pilih Siswa Pengurus (${filteredOfficerStudents.length}) --</option>
+              ${filteredOfficerStudents.map((s) => html`<option key=${s.id} value=${s.id}>${s.name} (${s.className} • ${s.nis})</option>`)}
             </select>
           </div>
         `}

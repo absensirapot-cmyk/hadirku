@@ -1284,7 +1284,7 @@ function App() {
           locationState=${locationState}
           busy=${busy}
           onRequestLocation=${() => requestLocation()}
-          onScanQr={async (raw) => {
+          onScanQr=${async (raw) => {
             const parsed = parseCheckInQrPayload(raw);
             if (!parsed) throw new Error("Format QR tidak dikenali. Pastikan scan QR Absensi dari layar petugas.");
             setBusy(true);

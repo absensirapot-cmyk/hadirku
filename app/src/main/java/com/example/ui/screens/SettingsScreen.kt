@@ -301,7 +301,7 @@ fun SettingsScreen(
                 Button(
                     onClick = {
                         onSave(
-                            schoolName.trim().ifBlank { "SMK Kesehatan Nusantara" },
+                            schoolName.trim().ifBlank { "HadirKu" },
                             lat,
                             lon,
                             radiusSlider.toInt(),

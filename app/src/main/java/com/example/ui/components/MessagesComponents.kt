@@ -450,6 +450,20 @@ fun InboxDialog(
                                                 )
                                             }
                                         }
+                                        if (!msg.allowReply) {
+                                            Surface(
+                                                color = cs.tertiaryContainer,
+                                                shape = RoundedCornerShape(50)
+                                            ) {
+                                                Text(
+                                                    text = "Pemberitahuan",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = cs.onTertiaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
                                         if (isImportant) {
                                             Surface(
                                                 color = cs.errorContainer,
@@ -605,10 +619,18 @@ fun InboxDialog(
                                     }
 
                                     Row(
-                                        horizontalArrangement = Arrangement.End,
+                                        horizontalArrangement = if (!isSentByMe && !msg.allowReply) Arrangement.SpaceBetween else Arrangement.End,
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
+                                        if (!isSentByMe && !msg.allowReply) {
+                                            Text(
+                                                text = "Pemberitahuan • Tidak dapat dibalas",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = cs.onSurfaceVariant,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
                                         if (isExpanded && !isRead) {
                                             TextButton(
                                                 onClick = { onMarkRead(msg) },
@@ -617,7 +639,7 @@ fun InboxDialog(
                                                 Text("Tandai Dibaca")
                                             }
                                         }
-                                        if (!isSentByMe && msg.senderUid.isNotBlank()) {
+                                        if (!isSentByMe && msg.senderUid.isNotBlank() && msg.allowReply) {
                                             TextButton(
                                                 onClick = {
                                                     if (!isRead) onMarkRead(msg)
@@ -661,6 +683,7 @@ fun ComposeMessageDialog(
         title: String,
         body: String,
         priority: MessagePriority,
+        allowReply: Boolean,
         onDone: () -> Unit
     ) -> Unit,
     onDismiss: () -> Unit
@@ -675,6 +698,7 @@ fun ComposeMessageDialog(
     var title by remember { mutableStateOf("") }
     var body by remember { mutableStateOf("") }
     var priority by remember { mutableStateOf(MessagePriority.NORMAL) }
+    var allowReply by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     val selectedPresence = remember(selectedUid, recipients) {
@@ -795,6 +819,33 @@ fun ComposeMessageDialog(
                     }
                 }
 
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Jenis Pesan",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = cs.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = allowReply,
+                            onClick = { allowReply = true },
+                            label = { Text("Bisa Dibalas", maxLines = 1, softWrap = false) },
+                            modifier = Modifier.testTag("compose_allow_reply_true")
+                        )
+                        FilterChip(
+                            selected = !allowReply,
+                            onClick = { allowReply = false },
+                            label = { Text("Pemberitahuan Saja", maxLines = 1, softWrap = false) },
+                            modifier = Modifier.testTag("compose_allow_reply_false")
+                        )
+                    }
+                    Text(
+                        text = if (allowReply) "Penerima dapat membalas pesan ini." else "Hanya informasi satu arah. Tombol Balas disembunyikan dari penerima.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.onSurfaceVariant
+                    )
+                }
+
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it.take(100); errorMsg = null },
@@ -860,6 +911,7 @@ fun ComposeMessageDialog(
                                 title.trim(),
                                 body.trim(),
                                 priority,
+                                allowReply,
                                 onDismiss
                             )
                         },

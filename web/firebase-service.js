@@ -107,7 +107,12 @@ async function deleteEmailInvite(rawEmail) {
   try { await deleteDoc(doc(dbInstance, "emailInvites", invId)); } catch {}
 }
 
-async function hasOwnSchoolData(uid) {
+export async function hasOwnSchoolData(uid) {
+  if (!uid || !dbInstance) return false;
+  try {
+    const setSnap = await getDoc(doc(dbInstance, "users", uid, "settings", "school"));
+    if (setSnap.exists()) return true;
+  } catch {}
   try {
     const stuSnap = await getDocs(query(collection(dbInstance, "users", uid, "students"), limit(1)));
     if (!stuSnap.empty) return true;
@@ -115,6 +120,10 @@ async function hasOwnSchoolData(uid) {
   try {
     const offSnap = await getDocs(query(collection(dbInstance, "users", uid, "officers"), limit(1)));
     if (!offSnap.empty) return true;
+  } catch {}
+  try {
+    const tchSnap = await getDocs(query(collection(dbInstance, "users", uid, "teachers"), limit(1)));
+    if (!tchSnap.empty) return true;
   } catch {}
   return false;
 }
@@ -130,7 +139,7 @@ export const TITLE_LABELS = {
 };
 
 export const DEFAULT_SETTINGS = {
-  schoolName: "SMK Kesehatan Nusantara",
+  schoolName: "HadirKu",
   latitude: -6.2088,
   longitude: 106.8456,
   radiusMeters: 150,
@@ -592,7 +601,7 @@ export async function saveSchoolSettings(ownerId, data) {
   const safeScale = Math.min(125, Math.max(85, Math.round(Number(data.fontScalePercent) || 100)));
   const payload = {
     userId: ownerId,
-    schoolName: (String(data.schoolName || "").trim() || "SMK Kesehatan Nusantara").slice(0, 100),
+    schoolName: (String(data.schoolName || "").trim() || "HadirKu").slice(0, 100),
     latitude: Number(data.latitude),
     longitude: Number(data.longitude),
     radiusMeters: Math.min(5000, Math.max(20, Math.round(Number(data.radiusMeters) || 150))),
@@ -1895,6 +1904,7 @@ export async function sendSchoolMessage(ws, user, input) {
     title,
     body,
     priority,
+    allowReply: input.allowReply !== false,
     readByUids: [],
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp()
@@ -1921,6 +1931,9 @@ export async function replyToSchoolMessage(ws, user, parent, input, ownStudent =
   if (parent.senderUid === user?.uid) {
     throw new Error("Tidak dapat membalas pesan sendiri.");
   }
+  if (parent.allowReply === false) {
+    throw new Error("Pesan ini bersifat pemberitahuan dan tidak dapat dibalas.");
+  }
   const rawTitle = String(parent.title || "Pesan").trim() || "Pesan";
   const replyTitle = (/^re:/i.test(rawTitle) ? rawTitle : `Re: ${rawTitle}`).slice(0, 100);
   const isStudent = Boolean(ws?.isStudentPortal || ws?.role === "STUDENT");
@@ -1942,7 +1955,8 @@ export async function replyToSchoolMessage(ws, user, parent, input, ownStudent =
     replyToTitle: rawTitle.slice(0, 100),
     title: replyTitle,
     body: input.body,
-    priority: input.priority || "NORMAL"
+    priority: input.priority || "NORMAL",
+    allowReply: true
   });
   if (!(Array.isArray(parent.readByUids) && parent.readByUids.includes(user.uid))) {
     await markMessageRead(ws, user, parent.id);

@@ -158,6 +158,7 @@ export function InboxModal({
             const expanded = expandedId === m.id;
             const timeMs = toMillisSafe(m.createdAt || m.updatedAt);
             const isBroadcast = m.recipientUid === "ALL";
+            const allowReply = m.allowReply !== false;
             const sCls = formatClassList(m.senderClass);
             const threadReplies = repliesByParent.get(m.id) || [];
             return html`
@@ -178,6 +179,7 @@ export function InboxModal({
                   </div>
                   <div style=${{ display: "flex", alignItems: "center", gap: 5, flexShrink: 0 }}>
                     ${isSentByMe && html`<span className="msg-sent-chip">Terkirim</span>`}
+                    ${!allowReply && html`<span className="msg-sent-chip" style=${{ background: "#fef3c7", color: "#92400e" }}>Pemberitahuan</span>`}
                     ${important && html`<span className="msg-priority-chip">PENTING</span>`}
                   </div>
                 </div>
@@ -213,28 +215,33 @@ export function InboxModal({
                     })}
                   </div>
                 `}
-                <div className="msg-actions">
-                  ${expanded && !read && html`
-                    <button
-                      type="button"
-                      className="btn outline sm"
-                      onClick=${(e) => { e.stopPropagation(); onMarkRead?.(m); }}
-                    >Tandai Dibaca</button>
+                <div className="msg-actions" style=${!isSentByMe && !allowReply ? { justifyContent: "space-between", alignItems: "center" } : undefined}>
+                  ${!isSentByMe && !allowReply && html`
+                    <span className="muted" style=${{ fontSize: 12 }}>Pemberitahuan • Tidak dapat dibalas</span>
                   `}
-                  ${!isSentByMe && m.senderUid && html`
-                    <button
-                      type="button"
-                      className="btn soft sm"
-                      onClick=${(e) => {
-                        e.stopPropagation();
-                        if (!read) onMarkRead?.(m);
-                        onReplyMessage?.(m);
-                      }}
-                    >
-                      <${NavIcon} name="reply" size=${14} />
-                      <span>Balas</span>
-                    </button>
-                  `}
+                  <div style=${{ display: "flex", alignItems: "center", gap: 8 }}>
+                    ${expanded && !read && html`
+                      <button
+                        type="button"
+                        className="btn outline sm"
+                        onClick=${(e) => { e.stopPropagation(); onMarkRead?.(m); }}
+                      >Tandai Dibaca</button>
+                    `}
+                    ${!isSentByMe && m.senderUid && allowReply && html`
+                      <button
+                        type="button"
+                        className="btn soft sm"
+                        onClick=${(e) => {
+                          e.stopPropagation();
+                          if (!read) onMarkRead?.(m);
+                          onReplyMessage?.(m);
+                        }}
+                      >
+                        <${NavIcon} name="reply" size=${14} />
+                        <span>Balas</span>
+                      </button>
+                    `}
+                  </div>
                 </div>
               </div>
             `;
@@ -322,6 +329,7 @@ export function ComposeMessageModal({
   );
   const [selectedUid, setSelectedUid] = useState(initialRecipient?.uid || "ALL");
   const [priority, setPriority] = useState("NORMAL");
+  const [allowReply, setAllowReply] = useState(true);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [err, setErr] = useState("");
@@ -340,7 +348,8 @@ export function ComposeMessageModal({
       recipientClass: selected ? (selected.assignedClass || "") : "",
       title: title.trim(),
       body: body.trim(),
-      priority
+      priority,
+      allowReply
     }, onClose);
   };
 
@@ -373,6 +382,17 @@ export function ComposeMessageModal({
         <div className="chip-row" style=${{ marginBottom: 10 }}>
           <button type="button" className=${`chip ${priority === "NORMAL" ? "active" : ""}`} onClick=${() => setPriority("NORMAL")}>Normal</button>
           <button type="button" className=${`chip ${priority === "PENTING" ? "active" : ""}`} onClick=${() => setPriority("PENTING")}>Penting</button>
+        </div>
+
+        <div className="field" style=${{ marginBottom: 10 }}>
+          <label>Jenis Pesan</label>
+          <div className="chip-row">
+            <button type="button" className=${`chip ${allowReply ? "active" : ""}`} onClick=${() => setAllowReply(true)}>Bisa Dibalas</button>
+            <button type="button" className=${`chip ${!allowReply ? "active" : ""}`} onClick=${() => setAllowReply(false)}>Pemberitahuan Saja</button>
+          </div>
+          <span className="muted" style=${{ fontSize: 12 }}>
+            ${allowReply ? "Penerima dapat membalas pesan ini." : "Hanya informasi satu arah. Tombol Balas disembunyikan dari penerima."}
+          </span>
         </div>
 
         <div className="field">
@@ -409,6 +429,7 @@ export function MessagesManager({
   const [historyFilter, setHistoryFilter] = useState("ALL");
   const [selectedUid, setSelectedUid] = useState("ALL");
   const [priority, setPriority] = useState("NORMAL");
+  const [allowReply, setAllowReply] = useState(true);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const nowMs = Date.now();
@@ -462,11 +483,13 @@ export function MessagesManager({
       recipientClass: selected ? (selected.assignedClass || "") : "",
       title: title.trim(),
       body: body.trim(),
-      priority
+      priority,
+      allowReply
     }, () => {
       setTitle("");
       setBody("");
       setPriority("NORMAL");
+      setAllowReply(true);
     });
   };
 
@@ -475,7 +498,7 @@ export function MessagesManager({
       <div className="card">
         <h3>Kirim Pesan ke Pengguna Aktif</h3>
         <p className="muted" style=${{ fontSize: 13, marginTop: 0 }}>
-          ${onlineCount} sedang online • ${otherUsers.length} akun aktif tercatat di sekolah ini. Pesan akan masuk langsung ke Kotak Pesan penerima di Android & Web, dan penerima dapat membalas.
+          ${onlineCount} sedang online • ${otherUsers.length} akun aktif tercatat di sekolah ini. Anda dapat memilih pesan yang bisa dibalas atau hanya pemberitahuan satu arah.
         </p>
 
         <div className="chip-row" style=${{ marginBottom: 10 }}>
@@ -538,6 +561,17 @@ export function MessagesManager({
           <button type="button" className=${`chip ${priority === "PENTING" ? "active" : ""}`} onClick=${() => setPriority("PENTING")}>Penting</button>
         </div>
 
+        <div className="field" style=${{ marginBottom: 10 }}>
+          <label>Jenis Pesan</label>
+          <div className="chip-row">
+            <button type="button" className=${`chip ${allowReply ? "active" : ""}`} onClick=${() => setAllowReply(true)}>Bisa Dibalas</button>
+            <button type="button" className=${`chip ${!allowReply ? "active" : ""}`} onClick=${() => setAllowReply(false)}>Pemberitahuan Saja</button>
+          </div>
+          <span className="muted" style=${{ fontSize: 12 }}>
+            ${allowReply ? "Penerima dapat membalas pesan ini." : "Hanya informasi satu arah. Tombol Balas disembunyikan dari penerima."}
+          </span>
+        </div>
+
         <div className="field">
           <label>Judul Pesan</label>
           <input value=${title} maxLength=${100} onInput=${(e) => setTitle(e.target.value)} placeholder="Mis. Pengumuman Ujian / Info Kehadiran" />
@@ -584,6 +618,7 @@ export function MessagesManager({
             const readCount = Array.isArray(m.readByUids) ? m.readByUids.length : 0;
             const timeMs = toMillisSafe(m.createdAt || m.updatedAt);
             const isBroadcast = m.recipientUid === "ALL";
+            const allowReply = m.allowReply !== false;
             const sCls = formatClassList(m.senderClass);
             return html`
               <div key=${m.id} className=${`msg-item ${isUnreadIncoming ? "unread incoming-unread" : ""} ${m.priority === "PENTING" ? "important" : ""}`}>
@@ -594,6 +629,7 @@ export function MessagesManager({
                   </div>
                   <div style=${{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
                     ${isIncoming && html`<span className="msg-sent-chip">${isUnreadIncoming ? "Masuk Baru" : "Balasan"}</span>`}
+                    ${!isIncoming && !allowReply && html`<span className="msg-sent-chip" style=${{ background: "#fef3c7", color: "#92400e" }}>Pemberitahuan</span>`}
                     ${m.priority === "PENTING" && html`<span className="msg-priority-chip">PENTING</span>`}
                     <button
                       type="button"
@@ -619,7 +655,7 @@ export function MessagesManager({
                 <div className="msg-actions-bar">
                   ${!isIncoming ? html`
                     <div className=${`msg-read-status ${readCount > 0 ? "read" : ""}`} style=${{ marginTop: 0 }}>
-                      ${readCount === 0 ? "Belum dibaca" : isBroadcast ? `✓✓ Dibaca oleh ${readCount} pengguna` : "✓✓ Sudah dibaca"}
+                      ${readCount === 0 ? "Belum dibaca" : isBroadcast ? `✓✓ Dibaca oleh ${readCount} pengguna` : "✓✓ Sudah dibaca"}${!allowReply ? " • Tidak dapat dibalas" : ""}
                     </div>
                   ` : html`
                     <div className="btn-row">

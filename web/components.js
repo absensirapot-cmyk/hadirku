@@ -92,7 +92,7 @@ export function SchoolLogo({ logoDataUrl, schoolName = "HadirKu", size = 38, rou
 export function SchoolLetterhead({ settings }) {
   const schoolLogo = safeLogoSrc(settings?.logoDataUrl);
   const foundationLogo = safeLogoSrc(settings?.foundationLogoDataUrl);
-  const schoolName = settings?.schoolName || "SMK Kesehatan Nusantara";
+  const schoolName = settings?.schoolName || "HadirKu";
   const header = settings?.letterheadHeader || "";
   const deptText = parseDepartments(settings?.departments).join(" • ");
   const address = settings?.letterheadAddress || "";

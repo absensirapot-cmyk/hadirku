@@ -20,6 +20,7 @@ import {
   deleteOfficer,
   deleteSchoolMessage,
   fetchStudentWorkspaceData,
+  hasOwnSchoolData,
   heartbeatPresence,
   importStudentsBatch,
   importTeachersBatch,
@@ -80,6 +81,7 @@ import { ExamCardModal } from "./views-exam.js";
 import { KioskView } from "./views-kiosk.js";
 import { BulkAttendanceModal, HistoryView, HomeView, ReportsView, WalasView } from "./views-staff.js";
 import { StudentPortal } from "./views-student.js";
+import { UnregisteredAccountScreen } from "./views-unregistered.js";
 
 function App() {
   const [configReady, setConfigReady] = useState(false);
@@ -119,7 +121,9 @@ function App() {
   const [examCardTarget, setExamCardTarget] = useState(null);
   const [toastMsg, setToastMsg] = useState("");
   const [checkingRole, setCheckingRole] = useState(false);
+  const [needsSchoolAccess, setNeedsSchoolAccess] = useState(false);
   const [workspaceRefresh, setWorkspaceRefresh] = useState(0);
+  const activeUidRef = useRef("");
   const autoJoinTriedUid = useRef("");
   const autoJoinInFlight = useRef(false);
   const selfHealKeyRef = useRef("");
@@ -185,6 +189,8 @@ function App() {
       selfHealKeyRef.current = "";
       lastStudentKeyRef.current = "";
       setWorkspaceRefresh(0);
+      activeUidRef.current = u?.uid || "";
+      setNeedsSchoolAccess(false);
       setCheckingRole(Boolean(u));
       setTab("home");
     });
@@ -193,46 +199,71 @@ function App() {
   useEffect(() => {
     if (!configReady || !user) {
       setCheckingRole(false);
+      setNeedsSchoolAccess(false);
       return;
     }
+    const uid = user.uid;
+    activeUidRef.current = uid;
+    const verifyAccess = async (p) => {
+      if (activeUidRef.current !== uid) return;
+      const alreadyMember = Boolean(p?.activeOwnerId && p.activeOwnerId !== uid);
+      if (alreadyMember) {
+        setNeedsSchoolAccess(false);
+        return;
+      }
+      const hasOwn = await hasOwnSchoolData(uid);
+      if (activeUidRef.current !== uid) return;
+      setNeedsSchoolAccess(!hasOwn);
+    };
     return subscribeProfile(
-      user.uid,
+      uid,
       (p) => {
         setProfile(p);
-        const isSelfDefaultAdmin = !p || (p.activeOwnerId === user.uid && (!p.title || p.title === "ADMIN"));
-        if (isSelfDefaultAdmin && autoJoinTriedUid.current !== user.uid && !isAutoJoinDismissed(user.uid)) {
-          autoJoinTriedUid.current = user.uid;
+        const isSelfDefaultAdmin = !p || (p.activeOwnerId === uid && (!p.title || p.title === "ADMIN"));
+        if (isSelfDefaultAdmin && autoJoinTriedUid.current !== uid && !isAutoJoinDismissed(uid)) {
+          autoJoinTriedUid.current = uid;
           autoJoinInFlight.current = true;
           setCheckingRole(true);
           const timeoutPromise = new Promise((_, reject) =>
             setTimeout(() => reject(new Error("Pengecekan undangan email melebihi batas waktu. Coba lagi lewat menu Gabung Sekolah.")), 12000)
           );
           Promise.race([autoJoinByEmail(user, false), timeoutPromise])
-            .then((res) => {
+            .then(async (res) => {
+              if (activeUidRef.current !== uid) return;
               if (res) {
                 if (res.schoolName && res.schoolName !== "Sekolah") {
                   setSettings((prev) => (settingsLoaded ? prev : { ...prev, schoolName: res.schoolName }));
                 }
+                setNeedsSchoolAccess(false);
                 setWorkspaceRefresh((n) => n + 1);
                 notify(`Terhubung otomatis sebagai ${TITLE_LABELS[res.title] || res.title} di ${res.schoolName}.`);
+              } else {
+                await verifyAccess(p);
               }
             })
-            .catch((err) => {
+            .catch(async (err) => {
               console.warn("autoJoin err", err);
               notify(err?.message || "Gagal menghubungkan akun otomatis.");
+              await verifyAccess(p);
             })
             .finally(() => {
               autoJoinInFlight.current = false;
-              setCheckingRole(false);
+              if (activeUidRef.current === uid) setCheckingRole(false);
             });
         } else if (!autoJoinInFlight.current) {
-          setCheckingRole(false);
+          verifyAccess(p).finally(() => {
+            if (activeUidRef.current === uid) setCheckingRole(false);
+          });
         }
       },
       (err) => {
         console.warn("profile err", err);
         setProfile(null);
-        if (!autoJoinInFlight.current) setCheckingRole(false);
+        if (!autoJoinInFlight.current) {
+          verifyAccess(null).finally(() => {
+            if (activeUidRef.current === uid) setCheckingRole(false);
+          });
+        }
       }
     );
   }, [configReady, user?.uid]);
@@ -257,7 +288,7 @@ function App() {
   };
 
   useEffect(() => {
-    if (!configReady || !user || !ws.ownerId) return;
+    if (!configReady || !user || !ws.ownerId || checkingRole || needsSchoolAccess) return;
     const studentKey = ws.isStudentPortal ? `${ws.ownerId}_${ws.studentId || ""}` : "";
     if (ws.isStudentPortal && lastStudentKeyRef.current !== studentKey) {
       lastStudentKeyRef.current = studentKey;
@@ -291,7 +322,7 @@ function App() {
       onPresence: setPresences,
       onMessages: setMessages
     });
-  }, [configReady, user?.uid, ws.ownerId, ws.isStudentPortal, ws.studentId, workspaceRefresh]);
+  }, [configReady, user?.uid, ws.ownerId, ws.isStudentPortal, ws.studentId, workspaceRefresh, checkingRole, needsSchoolAccess]);
 
   useEffect(() => {
     messagesInitRef.current = false;
@@ -299,7 +330,7 @@ function App() {
   }, [ws.ownerId]);
 
   useEffect(() => {
-    if (!user || checkingRole) return;
+    if (!user || checkingRole || needsSchoolAccess) return;
     const inbox = messages.filter((m) => m?.recipientUid === "ALL" || m?.recipientUid === user.uid);
     const currentIds = new Set(inbox.map((m) => m.id).filter(Boolean));
     if (!messagesInitRef.current) {
@@ -318,10 +349,10 @@ function App() {
     if (newlyArrived) {
       notify(`Pesan baru dari ${newlyArrived.senderName || "Admin"}: ${newlyArrived.title}`);
     }
-  }, [messages, user?.uid, checkingRole]);
+  }, [messages, user?.uid, checkingRole, needsSchoolAccess]);
 
   useEffect(() => {
-    if (!configReady || !user || checkingRole || !ws.ownerId) return;
+    if (!configReady || !user || checkingRole || needsSchoolAccess || !ws.ownerId) return;
     const effectiveName = (ws.isStudentPortal && ownStudent?.name) ? ownStudent.name : (ws.officerName || user.displayName || "Pengguna");
     const wsForPresence = { ...ws, officerName: effectiveName };
     const presenceKey = `${user.uid}_${ws.ownerId}_${ws.title}_${ws.assignedClass || ""}`;
@@ -354,7 +385,7 @@ function App() {
       document.removeEventListener("visibilitychange", onVisChange);
       window.removeEventListener("pagehide", onPageHide);
     };
-  }, [configReady, user?.uid, checkingRole, ws.ownerId, ws.title, ws.assignedClass, ownStudent?.name]);
+  }, [configReady, user?.uid, checkingRole, needsSchoolAccess, ws.ownerId, ws.title, ws.assignedClass, ownStudent?.name]);
 
   const handleLogout = async () => {
     try {
@@ -391,10 +422,10 @@ function App() {
   }, [configReady, user, ws.isStudentPortal, ws.ownerId, ws.studentId, ownStudentStatus]);
 
   useEffect(() => {
-    if (!settingsLoaded) return;
+    if (!settingsLoaded || needsSchoolAccess) return;
     saveLoginBrandingCache(settings.loginBannerUrl, settings.schoolName);
     setCachedBranding(loadLoginBrandingCache());
-  }, [settingsLoaded, settings.loginBannerUrl, settings.schoolName]);
+  }, [settingsLoaded, needsSchoolAccess, settings.loginBannerUrl, settings.schoolName]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -526,6 +557,111 @@ function App() {
     `;
   }
 
+  const handleLeaveSchool = () =>
+    runBusy(async () => {
+      setAutoJoinDismissed(user.uid, true);
+      await leaveSchool(user, ws);
+      const own = await hasOwnSchoolData(user.uid);
+      setNeedsSchoolAccess(!own);
+      setWorkspaceRefresh((n) => n + 1);
+    }, "Berhasil keluar dari sekolah.");
+
+  const renderJoinModal = () =>
+    showJoin
+      ? html`
+          <${JoinSchoolModal}
+            userEmail=${user.email || ""}
+            busy=${busy}
+            onClose=${() => setShowJoin(false)}
+            onJoinOfficer=${(code) =>
+              runBusy(async () => {
+                const o = await joinAsOfficer(user, code);
+                setNeedsSchoolAccess(false);
+                setWorkspaceRefresh((n) => n + 1);
+                setShowJoin(false);
+                setTab("home");
+                return o;
+              }, (o) => `Terhubung sebagai ${TITLE_LABELS[o.title] || o.title}.`)
+            }
+            onJoinStudent=${(code, nipd, nisn) =>
+              runBusy(async () => {
+                const reg = await joinAsStudent(user, code, nipd, nisn);
+                setNeedsSchoolAccess(false);
+                setWorkspaceRefresh((n) => n + 1);
+                setShowJoin(false);
+                setTab("home");
+                return reg;
+              }, (reg) => `Selamat datang, ${reg.name}!`)
+            }
+            onCheckAutoJoin=${() =>
+              runBusy(async () => {
+                setAutoJoinDismissed(user.uid, false);
+                const res = await autoJoinByEmail(user, true);
+                if (!res) {
+                  throw new Error("Belum ada undangan aktif untuk email Google ini.");
+                }
+                setNeedsSchoolAccess(false);
+                setWorkspaceRefresh((n) => n + 1);
+                setShowJoin(false);
+                setTab("home");
+                return res;
+              }, (res) => `Terhubung otomatis sebagai ${TITLE_LABELS[res.title] || res.title} di ${res.schoolName}.`)
+            }
+          />
+        `
+      : null;
+
+  if (needsSchoolAccess) {
+    return html`
+      <div>
+        <${UnregisteredAccountScreen}
+          user=${user}
+          busy=${busy}
+          onRetryCheck=${() =>
+            runBusy(async () => {
+              setAutoJoinDismissed(user.uid, false);
+              const res = await autoJoinByEmail(user, true);
+              if (res) {
+                setNeedsSchoolAccess(false);
+                setWorkspaceRefresh((n) => n + 1);
+                setTab("home");
+                return res;
+              }
+              const own = await hasOwnSchoolData(user.uid);
+              if (own) {
+                setNeedsSchoolAccess(false);
+                setWorkspaceRefresh((n) => n + 1);
+                setTab("home");
+                return { title: "ADMIN", schoolName: settings.schoolName || "HadirKu" };
+              }
+              throw new Error("Email ini belum terdaftar di sekolah mana pun. Hubungi Admin sekolah Anda.");
+            }, (res) =>
+              res?.role
+                ? `Terhubung otomatis sebagai ${TITLE_LABELS[res.title] || res.title} di ${res.schoolName}.`
+                : "Akses sekolah berhasil dimuat."
+            )
+          }
+          onOpenJoin=${() => setShowJoin(true)}
+          onCreateSchool=${(schoolName, onDone) =>
+            runBusy(async () => {
+              await saveSchoolSettings(user.uid, { ...DEFAULT_SETTINGS, schoolName });
+              setSettings((prev) => ({ ...prev, schoolName }));
+              setSettingsLoaded(true);
+              setNeedsSchoolAccess(false);
+              setAppMode("ADMIN");
+              setWorkspaceRefresh((n) => n + 1);
+              setTab("home");
+              if (onDone) onDone();
+            }, () => `Sekolah "${schoolName}" berhasil dibuat. Anda masuk sebagai Admin.`)
+          }
+          onSignOut=${handleLogout}
+        />
+        ${renderJoinModal()}
+        ${toastMsg && html`<div className="toast" role="status">${toastMsg}</div>`}
+      </div>
+    `;
+  }
+
   const effectiveMode = ws.canManageSchool ? appMode : "WALAS";
   const assignedClasses = ws.isClassScoped ? parseClassList(ws.assignedClass) : [];
   const visibleStudents = ws.isClassScoped && assignedClasses.length > 0 ? students.filter((s) => matchesAssignedClass(ws.assignedClass, s.className)) : students;
@@ -626,7 +762,7 @@ function App() {
           </div>
           ${ws.isOwner
             ? html`<button className="btn soft sm" onClick=${() => setShowJoin(true)}>Gabung Sekolah</button>`
-            : html`<button className="btn outline sm" onClick=${() => runBusy(async () => { setAutoJoinDismissed(user.uid, true); await leaveSchool(user, ws); }, "Keluar dari sekolah.")}>Keluar dari Sekolah</button>`}
+            : html`<button className="btn outline sm" onClick=${handleLeaveSchool}>Keluar dari Sekolah</button>`}
           <button className="btn danger sm" onClick=${handleLogout}>Keluar Akun</button>
         </div>
       </aside>
@@ -680,7 +816,7 @@ function App() {
             busy=${busy}
             onChangeTab=${setTab}
             onSaveProfile=${(fields) => runBusy(() => updateOwnStudentProfile(ws, fields), "Profil berhasil diperbarui.")}
-            onLeaveSchool=${() => runBusy(async () => { setAutoJoinDismissed(user.uid, true); await leaveSchool(user, ws); }, "Berhasil keluar dari sekolah.")}
+            onLeaveSchool=${handleLeaveSchool}
             onRetryJoin=${() => runBusy(async () => {
               selfHealKeyRef.current = `${user.uid}_${ws.ownerId}_${ws.studentId || ""}`;
               setOwnStudentStatus("loading");
@@ -955,7 +1091,7 @@ function App() {
             <div style=${{ display: "flex", flexDirection: "column", gap: 8 }}>
               ${ws.isOwner
                 ? html`<button className="btn soft full" onClick=${() => { setShowMobileMenu(false); setShowJoin(true); }}>Gabung Sekolah Lain</button>`
-                : html`<button className="btn outline full" onClick=${() => { setShowMobileMenu(false); runBusy(async () => { setAutoJoinDismissed(user.uid, true); await leaveSchool(user, ws); }, "Keluar dari sekolah."); }}>Keluar dari Sekolah</button>`}
+                : html`<button className="btn outline full" onClick=${() => { setShowMobileMenu(false); handleLeaveSchool(); }}>Keluar dari Sekolah</button>`}
               <button className="btn danger full" onClick=${() => { setShowMobileMenu(false); handleLogout(); }}>
                 <${NavIcon} name="logout" size=${18} />
                 <span>Keluar Akun</span>
@@ -966,44 +1102,7 @@ function App() {
         </div>
       `}
 
-      ${showJoin && html`
-        <${JoinSchoolModal}
-          userEmail=${user.email || ""}
-          busy=${busy}
-          onClose=${() => setShowJoin(false)}
-          onJoinOfficer=${(code) =>
-            runBusy(async () => {
-              const o = await joinAsOfficer(user, code);
-              setWorkspaceRefresh((n) => n + 1);
-              setShowJoin(false);
-              setTab("home");
-              return o;
-            }, (o) => `Terhubung sebagai ${TITLE_LABELS[o.title] || o.title}.`)
-          }
-          onJoinStudent=${(code, nipd, nisn) =>
-            runBusy(async () => {
-              const reg = await joinAsStudent(user, code, nipd, nisn);
-              setWorkspaceRefresh((n) => n + 1);
-              setShowJoin(false);
-              setTab("home");
-              return reg;
-            }, (reg) => `Selamat datang, ${reg.name}!`)
-          }
-          onCheckAutoJoin=${() =>
-            runBusy(async () => {
-              setAutoJoinDismissed(user.uid, false);
-              const res = await autoJoinByEmail(user, true);
-              if (!res) {
-                throw new Error("Belum ada undangan aktif untuk email Google ini.");
-              }
-              setWorkspaceRefresh((n) => n + 1);
-              setShowJoin(false);
-              setTab("home");
-              return res;
-            }, (res) => `Terhubung otomatis sebagai ${TITLE_LABELS[res.title] || res.title} di ${res.schoolName}.`)
-          }
-        />
-      `}
+      ${renderJoinModal()}
 
       ${showHomeBulk && !ws.isStudentPortal && html`
         <${BulkAttendanceModal}

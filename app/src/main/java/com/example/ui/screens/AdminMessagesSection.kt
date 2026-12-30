@@ -86,6 +86,7 @@ fun AdminMessagesSection(
         title: String,
         body: String,
         priority: MessagePriority,
+        allowReply: Boolean,
         onDone: () -> Unit
     ) -> Unit,
     onReplyMessage: (SchoolMessage) -> Unit = {},
@@ -100,6 +101,7 @@ fun AdminMessagesSection(
     var historyFilter by remember { mutableStateOf(HistoryFilter.ALL) }
     var selectedUid by remember { mutableStateOf(SchoolMessage.BROADCAST_UID) }
     var priority by remember { mutableStateOf(MessagePriority.NORMAL) }
+    var allowReply by remember { mutableStateOf(true) }
     var title by remember { mutableStateOf("") }
     var body by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<SchoolMessage?>(null) }
@@ -298,6 +300,33 @@ fun AdminMessagesSection(
                         }
                     }
 
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Jenis Pesan",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = cs.onSurfaceVariant
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = allowReply,
+                                onClick = { allowReply = true },
+                                label = { Text("Bisa Dibalas", maxLines = 1, softWrap = false) },
+                                modifier = Modifier.testTag("admin_msg_allow_reply_true")
+                            )
+                            FilterChip(
+                                selected = !allowReply,
+                                onClick = { allowReply = false },
+                                label = { Text("Pemberitahuan Saja", maxLines = 1, softWrap = false) },
+                                modifier = Modifier.testTag("admin_msg_allow_reply_false")
+                            )
+                        }
+                        Text(
+                            text = if (allowReply) "Penerima dapat membalas pesan ini." else "Hanya informasi satu arah. Tombol Balas disembunyikan dari penerima.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+
                     OutlinedTextField(
                         value = title,
                         onValueChange = { title = it.take(100) },
@@ -340,11 +369,13 @@ fun AdminMessagesSection(
                                 selectedPresence?.assignedClass,
                                 title.trim(),
                                 body.trim(),
-                                priority
+                                priority,
+                                allowReply
                             ) {
                                 title = ""
                                 body = ""
                                 priority = MessagePriority.NORMAL
+                                allowReply = true
                             }
                         },
                         enabled = !isBusy,
@@ -503,6 +534,20 @@ fun AdminMessagesSection(
                                     )
                                 }
                             }
+                            if (!isIncoming && !msg.allowReply) {
+                                Surface(
+                                    color = cs.tertiaryContainer,
+                                    shape = RoundedCornerShape(50)
+                                ) {
+                                    Text(
+                                        text = "Pemberitahuan",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = cs.onTertiaryContainer,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                             if (isImportant) {
                                 Surface(
                                     color = cs.errorContainer,
@@ -609,10 +654,15 @@ fun AdminMessagesSection(
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = when {
-                                            readCount == 0 -> "Belum dibaca"
-                                            msg.isBroadcast -> "Dibaca oleh $readCount pengguna"
-                                            else -> "Sudah dibaca"
+                                        text = buildString {
+                                            append(
+                                                when {
+                                                    readCount == 0 -> "Belum dibaca"
+                                                    msg.isBroadcast -> "Dibaca oleh $readCount pengguna"
+                                                    else -> "Sudah dibaca"
+                                                }
+                                            )
+                                            if (!msg.allowReply) append(" • Tidak dapat dibalas")
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (readCount > 0) Color(0xFF15803D) else cs.onSurfaceVariant

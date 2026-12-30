@@ -94,7 +94,7 @@ function groupStudentsByRoom(students, selectedRoom, defaultRoom, shuffleOrder, 
 }
 
 export function exportBeritaAcaraHtml(students, settings, cfg) {
-  const sName = settings?.schoolName || "SMK Kesehatan Nusantara";
+  const sName = settings?.schoolName || "HadirKu";
   const logoSrc = safeLogoSrc(settings?.logoDataUrl);
   const foundationSrc = safeLogoSrc(settings?.foundationLogoDataUrl);
   const leftLogo = logoSrc || foundationSrc;

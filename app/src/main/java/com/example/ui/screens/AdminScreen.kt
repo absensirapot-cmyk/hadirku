@@ -172,8 +172,9 @@ fun AdminScreen(
         title: String,
         body: String,
         priority: MessagePriority,
+        allowReply: Boolean,
         onDone: () -> Unit
-    ) -> Unit = { _, _, _, _, _, _, _, onDone -> onDone() },
+    ) -> Unit = { _, _, _, _, _, _, _, _, onDone -> onDone() },
     onReplyMessage: (SchoolMessage) -> Unit = {},
     onMarkReadMessage: (SchoolMessage) -> Unit = {},
     onDeleteMessage: (SchoolMessage) -> Unit = {},
@@ -1055,7 +1056,7 @@ private fun AdminSchoolSection(
 
         Button(
             onClick = {
-                val safeSchoolName = schoolName.trim().ifBlank { "SMK Kesehatan Nusantara" }
+                val safeSchoolName = schoolName.trim().ifBlank { "HadirKu" }
                 QrAndGeoUtils.saveLoginBrandingCache(context, loginBannerUrl, safeSchoolName)
                 onSaveSettings(
                     settings.copy(

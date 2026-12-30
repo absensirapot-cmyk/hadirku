@@ -372,13 +372,51 @@ class AttendanceViewModel(
     private val _isResolvingRole = MutableStateFlow(true)
     val isResolvingRole: StateFlow<Boolean> = _isResolvingRole.asStateFlow()
 
+    private val _needsSchoolAccess = MutableStateFlow(false)
+    val needsSchoolAccess: StateFlow<Boolean> = _needsSchoolAccess.asStateFlow()
+
     private fun currentOwnerId(): String = activeWorkspace.value.ownerId
     private fun currentSchoolCode(): String = activeWorkspace.value.schoolCode
     private fun currentSchoolName(): String =
-        (settingsState.value as? UiState.Success)?.data?.schoolName ?: "Sekolah HadirKu"
+        (settingsState.value as? UiState.Success)?.data?.schoolName ?: "HadirKu"
 
     fun skipRoleResolution() {
         _isResolvingRole.value = false
+    }
+
+    fun markJoinedSchool() {
+        _needsSchoolAccess.value = false
+    }
+
+    fun createOwnSchool(schoolName: String, onDone: () -> Unit = {}) {
+        val cleanName = schoolName.trim().take(100)
+        if (cleanName.length < 3) {
+            _events.tryEmit("Nama sekolah minimal 3 karakter.")
+            return
+        }
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.saveSchoolSettings(
+                settings = SchoolSettings(
+                    userId = currentUserId,
+                    schoolName = cleanName
+                ),
+                ownerId = currentUserId
+            )
+            _busy.value = false
+            result.fold(
+                onSuccess = {
+                    _needsSchoolAccess.value = false
+                    _appMode.value = AppMode.ADMIN
+                    workspaceRefreshEpoch.value += 1
+                    _events.tryEmit("Sekolah \"$cleanName\" berhasil dibuat. Anda masuk sebagai Admin.")
+                    onDone()
+                },
+                onFailure = { e ->
+                    _events.tryEmit(e.message ?: "Gagal membuat sekolah baru.")
+                }
+            )
+        }
     }
 
     fun maybeSelfHealStudentLink(ownerId: String, studentId: String?) {
@@ -397,7 +435,7 @@ class AttendanceViewModel(
         isDismissed: Boolean = false,
         onResult: (Boolean) -> Unit = {}
     ) {
-        if (!forceManual && (autoJoinAttempted || isDismissed)) {
+        if (!forceManual && autoJoinAttempted) {
             _isResolvingRole.value = false
             onResult(false)
             return
@@ -405,39 +443,56 @@ class AttendanceViewModel(
         autoJoinAttempted = true
         viewModelScope.launch {
             if (forceManual) _busy.value = true
-            val result = withTimeoutOrNull(12_000L) {
-                repository.autoJoinByRegisteredEmail(forceManualCheck = forceManual)
+            val joinedProfile = if (isDismissed && !forceManual) {
+                null
+            } else {
+                val result = withTimeoutOrNull(12_000L) {
+                    repository.autoJoinByRegisteredEmail(forceManualCheck = forceManual)
+                }
+                if (result == null) {
+                    _events.tryEmit("Pengecekan undangan email terlalu lama. Silakan coba lagi atau cek menu Gabung Sekolah.")
+                    null
+                } else {
+                    result.fold(
+                        onSuccess = { it },
+                        onFailure = { e ->
+                            Log.w(TAG, "Auto-join failed", e)
+                            _events.tryEmit(e.message ?: "Gagal memeriksa undangan email.")
+                            null
+                        }
+                    )
+                }
             }
-            if (forceManual) _busy.value = false
-            _isResolvingRole.value = false
-            if (result == null) {
-                _events.tryEmit("Pengecekan undangan email terlalu lama. Silakan coba lagi atau cek menu Gabung Sekolah.")
-                onResult(false)
+
+            if (joinedProfile != null) {
+                joinedProfile.assignedClass?.takeIf { it.isNotBlank() }?.let { cls ->
+                    _selectedHomeroomClass.value = cls
+                }
+                _appMode.value = if (joinedProfile.parsedTitle.isAdmin) AppMode.ADMIN else AppMode.WALAS
+                _needsSchoolAccess.value = false
+                workspaceRefreshEpoch.value += 1
+                if (forceManual) _busy.value = false
+                _isResolvingRole.value = false
+                _events.tryEmit("Terhubung otomatis sebagai ${joinedProfile.parsedTitle.label}: ${joinedProfile.officerName}")
+                onResult(true)
                 return@launch
             }
-            result.fold(
-                onSuccess = { profile ->
-                    if (profile != null) {
-                        profile.assignedClass?.takeIf { it.isNotBlank() }?.let { cls ->
-                            _selectedHomeroomClass.value = cls
-                        }
-                        _appMode.value = if (profile.parsedTitle.isAdmin) AppMode.ADMIN else AppMode.WALAS
-                        workspaceRefreshEpoch.value += 1
-                        _events.tryEmit("Terhubung otomatis sebagai ${profile.parsedTitle.label}: ${profile.officerName}")
-                        onResult(true)
-                    } else {
-                        if (forceManual) {
-                            _events.tryEmit("Belum ada undangan email terdaftar untuk akun Google ini.")
-                        }
-                        onResult(false)
-                    }
-                },
-                onFailure = { e ->
-                    Log.w(TAG, "Auto-join failed", e)
-                    _events.tryEmit(e.message ?: "Gagal memeriksa undangan email.")
-                    onResult(false)
-                }
-            )
+
+            // No new invite found: verify directly from Firestore to avoid initial StateFlow race
+            val savedProfile = repository.fetchWorkspaceProfileOnce(currentUserId)
+            val alreadyMember = savedProfile != null &&
+                savedProfile.activeOwnerId.isNotBlank() &&
+                savedProfile.activeOwnerId != currentUserId
+            val hasOwn = if (alreadyMember) false else repository.hasOwnSchoolData(currentUserId)
+            val hasAccess = alreadyMember || hasOwn
+            _needsSchoolAccess.value = !hasAccess
+
+            if (forceManual) _busy.value = false
+            _isResolvingRole.value = false
+            if (forceManual && !hasAccess) {
+                _events.tryEmit("Email ini belum terdaftar di sekolah mana pun. Hubungi Admin sekolah Anda.")
+            }
+            onResult(hasAccess)
         }
     }
 
@@ -539,6 +594,7 @@ class AttendanceViewModel(
                         _selectedHomeroomClass.value = cls
                     }
                     _appMode.value = if (profile.parsedTitle.isAdmin) AppMode.ADMIN else AppMode.WALAS
+                    _needsSchoolAccess.value = false
                     _events.tryEmit("Terhubung sebagai ${profile.parsedTitle.label} (${profile.schoolCode}).")
                     onDone()
                 },
@@ -554,10 +610,12 @@ class AttendanceViewModel(
         viewModelScope.launch {
             _busy.value = true
             val result = repository.leaveJoinedSchool(ownerId)
+            val hasOwn = if (result.isSuccess) repository.hasOwnSchoolData(currentUserId) else false
             _busy.value = false
             result.fold(
                 onSuccess = {
                     _appMode.value = AppMode.ADMIN
+                    _needsSchoolAccess.value = !hasOwn
                     _events.tryEmit("Berhasil keluar dari sekolah bersama.")
                     onDone()
                 },
@@ -575,6 +633,7 @@ class AttendanceViewModel(
             _busy.value = false
             result.fold(
                 onSuccess = { profile ->
+                    _needsSchoolAccess.value = false
                     _events.tryEmit("Selamat datang, ${profile.officerName}!")
                     onDone()
                 },
@@ -1560,6 +1619,7 @@ class AttendanceViewModel(
         title: String,
         body: String,
         priority: MessagePriority = MessagePriority.NORMAL,
+        allowReply: Boolean = true,
         onDone: () -> Unit = {}
     ) {
         val ws = activeWorkspace.value
@@ -1579,7 +1639,8 @@ class AttendanceViewModel(
                 recipientClass = recipientClass,
                 title = title,
                 body = body,
-                priority = priority
+                priority = priority,
+                allowReply = allowReply
             )
             _busy.value = false
             result.fold(
@@ -1615,6 +1676,10 @@ class AttendanceViewModel(
             _events.tryEmit("Tidak dapat membalas pesan sendiri.")
             return
         }
+        if (!parent.allowReply) {
+            _events.tryEmit("Pesan ini bersifat pemberitahuan dan tidak dapat dibalas.")
+            return
+        }
         val cleanBody = body.trim()
         if (cleanBody.isEmpty()) {
             _events.tryEmit("Isi balasan tidak boleh kosong.")
@@ -1643,7 +1708,8 @@ class AttendanceViewModel(
                 replyToTitle = rawTitle.take(100),
                 title = replyTitle,
                 body = cleanBody,
-                priority = priority
+                priority = priority,
+                allowReply = true
             )
             _busy.value = false
             result.fold(

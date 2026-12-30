@@ -146,6 +146,7 @@ service cloud.firestore {
              data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
              data.body is string && data.body.size() >= 1 && data.body.size() <= 1500 &&
              data.priority is string && data.priority in ['NORMAL', 'PENTING'] &&
+             (!('allowReply' in data) || data.allowReply is bool) &&
              data.readByUids is list && data.readByUids.size() <= 300 &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
@@ -158,6 +159,10 @@ service cloud.firestore {
              'replyToMessageId' in data &&
              isValidId(data.replyToMessageId) &&
              exists(/databases/$(database)/documents/users/$(userId)/messages/$(data.replyToMessageId)) &&
+             (
+               !('allowReply' in get(/databases/$(database)/documents/users/$(userId)/messages/$(data.replyToMessageId)).data) ||
+               get(/databases/$(database)/documents/users/$(userId)/messages/$(data.replyToMessageId)).data.allowReply == true
+             ) &&
              (
                get(/databases/$(database)/documents/users/$(userId)/messages/$(data.replyToMessageId)).data.recipientUid == request.auth.uid ||
                get(/databases/$(database)/documents/users/$(userId)/messages/$(data.replyToMessageId)).data.recipientUid == 'ALL'
@@ -919,7 +924,7 @@ service cloud.firestore {
                          'ownerId', 'senderUid', 'senderName', 'senderRole', 'senderClass',
                          'recipientUid', 'recipientName', 'recipientTitle', 'recipientClass',
                          'replyToMessageId', 'replyToTitle',
-                         'title', 'body', 'priority', 'readByUids',
+                         'title', 'body', 'priority', 'allowReply', 'readByUids',
                          'createdAt', 'updatedAt'
                        ]);
 

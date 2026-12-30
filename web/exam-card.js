@@ -206,7 +206,7 @@ export function buildQrDataUrl(text, sizePx = 180) {
 }
 
 function buildSingleCardHtml(student, settings, studentSchedules, examTitle, opts = {}) {
-  const sName = settings?.schoolName || "SMK Kesehatan Nusantara";
+  const sName = settings?.schoolName || "HadirKu";
   const logoSrc = safeLogoSrc(settings?.logoDataUrl);
   const foundationSrc = safeLogoSrc(settings?.foundationLogoDataUrl);
   const leftLogo = logoSrc || foundationSrc;

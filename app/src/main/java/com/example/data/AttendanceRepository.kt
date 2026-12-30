@@ -1452,7 +1452,7 @@ class AttendanceRepository(
             }
             require(newCode.isNotEmpty()) { "Gagal membuat kode sekolah unik, coba lagi." }
 
-            val safeSchoolName = schoolName.trim().take(100).ifBlank { "SMK Kesehatan Nusantara" }
+            val safeSchoolName = schoolName.trim().take(100).ifBlank { "Sekolah HadirKu" }
             schoolCodeDoc(newCode).set(
                 mapOf(
                     "ownerId" to uid,
@@ -1498,7 +1498,7 @@ class AttendanceRepository(
                 }
             }
             require(newCode.isNotEmpty()) { "Gagal membuat kode baru." }
-            val safeSchoolName = schoolName.trim().take(100).ifBlank { "SMK Kesehatan Nusantara" }
+            val safeSchoolName = schoolName.trim().take(100).ifBlank { "Sekolah HadirKu" }
             schoolCodeDoc(newCode).set(
                 mapOf(
                     "ownerId" to uid,
@@ -1724,10 +1724,27 @@ class AttendanceRepository(
         }
     }
 
-    private suspend fun hasOwnSchoolData(uid: String): Boolean {
+    suspend fun fetchWorkspaceProfileOnce(uid: String): WorkspaceProfile? {
+        if (uid.isBlank()) return null
         return try {
+            val snap = profileDoc(uid).get().await()
+            if (snap.exists()) {
+                snap.toObject(
+                    WorkspaceProfile::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+            } else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun hasOwnSchoolData(uid: String): Boolean {
+        return try {
+            if (settingsDoc(uid).get().await().exists()) return true
             if (!studentsCollection(uid).limit(1).get().await().isEmpty) return true
             if (!officersCollection(uid).limit(1).get().await().isEmpty) return true
+            if (!teachersCollection(uid).limit(1).get().await().isEmpty) return true
             false
         } catch (_: Exception) {
             false
@@ -2852,7 +2869,8 @@ class AttendanceRepository(
         replyToTitle: String? = null,
         title: String,
         body: String,
-        priority: MessagePriority = MessagePriority.NORMAL
+        priority: MessagePriority = MessagePriority.NORMAL,
+        allowReply: Boolean = true
     ): Result<String> {
         var docPath = "users/$ownerId/messages"
         return try {
@@ -2894,6 +2912,7 @@ class AttendanceRepository(
                 "title" to cleanTitle,
                 "body" to cleanBody,
                 "priority" to priority.name,
+                "allowReply" to allowReply,
                 "readByUids" to emptyList<String>(),
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()

@@ -284,7 +284,7 @@ export function AdminView({
           </p>
           <${SchoolLetterhead}
             settings=${{
-              schoolName: schoolName || "SMK Kesehatan Nusantara",
+              schoolName: schoolName || "HadirKu",
               logoDataUrl,
               foundationLogoDataUrl,
               letterheadHeader,
@@ -449,7 +449,7 @@ export function AdminView({
             className="font-preview"
             style=${{ fontFamily: resolveFontStack(fontFamily), fontSize: `${fontScalePercent}%` }}
           >
-            <strong>${schoolName || "SMK Kesehatan Nusantara"}</strong>
+            <strong>${schoolName || "HadirKu"}</strong>
             <span>Contoh tampilan teks absensi siswa — Hadir 98% • ${parseDepartments(departments).join(", ") || "Asisten Keperawatan & Farmasi"}</span>
           </div>
           <button

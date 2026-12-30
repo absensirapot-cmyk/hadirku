@@ -82,7 +82,7 @@ enum class ReportRange(val label: String) {
 @IgnoreExtraProperties
 data class SchoolSettings(
     val userId: String = "",
-    val schoolName: String = "SMK Kesehatan Nusantara",
+    val schoolName: String = "HadirKu",
     val latitude: Double = -6.2088,
     val longitude: Double = 106.8456,
     val radiusMeters: Long = 150L,
@@ -321,6 +321,7 @@ data class SchoolMessage(
     val title: String = "",
     val body: String = "",
     val priority: String = MessagePriority.NORMAL.name,
+    val allowReply: Boolean = true,
     val readByUids: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -328,6 +329,7 @@ data class SchoolMessage(
     val parsedPriority: MessagePriority get() = MessagePriority.fromRaw(priority)
     val isBroadcast: Boolean get() = recipientUid == BROADCAST_UID
     val isReply: Boolean get() = !replyToMessageId.isNullOrBlank()
+    val canBeReplied: Boolean get() = allowReply
     fun isReadBy(uid: String): Boolean = uid.isNotBlank() && readByUids.contains(uid)
 
     companion object {

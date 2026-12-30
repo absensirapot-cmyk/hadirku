@@ -91,6 +91,7 @@ import com.example.ui.screens.StudentExamCardTab
 import com.example.ui.screens.StudentHomeTab
 import com.example.ui.screens.StudentProfileTab
 import com.example.ui.screens.StudentQrTab
+import com.example.ui.screens.UnregisteredAccountScreen
 import com.example.ui.screens.WalasScreen
 import com.example.data.SchoolMessage
 import com.example.data.UserPresence
@@ -212,6 +213,7 @@ private fun AuthenticatedShell(
     val homeroomClass by viewModel.selectedHomeroomClass.collectAsStateWithLifecycle()
     val isBusy by viewModel.busy.collectAsStateWithLifecycle()
     val isResolvingRole by viewModel.isResolvingRole.collectAsStateWithLifecycle()
+    val needsSchoolAccess by viewModel.needsSchoolAccess.collectAsStateWithLifecycle()
     val presences by viewModel.presenceState.collectAsStateWithLifecycle()
     val messages by viewModel.messagesState.collectAsStateWithLifecycle()
 
@@ -297,8 +299,8 @@ private fun AuthenticatedShell(
         seenMessageIds = emptySet()
     }
 
-    LaunchedEffect(messages, currentUserId, isResolvingRole) {
-        if (isResolvingRole) return@LaunchedEffect
+    LaunchedEffect(messages, currentUserId, isResolvingRole, needsSchoolAccess) {
+        if (isResolvingRole || needsSchoolAccess) return@LaunchedEffect
         val inbox = messages.filter { it.isBroadcast || it.recipientUid == currentUserId }
         val currentIds = inbox.map { it.id }.toSet()
         if (!messagesInitialized) {
@@ -319,8 +321,8 @@ private fun AuthenticatedShell(
         viewModel.recomputeDistanceForSettings(settings)
     }
 
-    LaunchedEffect(settingsState, settings.loginBannerUrl, settings.schoolName) {
-        if (settingsState is UiState.Success) {
+    LaunchedEffect(settingsState, settings.loginBannerUrl, settings.schoolName, needsSchoolAccess) {
+        if (settingsState is UiState.Success && !needsSchoolAccess) {
             QrAndGeoUtils.saveLoginBrandingCache(context, settings.loginBannerUrl, settings.schoolName)
         }
     }
@@ -374,12 +376,13 @@ private fun AuthenticatedShell(
 
     LaunchedEffect(
         isResolvingRole,
+        needsSchoolAccess,
         workspace.ownerId,
         workspace.title,
         workspace.assignedClass,
         effectiveDisplayName
     ) {
-        if (isResolvingRole) return@LaunchedEffect
+        if (isResolvingRole || needsSchoolAccess) return@LaunchedEffect
         val key = "${currentUserId}_${workspace.ownerId}_${workspace.title.name}_${workspace.assignedClass.orEmpty()}"
         if (lastPresenceKey != key) {
             lastPresenceKey = key
@@ -406,8 +409,8 @@ private fun AuthenticatedShell(
         }
     }
 
-    LaunchedEffect(isResolvingRole, workspace.ownerId, workspace.title, workspace.assignedClass) {
-        if (isResolvingRole) return@LaunchedEffect
+    LaunchedEffect(isResolvingRole, needsSchoolAccess, workspace.ownerId, workspace.title, workspace.assignedClass) {
+        if (isResolvingRole || needsSchoolAccess) return@LaunchedEffect
         while (true) {
             delay(120_000L)
             viewModel.heartbeatPresence(userEmail, effectiveDisplayName)
@@ -445,6 +448,68 @@ private fun AuthenticatedShell(
                     Text("Lewati")
                 }
             }
+        }
+        return
+    }
+
+    if (needsSchoolAccess) {
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            contentWindowInsets = WindowInsets.safeDrawing
+        ) { innerPadding ->
+            UnregisteredAccountScreen(
+                userName = userName,
+                userEmail = userEmail,
+                isBusy = isBusy,
+                onRetryCheck = {
+                    QrAndGeoUtils.saveAutoJoinDismissed(context, currentUserId, false)
+                    viewModel.tryAutoJoin(forceManual = true) { joined ->
+                        if (joined) {
+                            viewModel.markJoinedSchool()
+                            selectedTab = 0
+                        }
+                    }
+                },
+                onOpenJoinDialog = { showJoinDialog = true },
+                onCreateSchool = { schoolName, onDone ->
+                    viewModel.createOwnSchool(schoolName, onDone)
+                },
+                onSignOut = {
+                    signOut(credentialManager = credentialManager, scope = scope)
+                },
+                modifier = Modifier.padding(innerPadding)
+            )
+        }
+        if (showJoinDialog) {
+            JoinSchoolDialog(
+                userEmail = userEmail,
+                isBusy = isBusy,
+                onDismiss = { showJoinDialog = false },
+                onJoin = { code ->
+                    viewModel.joinSchool(code) {
+                        viewModel.markJoinedSchool()
+                        showJoinDialog = false
+                        selectedTab = 0
+                    }
+                },
+                onJoinAsStudent = { code, nipd, nisn ->
+                    viewModel.joinAsStudent(code, nipd, nisn) {
+                        viewModel.markJoinedSchool()
+                        showJoinDialog = false
+                        selectedTab = 0
+                    }
+                },
+                onCheckAutoJoin = {
+                    QrAndGeoUtils.saveAutoJoinDismissed(context, currentUserId, false)
+                    viewModel.tryAutoJoin(forceManual = true) { joined ->
+                        if (joined) {
+                            viewModel.markJoinedSchool()
+                            showJoinDialog = false
+                            selectedTab = 0
+                        }
+                    }
+                }
+            )
         }
         return
     }
@@ -858,7 +923,7 @@ private fun AuthenticatedShell(
                                         presences = presences,
                                         messages = messages,
                                         currentUid = currentUserId,
-                                        onSendMessage = { recUid, recName, recTitle, recClass, title, body, priority, onDone ->
+                                        onSendMessage = { recUid, recName, recTitle, recClass, title, body, priority, allowReply, onDone ->
                                             viewModel.sendSchoolMessage(
                                                 recipientUid = recUid,
                                                 recipientName = recName,
@@ -867,6 +932,7 @@ private fun AuthenticatedShell(
                                                 title = title,
                                                 body = body,
                                                 priority = priority,
+                                                allowReply = allowReply,
                                                 onDone = onDone
                                             )
                                         },
@@ -1045,7 +1111,7 @@ private fun AuthenticatedShell(
                 currentUid = currentUserId,
                 initialRecipient = composeTarget,
                 isBusy = isBusy,
-                onSend = { recUid, recName, recTitle, recClass, title, body, priority, onDone ->
+                onSend = { recUid, recName, recTitle, recClass, title, body, priority, allowReply, onDone ->
                     viewModel.sendSchoolMessage(
                         recipientUid = recUid,
                         recipientName = recName,
@@ -1054,6 +1120,7 @@ private fun AuthenticatedShell(
                         title = title,
                         body = body,
                         priority = priority,
+                        allowReply = allowReply,
                         onDone = onDone
                     )
                 },
